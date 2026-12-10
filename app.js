@@ -5,15 +5,16 @@
    (app still works fully offline from bundled/cached data).
    ============================================================ */
 const SheetConfig = {
-  MEMBERS_CSV_URL: '',
-  DRIVERS_CSV_URL: '',
-  SENIOR_OFFICERS_CSV_URL: '',
-  CONTROL_CSV_URL: ''
+  MEMBERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=2068280509',
+  DRIVERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=2125270694',
+  SENIOR_OFFICERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=758346368',
+  CONTROL_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=401381128'
 };
 const WEB_VERSION = 1;
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
+const WELCOME_KEY = 'pomeast_welcome_seen';
 const MIN_MEMBERS_FLOOR = 100;
 const MIN_OFFICERS_FLOOR = 5;
 
@@ -137,6 +138,8 @@ function mapControl(objects) {
     app_status: (kv.app_status || 'active').toLowerCase() === 'maintenance' ? 'maintenance' : 'active',
     notice_text: kv.notice_text != null && kv.notice_text !== '' ? kv.notice_text : (kv.notice || ''),
     min_version: intOr(kv.min_version, 0),
+    latest_version: intOr(kv.latest_version, 0),
+    update_text: kv.update_text || '',
     update_link: kv.update_link || '',
     updated_at: kv.updated_at || ''
   };
@@ -187,8 +190,77 @@ function searchMembers(members, rawQuery) {
   scored.sort((a, b) => b.score - a.score);
   return scored.map((s) => s.m);
 }
+
+/* ---- Standby list logic (mirrors Android BengaliUtils) ---- */
+function extractBrushCodes(text) {
+  const matches = normalizeDigits(text).match(/\d+/g) || [];
+  const seen = new Set(); const out = [];
+  for (const code of matches) { if (!seen.has(code)) { seen.add(code); out.push(code); } }
+  return out;
+}
+function standbyCompanyLabel(comp) {
+  const c = String(comp || '').trim();
+  if (c.startsWith('এ')) return 'A- Company';
+  if (c.startsWith('বি')) return 'B- Company';
+  if (c.startsWith('সি')) return 'C- Company';
+  if (c.startsWith('ডি')) return 'D- Company';
+  if (c.startsWith('ই')) return 'E- Company';
+  if (c.startsWith('হেড')) return 'HQ- Company';
+  return c;
+}
+function generateStandbyList(codes, members) {
+  const byBrush = new Map();
+  for (const m of members || []) {
+    const key = digitsOnly(m.brush);
+    if (key && !byBrush.has(key)) byBrush.set(key, m);
+  }
+  return (codes || []).map((brushDigits, index) => {
+    const member = byBrush.get(brushDigits) || null;
+    const formattedLineWithoutNumber = member
+      ? `${member.rank || ''}/${brushDigits} ${member.fullName || ''} — ${standbyCompanyLabel(member.comp)} ( ${member.phones.join(', ')})`
+      : `${brushDigits} — (তালিকায় পাওয়া যায়নি)`;
+    return {
+      orderOneBased: index + 1, brushDigits, member, formattedLineWithoutNumber,
+      fullCopyLine: `${index + 1}. ${formattedLineWithoutNumber}`
+    };
+  });
+}
+/* ---- Rank ordering / member filters (mirrors Android BengaliUtils + MemberFilter) ---- */
+function rankOrder(rank) {
+  const r = String(rank || '');
+  if (r.includes('অ্যাডিশনাল')) return 1;
+  if (r.includes('এসপি')) return 0;
+  if (r.includes('পুলিশ পরিদর্শক')) return 2;
+  if (r.includes('এএসআই')) return 4;
+  if (r.includes('এসআই')) return 3;
+  if (r.includes('নায়েক')) return 5;
+  if (r.includes('কং') || r.includes('কঙ')) return 6;
+  return 99;
+}
+function rankAccentPair(rank) {
+  switch (rankOrder(rank)) {
+    case 0: case 1: case 2: return ['#FFD35A', '#F59E0B'];
+    case 3: return ['#FFA93B', '#FF6B4A'];
+    case 4: return ['#33D185', '#11A886'];
+    case 5: return ['#38BDF8', '#3B6EFF'];
+    case 6: return ['#B36CFF', '#FC5C8D'];
+    default: return ['#5D6BFF', '#8B6BFF'];
+  }
+}
+function filterMembersByRank(members, filterKey) {
+  if (!filterKey || filterKey === 'ALL') return members.slice();
+  return members.filter((m) => {
+    const o = rankOrder(m.rank);
+    if (filterKey === 'OFFICERS') return o <= 2;
+    if (filterKey === 'SI') return o === 3;
+    if (filterKey === 'ASI') return o === 4;
+    if (filterKey === 'NAYEK') return o === 5;
+    if (filterKey === 'CONSTABLE') return o === 6;
+    return true;
+  });
+}
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR };
+  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -196,18 +268,66 @@ if (typeof document !== 'undefined') {
   const $ = (id) => document.getElementById(id);
   const state = {
     data: { members: [], drivers: [], officers: [] },
-    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, update_link: '', updated_at: '' },
+    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, latest_version: 0, update_text: '', update_link: '', updated_at: '' },
     hash: '', lastSyncAt: 0, source: 'fallback',
-    view: 'members', memberShown: 60, memberQuery: '', driverQuery: '', officerQuery: '', dialerDigits: '',
+    view: 'home', memberShown: 60, memberQuery: '', memberFilter: 'ALL',
+    driverQuery: '', officerQuery: '', dialerDigits: '',
+    standbyShift: 'day', standbyNumber: 1, standbyResults: null,
     syncing: false
   };
-  const GALLERY = [
-    { src: 'images/gallery_demra_campus.jpg', cap: 'ডেমরা ক্যাম্পাস' },
-    { src: 'images/gallery_dc_luna.jpg', cap: 'ডিসি লুনা' },
-    { src: 'images/gallery_saidul_9547.jpg', cap: 'সাইদুল ৯৫৪৭' },
-    { src: 'images/dev_anowar.jpg', cap: 'ডেভেলপার আনোয়ার' },
-    { src: 'images/img_welcome_example.jpg', cap: 'স্বাগতম' }
+  const SUBTITLES = {
+    home: 'হোম', dialer: 'ডায়ালার', standby: 'স্ট্যান্ডবাই লিস্ট', search: 'সার্চ',
+    drivers: 'ড্রাইভার', officers: 'সিনিয়র অফিসার ডিকশনারি', gallery: 'ডেমরা গ্যালারি', manage: 'তথ্য যোগ ও আপডেট'
+  };
+  const PRIMARY_TABS = ['home', 'dialer', 'gallery', 'manage'];
+  const VIEWS = ['home', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage'];
+  const MEMBER_FILTERS = [
+    { key: 'ALL', label: 'সব' }, { key: 'OFFICERS', label: 'অফিসার' }, { key: 'SI', label: 'এসআই' },
+    { key: 'ASI', label: 'এএসআই' }, { key: 'NAYEK', label: 'নায়েক' }, { key: 'CONSTABLE', label: 'কং' }
   ];
+  const GALLERY = [
+    {
+      id: 'dc_luna', badge: 'নেতৃত্ব ও পরিচিতি', tag: '২৭তম বিসিএস (পুলিশ)',
+      src: 'images/gallery_dc_luna.jpg', desc: 'জনাব কাজী নুসরাত এদীব লুনা - উপ-পুলিশ কমিশনার', ratio: '0.948',
+      headline: 'জনাব কাজী নুসরাত এদীব লুনা', overlay: 'উপ-পুলিশ কমিশনার (ডিসি), ডেমরা ও পিওএম-পূর্ব বিভাগ',
+      chips: ['বিপি: ৮২০৮১২১৫৮২', '২৭তম বিসিএস', 'ডিএমপি'],
+      lead: 'জনাব কাজী নুসরাত এদীব লুনা — তিনি ডেমরার উপ-পুলিশ কমিশনার (ডিসি) এবং ঢাকা মেট্রোপলিটন পুলিশের (ডিএমপি) পিওএম-পূর্ব বিভাগের দায়িত্ব পালন করছেন।',
+      body: [
+        'পরিচিতি: জনাব কাজী নুসরাত এদীব লুনা (২৭তম বিসিএস, পুলিশ ক্যাডার)\nপদবি: উপ-পুলিশ কমিশনার (ডিসি), ডেমরা ও পিওএম-পূর্ব বিভাগ, ডিএমপি\nবিপি নম্বর: ৮২০৮১২১৫৮২',
+        'দায়িত্ব ও পদায়ন: ২০২৫ সালের ফেব্রুয়ারির শেষ দিকে স্বরাষ্ট্র মন্ত্রণালয়ের প্রজ্ঞাপনে তিনি ডিএমপিতে বদলি হন এবং এরপর থেকে ডেমরা ও পিওএম-পূর্বের ডিসি হিসেবে দায়িত্ব পালন করে আসছেন।'
+      ],
+      quote: ''
+    },
+    {
+      id: 'saidul_9547', badge: 'স্মৃতিচারণ ও শ্রদ্ধাঞ্জলি', tag: 'ব্যাচ ২৬ (২৬-ক)',
+      src: 'images/gallery_saidul_9547.jpg', desc: 'কং/৯৫৪৭ সাইদুল ইসলাম - স্মরণীয় ছবি', ratio: '1',
+      headline: 'কং/৯৫৪৭ সাইদুল ইসলাম', overlay: 'জেলা: ফেনী  •  যোগদান: ০৪/০২/২০২৬',
+      chips: ['জেলা: ফেনী', 'ডেমরা পুলিশ লাইন্স'],
+      lead: 'কং/৯৫৪৭ সাইদুল ইসলাম, ব্যাচ ২৬ (২৬-ক), জেলা: ফেনী।',
+      body: [
+        'বাংলাদেশ পুলিশে মৌলিক প্রশিক্ষণ সম্পন্ন করে ০৪/০২/২০২৬ তারিখে Demra police line এ যোগদান করেন।',
+        'যোগদানের কিছুদিন পর তিনি বিবাহবন্ধনে আবদ্ধ হন। পরবর্তীতে পারিবারিক কলহের জেরে বিয়ের এক মাসের মাথায় ২০ তলা ভবনের ৯ম তলার কক্ষে সিলিং ফ্যানের সাথে বিছানার চাদর পেঁচিয়ে আত্মহত্যার পথ বেছে নেন।'
+      ],
+      quote: 'মহান আল্লাহ তাআলা যেন তাঁর ভুলত্রুটি ক্ষমা করে তাঁকে জান্নাতুল ফেরদৌস নসীব করেন এবং শোকসন্তপ্ত পরিবারকে ধৈর্য ধারণের তৌফিক দান করেন। আমিন।'
+    },
+    {
+      id: 'demra_campus', badge: 'ক্যাম্পাস ও প্রকৃতি', tag: 'পিওএম-পূর্ব বিভাগ',
+      src: 'images/gallery_demra_campus.jpg', desc: 'ডেমরা পুলিশ লাইন্সের প্রাকৃতিক সৌন্দর্য', ratio: '1.333',
+      headline: 'ডেমরা পুলিশ লাইন্সের সৌন্দর্য', overlay: 'শান্ত, সবুজ ও খোলামেলা প্রাঙ্গণ',
+      chips: ['প্রকৃতি ও প্রাঙ্গণ'],
+      lead: 'ডেমরা পুলিশ লাইন্সের সৌন্দর্য যেন ব্যস্ত শহরের কোলাহল থেকে দূরে একটু শান্ত ও খোলামেলা আশ্রয়।',
+      body: [
+        'এখানে আকাশের নিচে সবুজ গাছপালার মাঝে হালকা বৃষ্টির আগে মেঘ জমলে যে নীরবতা নামে, তা মনের ক্লান্তি নিজের মতো করে মুছে দেয়।',
+        'ভোরের কাঁচা আলো আর সন্ধ্যার হাওয়ায় যখন প্রাঙ্গণটা নিস্তব্ধ হয়ে ওঠে, তখন পুরো জায়গাটা একটা কাব্যিক ছবির মতো মনে হয়, যেখানে সময় যেন একটু থমকে দাঁড়িয়ে শ্বাস নেয়।'
+      ],
+      quote: ''
+    }
+  ];
+  const callSvg = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>';
+  const copySvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg>';
+  const starSvg = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>';
+  const zoomSvg = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14zm1-2h2v2h2v-2h2V8h-2V6H9v2H7v2h2z" transform="translate(-1.5 -1) scale(.92)"/></svg>';
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -219,6 +339,16 @@ if (typeof document !== 'undefined') {
     if (!ts) return '—';
     try { return new Date(ts).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
     catch (e) { return new Date(ts).toLocaleString(); }
+  }
+  async function copyText(text, okMsg) {
+    try { await navigator.clipboard.writeText(text); toast(okMsg || 'নম্বর কপি হয়েছে'); }
+    catch (e) { toast('কপি করা যায়নি'); }
+  }
+  function initials(name) {
+    const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+    const skip = ['জনাব', 'মোঃ', 'মো', 'মোহাম্মদ', 'মুহাম্মদ'];
+    const pick = parts.find((p) => !skip.includes(p)) || parts[0] || '?';
+    return pick.charAt(0);
   }
   /* ----- storage ----- */
   function readCache() {
@@ -236,7 +366,7 @@ if (typeof document !== 'undefined') {
         members: state.data.members, drivers: state.data.drivers, officers: state.data.officers,
         control: state.control, hash: state.hash, lastSyncAt: state.lastSyncAt
       }));
-    } catch (e) { /* storage full/unavailable: app keeps working in memory */ }
+    } catch (e) { /* storage unavailable: app keeps working in memory */ }
   }
   function readRecent() {
     try { const r = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(r) ? r : []; } catch (e) { return []; }
@@ -247,90 +377,102 @@ if (typeof document !== 'undefined') {
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (e) {}
     renderRecent();
   }
-  /* ----- rendering helpers ----- */
-  const callSvg = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>';
-  function initials(name) {
-    const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
-    const skip = ['জনাব', 'মোঃ', 'মো', 'মোহাম্মদ', 'মুহাম্মদ'];
-    const pick = parts.find((p) => !skip.includes(p)) || parts[0] || '?';
-    return pick.charAt(0);
-  }
-  function memberCard(m) {
-    const sub = [m.rank, m.brush ? 'ব্রাশ ' + toBnDigits(m.brush) : '', m.comp].filter(Boolean).join(' • ');
-    const call = m.phones.length ? `<a class="call-btn" href="tel:${esc(m.phones[0])}" aria-label="কল করুন" onclick="event.stopPropagation()">${callSvg}</a>` : '';
-    const blood = m.blood ? `<span class="badge badge-blood">${esc(m.blood)}</span>` : '';
-    return `<button type="button" class="card" data-member="${esc(m.id)}"><span class="avatar">${esc(initials(m.fullName))}</span><span class="card-main"><span class="card-name">${esc(m.fullName)}</span><span class="card-sub">${esc(sub)}</span></span>${blood}${call}</button>`;
-  }
-  function renderMembers() {
-    const results = searchMembers(state.data.members, state.memberQuery);
-    const shown = results.slice(0, state.memberShown);
-    $('member-list').innerHTML = shown.map(memberCard).join('');
-    $('member-count').textContent = state.memberQuery
-      ? `${toBnDigits(results.length)} জন পাওয়া গেছে`
-      : `মোট ${toBnDigits(state.data.members.length)} জন সদস্য`;
-    $('member-more').hidden = results.length <= state.memberShown;
-    $('member-empty').hidden = results.length !== 0;
-    $('member-list').querySelectorAll('[data-member]').forEach((el) => {
-      el.addEventListener('click', () => openMember(el.getAttribute('data-member')));
-    });
-  }
   function renderRecent() {
     const list = readRecent();
+    const html = list.map((q) => `<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('');
     $('recent-wrap').hidden = list.length === 0;
-    $('recent-chips').innerHTML = list.map((q) => `<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('');
-    $('recent-chips').querySelectorAll('[data-q]').forEach((el) => {
+    $('recent-chips').innerHTML = html;
+    $('driver-recent-wrap').hidden = list.length === 0;
+    $('driver-recent-chips').innerHTML = html;
+    document.querySelectorAll('#recent-chips [data-q]').forEach((el) => {
       el.addEventListener('click', () => {
         const q = el.getAttribute('data-q');
-        $('member-search').value = q; state.memberQuery = q; state.memberShown = 60; renderMembers();
+        $('member-search').value = q; state.memberQuery = q; state.memberShown = 60;
+        $('member-search-clear').hidden = !q; renderMembers();
+      });
+    });
+    document.querySelectorAll('#driver-recent-chips [data-q]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const q = el.getAttribute('data-q');
+        $('driver-search').value = q; state.driverQuery = q;
+        $('driver-search-clear').hidden = !q; renderDrivers();
       });
     });
   }
-  function openMember(id) {
-    const m = state.data.members.find((x) => x.id === id);
-    if (!m) return;
-    if (state.memberQuery) pushRecent(state.memberQuery);
-    $('detail-avatar').textContent = initials(m.fullName);
-    $('detail-name').textContent = m.fullName;
-    $('detail-sub').textContent = [m.rank, m.comp].filter(Boolean).join(' • ');
-    $('detail-phones').innerHTML = m.phones.length
-      ? m.phones.map((p) => `<div class="phone-row"><span class="phone-num">${esc(toBnDigits(p))}</span><span class="phone-actions"><button type="button" data-copy="${esc(p)}">কপি</button><a class="call" href="tel:${esc(p)}">কল</a></span></div>`).join('')
-      : '<p class="empty-line">ফোন নম্বর নেই।</p>';
-    $('detail-phones').querySelectorAll('[data-copy]').forEach((b) => {
-      b.addEventListener('click', async () => {
-        try { await navigator.clipboard.writeText(b.getAttribute('data-copy')); toast('নম্বর কপি হয়েছে'); }
-        catch (e) { toast('কপি করা যায়নি'); }
+  /* ----- shared card pieces ----- */
+  function phoneBox(phones) {
+    if (!phones || phones.length === 0) {
+      return '<div class="phone-box"><div class="phone-box-label">মোবাইল</div><span class="no-phone">নম্বর নেই</span></div>';
+    }
+    const rows = phones.map((p) =>
+      `<div class="phone-row"><span class="phone-num">${esc(p)}</span>` +
+      `<button type="button" class="mini-chip" data-copy="${esc(p)}">${copySvg}কপি</button>` +
+      `<a class="mini-chip call" href="tel:${esc(p)}">${callSvg}কল</a></div>`
+    ).join('');
+    return `<div class="phone-box"><div class="phone-box-label">মোবাইল</div>${rows}</div>`;
+  }
+  function bindCopyButtons(root) {
+    root.querySelectorAll('[data-copy]').forEach((b) => {
+      b.addEventListener('click', () => copyText(b.getAttribute('data-copy'), 'নম্বর কপি হয়েছে'));
+    });
+  }
+  function infoCell(label, value, isBlood) {
+    return `<div class="info-cell${isBlood ? ' blood' : ''}"><span class="info-label">${esc(label)}</span><span class="info-value">${esc(value || '—')}</span></div>`;
+  }
+  function memberCard(m) {
+    const pair = rankAccentPair(m.rank);
+    const badge = m.rank ? `<span class="rank-badge" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(m.rank)}</span>` : '';
+    const brush = m.brush ? 'ব্রাশ ' + toBnDigits(m.brush) : '—';
+    const batch = m.batchTag ? ` · ব্যাচ ${esc(m.batchTag)}` : '';
+    return `<article class="card">
+      <div class="card-top">${badge}<span class="card-brush">${esc(brush)}${batch}</span></div>
+      <h3 class="card-name">${esc(m.fullName || '(নাম নেই)')}</h3>
+      <div class="info-grid">
+        ${infoCell('বিপি নম্বর', m.bp ? toBnDigits(m.bp) : '')}
+        ${infoCell('রক্তের গ্রুপ', m.blood, Boolean(m.blood))}
+        ${infoCell('কোম্পানী', m.comp)}
+        ${infoCell('যোগদান', m.joinDate)}
+      </div>
+      ${phoneBox(m.phones)}
+    </article>`;
+  }
+  function driverCard(dr) {
+    const type = dr.type ? `<p class="card-type">${esc(dr.type)}</p>` : '';
+    return `<article class="card">
+      <div class="card-top"><span class="rank-badge grad-purple">ড্রাইঃ</span><span class="card-brush">কোড ${esc(toBnDigits(dr.code))}</span></div>
+      <h3 class="card-name">${esc(dr.name || '(নাম নেই)')}</h3>${type}
+      ${phoneBox(dr.phones)}
+    </article>`;
+  }
+  /* ----- home ----- */
+  function renderHome() {
+    $('welcome-counts').textContent = `সদস্য ${toBnDigits(state.data.members.length)} জন · ড্রাইভার ${toBnDigits(state.data.drivers.length)} জন`;
+  }
+  /* ----- search (members) ----- */
+  function renderFilters() {
+    $('member-filters').innerHTML = MEMBER_FILTERS.map((f) =>
+      `<button type="button" class="filter-chip${state.memberFilter === f.key ? ' active' : ''}" data-filter="${f.key}">${esc(f.label)}</button>`
+    ).join('');
+    $('member-filters').querySelectorAll('[data-filter]').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.memberFilter = el.getAttribute('data-filter'); state.memberShown = 60;
+        renderFilters(); renderMembers();
       });
     });
-    const rows = [
-      ['পদবি', m.rank], ['ব্রাশ নম্বর', m.brush ? toBnDigits(m.brush) : ''], ['রক্তের গ্রুপ', m.blood],
-      ['কোম্পানি', m.comp], ['বিপি নম্বর', m.bp ? toBnDigits(m.bp) : ''], ['যোগদানের তারিখ', m.joinDate], ['ব্যাচ', m.batchTag]
-    ].filter((r) => r[1]);
-    $('detail-fields').innerHTML = rows.map((r) => `<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join('');
-    $('detail-overlay').hidden = false;
   }
-  function closeMember() { $('detail-overlay').hidden = true; }
-  function renderDialer() {
-    const d = state.dialerDigits;
-    const disp = $('dialer-digits');
-    disp.textContent = d ? toBnDigits(d) : 'নম্বর লিখুন';
-    disp.classList.toggle('placeholder', !d);
-    $('dialer-clear').hidden = !d;
-    const callBtn = $('dialer-call');
-    if (d.length >= 3) { callBtn.hidden = false; callBtn.href = 'tel:' + d; callBtn.textContent = toBnDigits(d) + ' নম্বরে কল করুন'; }
-    else callBtn.hidden = true;
-    if (d.length < 2) { $('dialer-results').innerHTML = ''; return; }
-    const mHits = state.data.members.filter((m) => memberMatchesDialer(m, d)).slice(0, 25);
-    const dHits = state.data.drivers.filter((dr) => digitsOnly(dr.code).includes(d) || (d.length >= 3 && dr.phones.some((p) => digitsOnly(p).includes(d)))).slice(0, 10);
-    const driverCards = dHits.map((dr) => {
-      const call = dr.phones.length ? `<a class="call-btn" href="tel:${esc(dr.phones[0])}" aria-label="কল করুন">${callSvg}</a>` : '';
-      return `<div class="card"><span class="avatar">${esc(initials(dr.name))}</span><span class="card-main"><span class="card-name">${esc(dr.name)}</span><span class="card-sub">ড্রাইভার • ${esc(dr.type)} • কোড ${esc(toBnDigits(dr.code))}</span></span>${call}</div>`;
-    }).join('');
-    $('dialer-results').innerHTML = mHits.map(memberCard).join('') + driverCards ||
-      '<p class="empty-line">কোনো মিল পাওয়া যায়নি।</p>';
-    $('dialer-results').querySelectorAll('[data-member]').forEach((el) => {
-      el.addEventListener('click', () => openMember(el.getAttribute('data-member')));
-    });
+  function renderMembers() {
+    const searched = searchMembers(state.data.members, state.memberQuery);
+    const results = filterMembersByRank(searched, state.memberFilter);
+    const shown = results.slice(0, state.memberShown);
+    $('member-list').innerHTML = shown.map(memberCard).join('');
+    bindCopyButtons($('member-list'));
+    $('member-count').textContent = `${toBnDigits(results.length)} জন পাওয়া গেছে`;
+    const more = $('member-more');
+    more.hidden = results.length <= state.memberShown;
+    if (!more.hidden) more.textContent = `আরও দেখান (${toBnDigits(results.length - state.memberShown)})`;
+    $('member-empty').hidden = results.length !== 0;
   }
+  /* ----- drivers ----- */
   function renderDrivers() {
     const q = state.driverQuery.trim().toLowerCase();
     const qd = digitsOnly(q);
@@ -339,52 +481,224 @@ if (typeof document !== 'undefined') {
       return dr.name.toLowerCase().includes(q) || dr.type.toLowerCase().includes(q) ||
         (qd && (digitsOnly(dr.code).includes(qd) || dr.phones.some((p) => digitsOnly(p).includes(qd))));
     });
-    $('driver-list').innerHTML = list.map((dr) => {
-      const call = dr.phones.length ? `<a class="call-btn" href="tel:${esc(dr.phones[0])}" aria-label="কল করুন">${callSvg}</a>` : '';
-      const phones = dr.phones.map((p) => toBnDigits(p)).join(', ');
-      return `<div class="card"><span class="avatar">${esc(initials(dr.name))}</span><span class="card-main"><span class="card-name">${esc(dr.name)}</span><span class="card-sub">${esc(dr.type)} • কোড ${esc(toBnDigits(dr.code))}${phones ? ' • ' + esc(phones) : ''}</span></span>${call}</div>`;
-    }).join('');
-    $('driver-count').textContent = `মোট ${toBnDigits(list.length)} জন ড্রাইভার`;
+    $('driver-list').innerHTML = list.map(driverCard).join('');
+    bindCopyButtons($('driver-list'));
+    $('driver-count').textContent = `${toBnDigits(list.length)} জন পাওয়া গেছে`;
     $('driver-empty').hidden = list.length !== 0;
   }
+  /* ----- officers ----- */
   function renderOfficers() {
     const q = state.officerQuery.trim().toLowerCase();
+    const qd = digitsOnly(q);
     const list = state.data.officers.filter((o) => {
       if (!q) return true;
       return o.name.toLowerCase().includes(q) || o.designationAndPosting.toLowerCase().includes(q) ||
-        normalizeDigits(o.bcsBatch).includes(digitsOnly(q)) || o.bcsBatch.includes(q);
+        o.bcsBatch.includes(q) || (qd && normalizeDigits(o.bcsBatch).includes(qd));
     });
-    const groups = new Map();
-    for (const o of list) {
-      const key = o.bcsBatch || 'অন্যান্য';
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(o);
-    }
-    $('officer-list').innerHTML = Array.from(groups.entries()).map(([batch, items]) =>
-      `<div class="officer-group"><h3>বিসিএস ব্যাচ ${esc(batch)}</h3><div class="card-list">${items.map((o) =>
-        `<div class="card officer-card"><span class="officer-serial">${esc(toBnDigits(o.serial))}</span><span class="card-main"><span class="card-name">${esc(o.name)}</span><span class="card-sub" style="white-space:normal">${esc(o.designationAndPosting)}</span></span></div>`
-      ).join('')}</div></div>`
+    $('officer-list').innerHTML = list.map((o) =>
+      `<button type="button" class="card officer-card" data-officer="${esc(o.id)}">
+        <span class="officer-serial">${esc(toBnDigits(o.serial))}</span>
+        <span class="officer-main">
+          <span class="officer-name">${esc(o.name)}</span><br>
+          ${o.bcsBatch ? `<span class="officer-badge">বিসিএস ${esc(o.bcsBatch)} তম</span>` : ''}
+          <span class="officer-post">${esc(o.designationAndPosting)}</span>
+          <span class="officer-details-link">বিস্তারিত দেখুন</span>
+        </span>
+      </button>`
     ).join('');
-    $('officer-count').textContent = `মোট ${toBnDigits(list.length)} জন সিনিয়র অফিসার`;
+    $('officer-list').querySelectorAll('[data-officer]').forEach((el) => {
+      el.addEventListener('click', () => openOfficer(el.getAttribute('data-officer')));
+    });
+    $('officer-count').textContent = `${toBnDigits(list.length)} জন অফিসার`;
     $('officer-empty').hidden = list.length !== 0;
   }
+  function openOfficer(id) {
+    const o = state.data.officers.find((x) => x.id === id);
+    if (!o) return;
+    $('officer-modal-serial').textContent = toBnDigits(o.serial);
+    $('officer-modal-kicker').textContent = `অফিসার #${toBnDigits(o.serial)}${o.bcsBatch ? ' · বিসিএস ' + o.bcsBatch : ''}`;
+    $('officer-modal-name').textContent = o.name;
+    $('officer-modal-name2').textContent = o.name;
+    $('officer-modal-batch').textContent = o.bcsBatch ? `${o.bcsBatch} তম বিসিএস` : '—';
+    $('officer-modal-post').textContent = o.designationAndPosting || '—';
+    $('officer-overlay').hidden = false;
+  }
+  /* ----- gallery ----- */
   function renderGallery() {
-    $('gallery-grid').innerHTML = GALLERY.map((g, i) =>
-      `<button type="button" class="gallery-item" data-gal="${i}"><img src="${g.src}" alt="${esc(g.cap)}" loading="lazy"><span>${esc(g.cap)}</span></button>`
+    $('gallery-list').innerHTML = GALLERY.map((g, i) =>
+      `<article class="magazine-card">
+        <div class="mag-top"><span class="mag-badge">${esc(g.badge)}</span><span class="mag-tag">${esc(g.tag)}</span></div>
+        <div class="mag-photo">
+          <img src="${g.src}" alt="${esc(g.desc)}" loading="lazy" style="aspect-ratio:${g.ratio}">
+          <div class="mag-photo-overlay"><h3 class="mag-headline">${esc(g.headline)}</h3><p class="mag-overlay-sub">${esc(g.overlay)}</p></div>
+        </div>
+        <div class="mag-chips">${g.chips.map((c) => `<span class="mag-chip">${esc(c)}</span>`).join('')}</div>
+        <p class="mag-lead">${esc(g.lead)}</p>
+        <div class="mag-body">${g.body.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
+        ${g.quote ? `<div class="mag-quote">${esc(g.quote)}</div>` : ''}
+        <button type="button" class="mag-zoom-btn" data-gal="${i}">${zoomSvg}বড় করে দেখুন</button>
+      </article>`
     ).join('');
-    $('gallery-grid').querySelectorAll('[data-gal]').forEach((el) => {
+    $('gallery-list').querySelectorAll('[data-gal]').forEach((el) => {
       el.addEventListener('click', () => {
         const g = GALLERY[Number(el.getAttribute('data-gal'))];
-        $('lightbox-img').src = g.src; $('lightbox-img').alt = g.cap; $('lightbox-cap').textContent = g.cap;
+        $('lightbox-img').src = g.src; $('lightbox-img').alt = g.desc; $('lightbox-cap').textContent = g.headline;
         $('lightbox').hidden = false;
       });
     });
   }
-  function renderCounts() {
-    $('data-counts').textContent = `সদস্য ${toBnDigits(state.data.members.length)} • ড্রাইভার ${toBnDigits(state.data.drivers.length)} • অফিসার ${toBnDigits(state.data.officers.length)}`;
-    $('last-sync').textContent = 'সর্বশেষ সিঙ্ক: ' + (state.lastSyncAt ? fmtTime(state.lastSyncAt) : 'এখনো হয়নি');
+  /* ----- dialer ----- */
+  function dialerMatches(d) {
+    if (!d) return [];
+    const out = [];
+    for (const m of state.data.members) {
+      if (!memberMatchesDialer(m, d)) continue;
+      let score = 10;
+      if (digitsOnly(m.brush) === d) score = 100;
+      else if (digitsOnly(m.brush).startsWith(d)) score = 80;
+      else if (m.phones.some((p) => digitsOnly(p) === d)) score = 90;
+      else if (m.phones.some((p) => digitsOnly(p).startsWith(d))) score = 70;
+      out.push({ kind: 'member', member: m, score });
+    }
+    for (const dr of state.data.drivers) {
+      const code = digitsOnly(dr.code);
+      const hit = code.includes(d) || (d.length >= 3 && dr.phones.some((p) => digitsOnly(p).includes(d)));
+      if (!hit) continue;
+      let score = 10;
+      if (code === d) score = 100;
+      else if (code.startsWith(d)) score = 80;
+      else if (dr.phones.some((p) => digitsOnly(p) === d)) score = 90;
+      out.push({ kind: 'driver', driver: dr, score });
+    }
+    out.sort((a, b) => b.score - a.score);
+    return out;
   }
-  function renderAll() { renderMembers(); renderDialer(); renderDrivers(); renderOfficers(); renderGallery(); renderCounts(); renderRecent(); }
+  function matchHeroCard(match, digits) {
+    if (match.kind === 'member') {
+      const m = match.member;
+      const pair = rankAccentPair(m.rank);
+      const sub = ['ব্রাশ ' + toBnDigits(m.brush), m.blood ? 'রক্ত: ' + m.blood : '', m.comp].filter(Boolean).join(' · ');
+      const callRow = m.phones.length
+        ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(m.phones[0])}">${callSvg}কল করুন · ${esc(m.phones[0])}</a><button type="button" class="match-copy-btn" data-copy="${esc(m.phones[0])}">${copySvg}নম্বর কপি করুন</button></div>`
+        : '<p class="no-phone-note">এই সদস্যের কোনো মোবাইল নম্বর সংরক্ষিত নেই</p>';
+      return `<article class="card match-hero">
+        <span class="match-badge">${starSvg}মিলেছে</span>
+        <h3 class="card-name">${esc(m.fullName || '(নাম নেই)')}</h3>
+        <p class="match-sub">${esc(sub)}</p>
+        ${m.rank ? `<div class="card-top" style="margin-top:9px"><span class="rank-badge" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(m.rank)}</span></div>` : ''}
+        ${phoneBox(m.phones)}${callRow}
+      </article>`;
+    }
+    const dr = match.driver;
+    const callRow = dr.phones.length
+      ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(dr.phones[0])}">${callSvg}কল করুন · ${esc(dr.phones[0])}</a><button type="button" class="match-copy-btn" data-copy="${esc(dr.phones[0])}">${copySvg}নম্বর কপি করুন</button></div>`
+      : '<p class="no-phone-note">এই ড্রাইভারের কোনো মোবাইল নম্বর সংরক্ষিত নেই</p>';
+    return `<article class="card match-hero">
+      <span class="match-badge">${starSvg}মিলেছে</span>
+      <h3 class="card-name">${esc(dr.name || '(নাম নেই)')}</h3>
+      <p class="match-sub">ড্রাইভার · গাড়ির নম্বর ${esc(toBnDigits(dr.code))}${dr.type ? ' · ' + esc(dr.type) : ''}</p>
+      ${phoneBox(dr.phones)}${callRow}
+    </article>`;
+  }
+  function compactRow(match) {
+    if (match.kind === 'member') {
+      const m = match.member;
+      const pair = rankAccentPair(m.rank);
+      const sub = ['ব্রাশ ' + toBnDigits(m.brush), m.rank, m.comp].filter(Boolean).join(' · ');
+      const call = m.phones.length ? `<a class="call-circle" href="tel:${esc(m.phones[0])}" aria-label="কল করুন">${callSvg}</a>` : '';
+      return `<div class="compact-row"><span class="avatar-squircle" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(initials(m.fullName))}</span><span class="compact-main"><span class="compact-name">${esc(m.fullName || '(নাম নেই)')}</span><span class="compact-sub">${esc(sub)}</span></span>${call}</div>`;
+    }
+    const dr = match.driver;
+    const call = dr.phones.length ? `<a class="call-circle" href="tel:${esc(dr.phones[0])}" aria-label="কল করুন">${callSvg}</a>` : '';
+    return `<div class="compact-row"><span class="avatar-squircle grad-purple">${esc(initials(dr.name))}</span><span class="compact-main"><span class="compact-name">${esc(dr.name || '(নাম নেই)')}</span><span class="compact-sub">ড্রাইঃ · গাড়ি ${esc(toBnDigits(dr.code))}</span></span>${call}</div>`;
+  }
+  function renderDialer() {
+    const d = state.dialerDigits;
+    const disp = $('dialer-digits');
+    disp.textContent = d || 'ব্রাশ, গাড়ির বা মোবাইল নম্বর চাপুন';
+    disp.classList.toggle('placeholder', !d);
+    $('dialer-clear').hidden = !d;
+    const callBtn = $('dialer-call');
+    if (d) {
+      callBtn.classList.remove('disabled'); callBtn.removeAttribute('aria-disabled');
+      callBtn.href = 'tel:' + d;
+      $('dialer-call-label').textContent = `কল করুন (${d})`;
+    } else {
+      callBtn.classList.add('disabled'); callBtn.setAttribute('aria-disabled', 'true');
+      callBtn.href = '#'; $('dialer-call-label').textContent = 'কল করুন';
+    }
+    const box = $('dialer-results');
+    if (!d) {
+      box.innerHTML = `<article class="card idle-card"><h3>স্মার্ট ব্রাশ ও গাড়ি ডায়ালার</h3><p>নিচের ডায়ালপ্যাডে ব্রাশ নম্বর, গাড়ির নম্বর (কোড) বা মোবাইল নম্বর চাপলে সদস্য বা ড্রাইভারের নাম ও নম্বর দেখাবে এবং এক ট্যাপে কল করা যাবে।</p></article>`;
+      return;
+    }
+    const matches = dialerMatches(d);
+    if (matches.length === 0) {
+      box.innerHTML = `<article class="card raw-card"><span class="match-badge" style="background:linear-gradient(135deg,var(--amber),var(--orange))">মিল পাওয়া যায়নি</span><p class="match-sub" style="margin-top:10px">এই নম্বরে কোনো সদস্য বা গাড়ি পাওয়া যায়নি</p><p class="raw-digits">${esc(d)}</p><div class="match-call-row"><a class="match-call-btn" href="tel:${esc(d)}">${callSvg}কল করুন · ${esc(d)}</a><button type="button" class="match-copy-btn" data-copy="${esc(d)}">${copySvg}নম্বর কপি করুন</button></div></article>`;
+      bindCopyButtons(box);
+      return;
+    }
+    const [top, ...rest] = matches;
+    let html = matchHeroCard(top, d);
+    if (rest.length) {
+      html += `<p class="other-matches-head">অন্যান্য মিল (${toBnDigits(rest.length)})</p><div class="card-list">${rest.slice(0, 24).map(compactRow).join('')}</div>`;
+    }
+    box.innerHTML = html;
+    bindCopyButtons(box);
+  }
+  /* ----- standby ----- */
+  function standbyHeaderText() {
+    const label = state.standbyShift === 'night' ? 'Night Standby' : 'Day Standby';
+    return label + ' ' + String(state.standbyNumber).padStart(2, '0');
+  }
+  function renderStandby() {
+    const input = $('standby-input').value;
+    const codes = extractBrushCodes(input);
+    $('standby-generate').textContent = `Generate (${toBnDigits(codes.length)})`;
+    $('standby-number').textContent = toBnDigits(state.standbyNumber);
+    document.querySelectorAll('.shift-chip').forEach((c) => c.classList.toggle('active', c.getAttribute('data-shift') === state.standbyShift));
+    const box = $('standby-results');
+    if (state.standbyResults == null) { box.innerHTML = ''; return; }
+    if (state.standbyResults.length === 0) {
+      box.innerHTML = '<div class="empty-card standby-empty"><p>কোনো নম্বর পাওয়া যায়নি</p></div>';
+      return;
+    }
+    const pairs = [['#38BDF8', '#3B6EFF'], ['#FFA93B', '#FF6B4A'], ['#33D185', '#11A886'], ['#5D6BFF', '#8B6BFF']];
+    const rows = state.standbyResults.map((r, i) => {
+      const pair = pairs[i % pairs.length];
+      const missing = !r.member;
+      const addBtn = missing ? `<button type="button" class="add-missing-btn" data-missing="${esc(r.brushDigits)}">যোগ করুন</button>` : '';
+      return `<div class="standby-row${missing ? ' missing' : ''}"><span class="standby-serial" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(toBnDigits(r.orderOneBased))}</span><span class="standby-line">${esc(r.formattedLineWithoutNumber)}</span>${addBtn}</div>`;
+    }).join('');
+    box.innerHTML = `<div class="standby-header-card"><div class="standby-header-text"><h3>${esc(standbyHeaderText())}</h3><p>${toBnDigits(state.standbyResults.length)} জন</p></div><button type="button" class="copy-all-btn" id="standby-copy-all">${copySvg}কপি করুন · ${esc(standbyHeaderText())} (${toBnDigits(state.standbyResults.length)})</button></div>${rows}`;
+    $('standby-copy-all').addEventListener('click', () => {
+      const text = standbyHeaderText() + '\n' + state.standbyResults.map((r) => r.fullCopyLine).join('\n');
+      copyText(text, 'পুরো লিস্ট কপি হয়েছে');
+    });
+    box.querySelectorAll('[data-missing]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const brush = b.getAttribute('data-missing');
+        $('member-search').value = brush; state.memberQuery = brush; state.memberShown = 60;
+        $('member-search-clear').hidden = false;
+        location.hash = '/search';
+        renderMembers();
+        toast('ওয়েবে নতুন সদস্য যোগ করা যায় না — অ্যাডমিন Sheet থেকে আপডেট করুন');
+      });
+    });
+  }
+  /* ----- manage / counts ----- */
+  function renderCounts() {
+    $('data-counts').textContent = `সদস্য ${toBnDigits(state.data.members.length)} জন · ড্রাইভার ${toBnDigits(state.data.drivers.length)} জন · সিনিয়র অফিসার ${toBnDigits(state.data.officers.length)} জন`;
+    $('last-sync').textContent = 'সর্বশেষ সিঙ্ক: ' + (state.lastSyncAt ? fmtTime(state.lastSyncAt) : 'এখনো হয়নি');
+    const c = state.control;
+    $('sync-version-line').textContent = syncConfigured()
+      ? `ডাটা সংস্করণ: ${toBnDigits(c.data_version || 0)}${c.updated_at ? ' · হালনাগাদ: ' + c.updated_at : ''}`
+      : 'Sync লিংক বসানো হয়নি — সেভ করা ডাটা চলছে';
+    renderHome();
+  }
+  function renderAll() {
+    renderHome(); renderMembers(); renderDialer(); renderDrivers(); renderOfficers(); renderGallery(); renderStandby(); renderCounts(); renderRecent();
+  }
   /* ----- admin controls ----- */
   function applyControl() {
     const c = state.control;
@@ -399,17 +713,31 @@ if (typeof document !== 'undefined') {
     const showNotice = !maintenance && notice !== '' && dismissed !== fnvHash(notice);
     $('notice-banner').hidden = !showNotice;
     if (showNotice) $('notice-text').textContent = notice;
-    const needsUpdate = c.min_version > WEB_VERSION;
+    $('manage-notice').hidden = notice === '';
+    if (notice !== '') $('manage-notice-text').textContent = notice;
+    const forcedUpdate = c.min_version > WEB_VERSION;
+    const softUpdate = (c.latest_version || 0) > WEB_VERSION;
+    const needsUpdate = forcedUpdate || softUpdate;
+    const updateMsg = c.update_text || 'নতুন সংস্করণ এসেছে। আপডেট করুন।';
     $('update-banner').hidden = !needsUpdate;
+    $('manage-update').hidden = !needsUpdate;
     if (needsUpdate) {
+      $('update-banner-text').textContent = updateMsg;
+      $('manage-update-text').textContent = updateMsg;
+      $('update-dialog-text').textContent = updateMsg;
       const linkBtn = $('update-link-btn');
-      if (c.update_link) { linkBtn.href = c.update_link; linkBtn.hidden = false; } else linkBtn.hidden = true;
+      const reloadBtn = $('update-reload-btn');
+      if (c.update_link) { linkBtn.href = c.update_link; linkBtn.hidden = false; reloadBtn.hidden = true; }
+      else { linkBtn.hidden = true; reloadBtn.hidden = false; }
       const nowBtn = $('update-now');
       if (c.update_link) { nowBtn.href = c.update_link; nowBtn.hidden = false; } else nowBtn.hidden = true;
-      if (!applyControl._dialogShown) { $('update-dialog').hidden = false; applyControl._dialogShown = true; }
+      const mLink = $('manage-update-link');
+      if (c.update_link) { mLink.href = c.update_link; mLink.hidden = false; } else mLink.hidden = true;
+      if (forcedUpdate && !applyControl._dialogShown) { $('update-dialog').hidden = false; applyControl._dialogShown = true; }
     } else {
       $('update-dialog').hidden = true;
     }
+    renderCounts();
   }
   /* ----- sync ----- */
   function syncConfigured() {
@@ -474,6 +802,9 @@ if (typeof document !== 'undefined') {
         state.hash = newHash;
         state.source = 'remote';
         state.memberShown = 60;
+        if (state.standbyResults != null) {
+          state.standbyResults = generateStandbyList(extractBrushCodes($('standby-input').value), state.data.members);
+        }
         renderAll();
         if (manual) toast('ডাটা আপডেট হয়েছে');
       } else if (manual) {
@@ -491,30 +822,76 @@ if (typeof document !== 'undefined') {
       $('sync-btn').classList.remove('spinning');
     }
   }
+  /* ----- dialogs ----- */
+  function openDialog(id) { $(id).hidden = false; }
+  function closeDialog(id) { $(id).hidden = true; }
+  function openDeveloper() {
+    const dev = state.data.members.find((m) => digitsOnly(m.brush) === '9561');
+    const phone = dev && dev.phones.length ? dev.phones[0] : '01847808803';
+    const bp = dev && dev.bp ? dev.bp : '0726266466';
+    const blood = dev && dev.blood ? dev.blood : 'O+';
+    const comp = dev && dev.comp ? dev.comp : 'C-company';
+    $('dev-line1').textContent = `কং/৯৫৬১ - মোবাঃ ${phone}`;
+    $('dev-line2').textContent = `${comp}, BP- ${bp} · Blood. ${blood}`;
+    $('dev-call').href = 'tel:' + phone;
+    openDialog('dev-overlay');
+  }
+  async function shareApp() {
+    const url = location.origin + location.pathname;
+    const data = { title: 'POM-EAST ডিরেক্টরি', text: 'POM-EAST ডিরেক্টরি অ্যাপ', url };
+    if (navigator.share) {
+      try { await navigator.share(data); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    copyText(url, 'অ্যাপের লিংক কপি হয়েছে');
+  }
   /* ----- routing (hash-based, GitHub Pages safe) ----- */
-  const VIEWS = ['members', 'dialer', 'drivers', 'officers', 'gallery'];
   function showView(view) {
-    if (!VIEWS.includes(view)) view = 'members';
+    if (!VIEWS.includes(view)) view = 'home';
     state.view = view;
     VIEWS.forEach((v) => $('view-' + v).classList.toggle('active', v === view));
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === view));
+    $('top-subtitle').textContent = SUBTITLES[view] || 'হোম';
+    $('back-home-btn').hidden = view === 'home';
+    const idx = PRIMARY_TABS.indexOf(view);
+    const indicator = $('nav-indicator');
+    if (idx >= 0) {
+      indicator.classList.remove('hidden');
+      indicator.style.transform = `translateX(${idx * 100}%)`;
+    } else {
+      indicator.classList.add('hidden');
+    }
+    document.querySelectorAll('.nav-tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === view));
+    window.scrollTo(0, 0);
   }
   function routeFromHash() {
     const h = (location.hash || '').replace(/^#\/?/, '');
-    showView(h || 'members');
+    showView(h || 'home');
   }
+  function goto(view) { location.hash = '/' + view; }
   /* ----- init ----- */
   function debounce(fn, ms) { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; }
   function bindEvents() {
-    document.querySelectorAll('.tab').forEach((t) => {
-      t.addEventListener('click', () => { location.hash = '/' + t.getAttribute('data-view'); });
+    document.querySelectorAll('.nav-tab').forEach((t) => {
+      t.addEventListener('click', () => goto(t.getAttribute('data-view')));
+    });
+    document.querySelectorAll('[data-goto]').forEach((el) => {
+      el.addEventListener('click', () => goto(el.getAttribute('data-goto')));
     });
     window.addEventListener('hashchange', routeFromHash);
+    $('back-home-btn').addEventListener('click', () => goto('home'));
+    $('share-btn').addEventListener('click', shareApp);
+    $('dev-avatar-btn').addEventListener('click', openDeveloper);
+    $('help-btn').addEventListener('click', () => openDialog('faq-overlay'));
+    $('home-search-pill').addEventListener('click', () => { goto('search'); setTimeout(() => $('member-search').focus(), 60); });
+    $('home-big-search').addEventListener('click', () => { goto('search'); setTimeout(() => $('member-search').focus(), 60); });
+    $('welcome-dev-btn').addEventListener('click', openDeveloper);
+    $('home-faq-card').addEventListener('click', () => openDialog('faq-overlay'));
+    /* search */
     $('member-search').addEventListener('input', debounce((e) => {
       state.memberQuery = e.target.value; state.memberShown = 60;
       $('member-search-clear').hidden = !e.target.value; renderMembers();
     }, 120));
     $('member-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') pushRecent(e.target.value); });
+    $('member-search').addEventListener('blur', (e) => { if (e.target.value.trim()) pushRecent(e.target.value); });
     $('member-search-clear').addEventListener('click', () => {
       $('member-search').value = ''; state.memberQuery = ''; state.memberShown = 60;
       $('member-search-clear').hidden = true; renderMembers();
@@ -523,6 +900,7 @@ if (typeof document !== 'undefined') {
     $('driver-search').addEventListener('input', debounce((e) => {
       state.driverQuery = e.target.value; $('driver-search-clear').hidden = !e.target.value; renderDrivers();
     }, 120));
+    $('driver-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') pushRecent(e.target.value); });
     $('driver-search-clear').addEventListener('click', () => {
       $('driver-search').value = ''; state.driverQuery = ''; $('driver-search-clear').hidden = true; renderDrivers();
     });
@@ -532,6 +910,7 @@ if (typeof document !== 'undefined') {
     $('officer-search-clear').addEventListener('click', () => {
       $('officer-search').value = ''; state.officerQuery = ''; $('officer-search-clear').hidden = true; renderOfficers();
     });
+    /* dialer */
     $('keypad').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-key]'); if (!btn) return;
       const k = btn.getAttribute('data-key');
@@ -541,20 +920,65 @@ if (typeof document !== 'undefined') {
       renderDialer();
     });
     $('dialer-clear').addEventListener('click', () => { state.dialerDigits = ''; renderDialer(); });
-    $('detail-back').addEventListener('click', closeMember);
-    $('detail-overlay').addEventListener('click', (e) => { if (e.target === $('detail-overlay')) closeMember(); });
+    /* standby */
+    $('standby-input').addEventListener('input', debounce(() => renderStandby(), 150));
+    document.querySelectorAll('.shift-chip').forEach((c) => {
+      c.addEventListener('click', () => { state.standbyShift = c.getAttribute('data-shift'); renderStandby(); });
+    });
+    $('standby-minus').addEventListener('click', () => { state.standbyNumber = Math.max(1, state.standbyNumber - 1); renderStandby(); });
+    $('standby-plus').addEventListener('click', () => { state.standbyNumber = Math.min(99, state.standbyNumber + 1); renderStandby(); });
+    $('standby-generate').addEventListener('click', () => {
+      state.standbyResults = generateStandbyList(extractBrushCodes($('standby-input').value), state.data.members);
+      renderStandby();
+    });
+    $('standby-clear').addEventListener('click', () => {
+      $('standby-input').value = ''; state.standbyResults = null; renderStandby();
+    });
+    /* dialogs */
+    $('officer-modal-close').addEventListener('click', () => closeDialog('officer-overlay'));
+    $('officer-modal-close-x').addEventListener('click', () => closeDialog('officer-overlay'));
+    $('faq-close').addEventListener('click', () => closeDialog('faq-overlay'));
+    $('dev-close').addEventListener('click', () => closeDialog('dev-overlay'));
+    $('welcome-close').addEventListener('click', () => {
+      closeDialog('welcome-overlay');
+      try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) {}
+    });
+    document.querySelectorAll('.faq-q').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-faq');
+        const panel = $('faq-a-' + key);
+        const willOpen = panel.hidden;
+        document.querySelectorAll('.faq-a').forEach((p) => { p.hidden = true; });
+        document.querySelectorAll('.faq-q').forEach((b) => b.classList.remove('open'));
+        panel.hidden = !willOpen;
+        btn.classList.toggle('open', willOpen);
+      });
+    });
+    ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog'].forEach((id) => {
+      $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeDialog(id); });
+    });
     $('lightbox-close').addEventListener('click', () => { $('lightbox').hidden = true; });
     $('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox')) $('lightbox').hidden = true; });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { closeMember(); $('lightbox').hidden = true; $('update-dialog').hidden = true; }
+      if (e.key === 'Escape') {
+        ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog'].forEach(closeDialog);
+        $('lightbox').hidden = true;
+      }
     });
+    /* manage */
     $('sync-btn').addEventListener('click', () => syncNow(true));
+    $('tile-sync').addEventListener('click', () => syncNow(true));
+    $('tile-guide').addEventListener('click', () => openDialog('faq-overlay'));
+    $('tile-developer').addEventListener('click', openDeveloper);
+    $('tile-share').addEventListener('click', shareApp);
+    $('tile-welcome').addEventListener('click', () => openDialog('welcome-overlay'));
     $('maintenance-retry').addEventListener('click', () => syncNow(true));
     $('notice-dismiss').addEventListener('click', () => {
       try { localStorage.setItem(NOTICE_DISMISS_KEY, fnvHash(state.control.notice_text || '')); } catch (e) {}
       $('notice-banner').hidden = true;
     });
     $('update-later').addEventListener('click', () => { $('update-dialog').hidden = true; });
+    $('update-reload-btn').addEventListener('click', () => location.reload());
     const setNet = () => {
       const on = navigator.onLine !== false;
       $('net-indicator').classList.toggle('offline', !on);
@@ -565,13 +989,16 @@ if (typeof document !== 'undefined') {
     setNet();
     let deferredInstall = null;
     window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault(); deferredInstall = e; $('install-btn').hidden = false;
+      e.preventDefault(); deferredInstall = e;
     });
     $('install-btn').addEventListener('click', async () => {
-      if (!deferredInstall) return;
-      deferredInstall.prompt();
-      try { await deferredInstall.userChoice; } catch (e) {}
-      deferredInstall = null; $('install-btn').hidden = true;
+      if (deferredInstall) {
+        deferredInstall.prompt();
+        try { await deferredInstall.userChoice; } catch (e) {}
+        deferredInstall = null;
+      } else {
+        toast('ব্রাউজারের মেনু থেকে "Add to Home screen" / "Install app" বেছে নিন');
+      }
     });
   }
   async function loadFallback() {
@@ -581,6 +1008,7 @@ if (typeof document !== 'undefined') {
   }
   async function init() {
     bindEvents();
+    renderFilters();
     routeFromHash();
     const cache = readCache();
     if (cache) {
@@ -596,11 +1024,34 @@ if (typeof document !== 'undefined') {
         state.source = 'fallback';
         renderAll(); applyControl(); saveCache();
       } catch (e) {
-        $('member-list').innerHTML = '<p class="empty-line">ডাটা লোড করা যায়নি। ইন্টারনেট সংযোগ দিয়ে আবার খুলুন।</p>';
+        $('member-list').innerHTML = '<div class="empty-card"><p>ডাটা লোড করা যায়নি। ইন্টারনেট সংযোগ দিয়ে আবার খুলুন।</p></div>';
       }
     }
+    let welcomed = '';
+    try { welcomed = localStorage.getItem(WELCOME_KEY) || ''; } catch (e) {}
+    if (!welcomed) openDialog('welcome-overlay');
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      navigator.serviceWorker.register('sw.js').then((reg) => {
+        let refreshing = false;
+        const showSwBanner = (worker) => {
+          if (!worker) return;
+          $('sw-update-banner').hidden = false;
+          toast('নতুন সংস্করণ এসেছে');
+          $('sw-refresh-btn').onclick = () => worker.postMessage({ type: 'SKIP_WAITING' });
+        };
+        if (reg.waiting && navigator.serviceWorker.controller) showSwBanner(reg.waiting);
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', () => {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) showSwBanner(nw);
+          });
+        });
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (refreshing) return; refreshing = true; location.reload();
+        });
+        setInterval(() => { reg.update().catch(() => {}); }, 30 * 60 * 1000);
+      }).catch(() => {});
     }
     syncNow(false);
   }

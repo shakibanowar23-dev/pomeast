@@ -1,6 +1,6 @@
 'use strict';
 /* POM-EAST PWA service worker: cache-first app shell; CSV sync traffic is never cached. */
-const CACHE_NAME = 'pomeast-v1';
+const CACHE_NAME = 'pomeast-v2';
 const PRECACHE = [
   './',
   'index.html',
@@ -17,7 +17,8 @@ const PRECACHE = [
   'images/dev_anowar.jpg',
   'images/img_welcome_example.jpg',
   'fonts/noto_sans_bengali.ttf',
-  'fonts/plus_jakarta_sans.ttf'
+  'fonts/plus_jakarta_sans.ttf',
+  'fonts/space_grotesk.ttf'
 ];
 function isCsvRequest(url) {
   return url.hostname.endsWith('google.com') ||
@@ -27,11 +28,14 @@ function isCsvRequest(url) {
     url.search.includes('format=csv');
 }
 self.addEventListener('install', (event) => {
+  /* No auto skipWaiting: updates wait until the page shows the
+     "নতুন সংস্করণ এসেছে" banner and the user taps Refresh. */
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE))
   );
+});
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(
