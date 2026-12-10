@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151730">
+<meta name="description" content="POM-EAST ডিরেক্টরি — সদস্য, ড্রাইভার ও সিনিয়র অফিসারদের যোগাযোগের তালিকা। অফলাইনেও চলে।">
+<title>POM-EAST ডিরেক্টরি</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="header-main">
+    <img class="logo" src="icons/icon-192.png" alt="POM-EAST লোগো" width="42" height="42">
+    <div class="header-text">
+      <h1>POM-EAST</h1>
+      <p class="subtitle">ডিরেক্টরি</p>
+    </div>
+    <div class="header-actions">
+      <span id="net-indicator" class="net-indicator" title="সংযোগ অবস্থা"><span class="net-dot"></span><span id="net-label">অনলাইন</span></span>
+      <button id="install-btn" class="icon-btn install-btn" type="button" hidden>ইনস্টল</button>
+      <button id="sync-btn" class="icon-btn sync-btn" type="button" aria-label="সিঙ্ক করুন" title="সিঙ্ক করুন">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="sync-meta"><span id="last-sync">সর্বশেষ সিঙ্ক: —</span><span id="sync-status" role="status"></span></div>
+</header>
+
+<div id="update-banner" class="banner banner-update" hidden>
+  <span class="banner-text">নতুন সংস্করণ এসেছে। আপডেট করুন।</span>
+  <a id="update-link-btn" class="banner-btn" href="#" target="_blank" rel="noopener" hidden>আপডেট</a>
+</div>
+
+<div id="notice-banner" class="banner banner-notice" hidden>
+  <span id="notice-text" class="banner-text"></span>
+  <button id="notice-dismiss" class="banner-close" type="button" aria-label="বন্ধ করুন">✕</button>
+</div>
+
+<main id="main">
+  <!-- Members -->
+  <section id="view-members" class="view active" aria-label="সদস্য">
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="member-search" type="search" placeholder="নাম, ব্রাশ নম্বর, ফোন, রক্তের গ্রুপ খুঁজুন…" autocomplete="off">
+      <button id="member-search-clear" class="clear-btn" type="button" aria-label="মুছুন" hidden>✕</button>
+    </div>
+    <div id="recent-wrap" class="recent-wrap" hidden>
+      <span class="recent-label">সাম্প্রতিক:</span>
+      <div id="recent-chips" class="chips"></div>
+    </div>
+    <p id="member-count" class="count-line"></p>
+    <div id="member-list" class="card-list"></div>
+    <button id="member-more" class="more-btn" type="button" hidden>আরো দেখান</button>
+    <p id="member-empty" class="empty-line" hidden>কোনো সদস্য পাওয়া যায়নি।</p>
+  </section>
+
+  <!-- Dialer -->
+  <section id="view-dialer" class="view" aria-label="ডায়ালার">
+    <div class="dialer-display">
+      <span id="dialer-digits" class="dialer-digits">নম্বর লিখুন</span>
+      <button id="dialer-clear" class="clear-btn" type="button" aria-label="মুছুন" hidden>✕</button>
+    </div>
+    <p class="dialer-hint">ব্রাশ নম্বর বা ফোনের সংখ্যা লিখলেই মিল খুঁজে দেখাবে।</p>
+    <div id="dialer-results" class="card-list"></div>
+    <div class="keypad" id="keypad">
+      <button type="button" data-key="1">১</button><button type="button" data-key="2">২</button><button type="button" data-key="3">৩</button>
+      <button type="button" data-key="4">৪</button><button type="button" data-key="5">৫</button><button type="button" data-key="6">৬</button>
+      <button type="button" data-key="7">৭</button><button type="button" data-key="8">৮</button><button type="button" data-key="9">৯</button>
+      <button type="button" data-key="clear" class="key-aux">মুছুন</button><button type="button" data-key="0">০</button><button type="button" data-key="back" class="key-aux">⌫</button>
+    </div>
+    <a id="dialer-call" class="call-now-btn" href="#" hidden>কল করুন</a>
+  </section>
+
+  <!-- Drivers -->
+  <section id="view-drivers" class="view" aria-label="ড্রাইভার">
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="driver-search" type="search" placeholder="ড্রাইভারের নাম, কোড বা ফোন খুঁজুন…" autocomplete="off">
+      <button id="driver-search-clear" class="clear-btn" type="button" aria-label="মুছুন" hidden>✕</button>
+    </div>
+    <p id="driver-count" class="count-line"></p>
+    <div id="driver-list" class="card-list"></div>
+    <p id="driver-empty" class="empty-line" hidden>কোনো ড্রাইভার পাওয়া যায়নি।</p>
+  </section>
+
+  <!-- Senior officers -->
+  <section id="view-officers" class="view" aria-label="সিনিয়র অফিসার">
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="officer-search" type="search" placeholder="অফিসারের নাম, ব্যাচ বা পদ খুঁজুন…" autocomplete="off">
+      <button id="officer-search-clear" class="clear-btn" type="button" aria-label="মুছুন" hidden>✕</button>
+    </div>
+    <p id="officer-count" class="count-line"></p>
+    <div id="officer-list"></div>
+    <p id="officer-empty" class="empty-line" hidden>কোনো অফিসার পাওয়া যায়নি।</p>
+  </section>
+
+  <!-- Gallery -->
+  <section id="view-gallery" class="view" aria-label="গ্যালারি">
+    <div class="gallery-grid" id="gallery-grid"></div>
+  </section>
+</main>
+
+<footer class="app-footer">
+  <span id="data-counts"></span>
+  <span class="footer-sep">•</span>
+  <span>সংস্করণ ১.০</span>
+</footer>
+
+<nav class="tab-bar" aria-label="প্রধান ট্যাব">
+  <button type="button" class="tab active" data-view="members">
+    <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+    <span>সদস্য</span>
+  </button>
+  <button type="button" class="tab" data-view="dialer">
+    <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 7h.01M12 7h.01M16 7h.01M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01"/></svg>
+    <span>ডায়ালার</span>
+  </button>
+  <button type="button" class="tab" data-view="drivers">
+    <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v6.5M3.5 16.5 9.8 13M20.5 16.5 14.2 13"/></svg>
+    <span>ড্রাইভার</span>
+  </button>
+  <button type="button" class="tab" data-view="officers">
+    <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/><path d="m9.5 12 2 2 3.5-4"/></svg>
+    <span>অফিসার</span>
+  </button>
+  <button type="button" class="tab" data-view="gallery">
+    <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4.5-4.5L6 21"/></svg>
+    <span>গ্যালারি</span>
+  </button>
+</nav>
+
+<!-- Member detail -->
+<div id="detail-overlay" class="overlay" hidden>
+  <div class="detail-panel" role="dialog" aria-modal="true" aria-labelledby="detail-name">
+    <button id="detail-back" class="back-btn" type="button">← ফিরে যান</button>
+    <div class="detail-head">
+      <div id="detail-avatar" class="avatar avatar-lg"></div>
+      <div>
+        <h2 id="detail-name"></h2>
+        <p id="detail-sub" class="detail-sub"></p>
+      </div>
+    </div>
+    <div id="detail-phones" class="detail-phones"></div>
+    <dl id="detail-fields" class="detail-fields"></dl>
+  </div>
+</div>
+
+<!-- Gallery lightbox -->
+<div id="lightbox" class="lightbox" hidden>
+  <button id="lightbox-close" class="lightbox-close" type="button" aria-label="বন্ধ করুন">✕</button>
+  <figure>
+    <img id="lightbox-img" src="" alt="">
+    <figcaption id="lightbox-cap"></figcaption>
+  </figure>
+</div>
+
+<!-- Maintenance overlay -->
+<div id="maintenance-overlay" class="maintenance" hidden>
+  <div class="maintenance-card">
+    <img src="icons/icon-192.png" alt="" width="64" height="64">
+    <h2>রক্ষণাবেক্ষণ চলছে</h2>
+    <p id="maintenance-text">অ্যাপটি সাময়িকভাবে রক্ষণাবেক্ষণে আছে। কিছুক্ষণ পর আবার চেষ্টা করুন।</p>
+    <button id="maintenance-retry" class="primary-btn" type="button">আবার চেষ্টা করুন</button>
+  </div>
+</div>
+
+<!-- Update dialog -->
+<div id="update-dialog" class="dialog-backdrop" hidden>
+  <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="update-title">
+    <h2 id="update-title">নতুন সংস্করণ এসেছে</h2>
+    <p>সর্বশেষ ডাটা ও সুবিধা পেতে অ্যাপটি আপডেট করুন।</p>
+    <div class="dialog-actions">
+      <button id="update-later" class="ghost-btn" type="button">পরে</button>
+      <a id="update-now" class="primary-btn" href="#" target="_blank" rel="noopener" hidden>আপডেট করুন</a>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>
