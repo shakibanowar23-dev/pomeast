@@ -285,6 +285,8 @@ if (typeof document !== 'undefined') {
     { key: 'ALL', label: 'সব' }, { key: 'OFFICERS', label: 'অফিসার' }, { key: 'SI', label: 'এসআই' },
     { key: 'ASI', label: 'এএসআই' }, { key: 'NAYEK', label: 'নায়েক' }, { key: 'CONSTABLE', label: 'কং' }
   ];
+  /* Gallery order: DC sir, Saidul, Demra campus. The developer profile is
+     intentionally not a gallery entry; it remains available via its dialog. */
   const GALLERY = [
     {
       id: 'dc_luna', badge: 'নেতৃত্ব ও পরিচিতি', tag: '২৭তম বিসিএস (পুলিশ)',
@@ -544,7 +546,7 @@ if (typeof document !== 'undefined') {
   }
   function renderGallery() {
     $('gallery-list').innerHTML = GALLERY.map((g, i) =>
-      `<article class="magazine-card">
+      `<article class="magazine-card" data-gallery-id="${esc(g.id)}">
         <div class="mag-top"><span class="mag-badge">${esc(g.badge)}</span><span class="mag-tag">${esc(g.tag)}</span></div>
         <div class="mag-photo">
           <img src="${g.src}" alt="${esc(g.desc)}" loading="lazy" style="aspect-ratio:${g.ratio}">

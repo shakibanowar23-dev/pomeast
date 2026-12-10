@@ -1,6 +1,6 @@
 'use strict';
 /* POM-EAST PWA service worker: cache-first app shell; CSV sync traffic is never cached. */
-const CACHE_NAME = 'pomeast-v9';
+const CACHE_NAME = 'pomeast-v10';
 const PRECACHE = [
   './',
   'index.html',
@@ -11,9 +11,9 @@ const PRECACHE = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
-  'images/gallery_demra_campus.jpg',
   'images/gallery_dc_luna.jpg',
   'images/gallery_saidul_9547.jpg',
+  'images/gallery_demra_campus.jpg',
   'images/dev_anowar.jpg',
   'images/img_welcome_example.jpg',
   'fonts/noto_sans_bengali.ttf',
