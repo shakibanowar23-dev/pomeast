@@ -233,6 +233,32 @@ a{color:var(--indigo)}
 .empty-card svg{color:var(--hairline)}
 .empty-card p{margin:10px 0 0;font-size:15px}
 /* ---------- dialer ---------- */
+/* Dialer is a fixed-height flex column: results scroll in their own area and
+   the keypad panel stays anchored at the bottom, so match results growing
+   can never push the keypad off-screen. */
+#view-dialer.active{
+  display:flex;flex-direction:column;min-height:0;
+  height:calc(100vh - 64px - env(safe-area-inset-top));
+  height:calc(100dvh - 64px - env(safe-area-inset-top));
+}
+#view-dialer .hero{flex:none}
+#view-dialer .view-body{
+  flex:1;min-height:0;display:flex;flex-direction:column;
+  padding:14px 14px calc(88px + env(safe-area-inset-bottom));
+}
+#dialer-results{
+  flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+}
+#view-dialer .dialpad-panel{flex:none;margin-top:12px}
+@media (max-height:720px){
+  #view-dialer .hero{padding:10px 16px 38px}
+  .dialer-display{min-height:52px;padding:8px 14px}
+  .dialer-digits{font-size:24px}
+  .keypad button{height:50px}
+  .dialpad-panel{padding:12px 12px 10px}
+  .dialpad-call-btn{padding:11px}
+  .dialpad-hint{display:none}
+}
 .dialer-display{
   display:flex;align-items:center;justify-content:center;gap:8px;min-height:66px;
   background:var(--glass-inset);border:1px solid var(--glass-border);border-radius:18px;padding:12px 16px;

@@ -630,11 +630,13 @@ if (typeof document !== 'undefined') {
     const box = $('dialer-results');
     if (!d) {
       box.innerHTML = `<article class="card idle-card"><h3>স্মার্ট ব্রাশ ও গাড়ি ডায়ালার</h3><p>নিচের ডায়ালপ্যাডে ব্রাশ নম্বর, গাড়ির নম্বর (কোড) বা মোবাইল নম্বর চাপলে সদস্য বা ড্রাইভারের নাম ও নম্বর দেখাবে এবং এক ট্যাপে কল করা যাবে।</p></article>`;
+      box.scrollTop = 0;
       return;
     }
     const matches = dialerMatches(d);
     if (matches.length === 0) {
       box.innerHTML = `<article class="card raw-card"><span class="match-badge" style="background:linear-gradient(135deg,var(--amber),var(--orange))">মিল পাওয়া যায়নি</span><p class="match-sub" style="margin-top:10px">এই নম্বরে কোনো সদস্য বা গাড়ি পাওয়া যায়নি</p><p class="raw-digits">${esc(d)}</p><div class="match-call-row"><a class="match-call-btn" href="tel:${esc(d)}">${callSvg}কল করুন · ${esc(d)}</a><button type="button" class="match-copy-btn" data-copy="${esc(d)}">${copySvg}নম্বর কপি করুন</button></div></article>`;
+      box.scrollTop = 0;
       bindCopyButtons(box);
       return;
     }
@@ -644,6 +646,7 @@ if (typeof document !== 'undefined') {
       html += `<p class="other-matches-head">অন্যান্য মিল (${toBnDigits(rest.length)})</p><div class="card-list">${rest.slice(0, 24).map(compactRow).join('')}</div>`;
     }
     box.innerHTML = html;
+    box.scrollTop = 0;
     bindCopyButtons(box);
   }
   /* ----- standby ----- */
