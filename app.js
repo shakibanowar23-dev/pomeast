@@ -835,8 +835,11 @@ if (typeof document !== 'undefined') {
     const blood = dev && dev.blood ? dev.blood : 'O+';
     const comp = dev && dev.comp ? dev.comp : 'C-company';
     $('dev-line1').textContent = `কং/৯৫৬১ - মোবাঃ ${phone}`;
-    $('dev-line2').textContent = `${comp}, BP- ${bp} · Blood. ${blood}`;
+    $('dev-line2').textContent = `${comp}, BP- ${bp}`;
+    $('dev-blood').textContent = `Blood. ${blood}`;
+    $('dev-phone').textContent = phone;
     $('dev-call').href = 'tel:' + phone;
+    $('dev-copy').setAttribute('data-copy', phone);
     openDialog('dev-overlay');
   }
   async function shareApp() {
@@ -942,6 +945,7 @@ if (typeof document !== 'undefined') {
     $('officer-modal-close-x').addEventListener('click', () => closeDialog('officer-overlay'));
     $('faq-close').addEventListener('click', () => closeDialog('faq-overlay'));
     $('dev-close').addEventListener('click', () => closeDialog('dev-overlay'));
+    $('dev-copy').addEventListener('click', () => copyText($('dev-copy').getAttribute('data-copy') || '', 'নম্বর কপি হয়েছে'));
     $('welcome-close').addEventListener('click', () => {
       closeDialog('welcome-overlay');
       try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) {}

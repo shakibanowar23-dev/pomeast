@@ -412,16 +412,36 @@
 <!-- Developer profile dialog -->
 <div id="dev-overlay" class="overlay" hidden>
   <div class="dialog-card dev-dialog" role="dialog" aria-modal="true" aria-labelledby="dev-name">
-    <img class="dev-photo" src="images/dev_anowar.jpg" alt="Anowar Hossain">
-    <p class="dev-kicker">MAIN DEVELOPER</p>
-    <h2 id="dev-name">Anowar Hossain</h2>
-    <p id="dev-line1" class="dev-line"></p>
-    <p id="dev-line2" class="dev-line"></p>
-    <div class="dev-actions">
-      <a id="dev-call" class="gradient-btn grad-emerald" href="#">কল করুন</a>
-      <a class="outline-indigo-btn" href="https://www.facebook.com/shakib.mahmud.54998" target="_blank" rel="noopener">Facebook Profile</a>
+    <div class="dev-head">
+      <img class="dev-photo" src="images/dev_anowar.jpg" alt="Anowar Hossain">
+      <p class="dev-badge">
+        <svg class="dev-code-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 6.5 4 12l4.5 5.5"/><path d="M15.5 6.5 20 12l-4.5 5.5"/><path d="M13.2 4.5l-2.4 15"/></svg>
+        <span>MAIN DEVELOPER</span>
+      </p>
+      <h2 id="dev-name" class="dev-name">Anowar Hossain<svg class="dev-verified" viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path fill="#2E9BE6" d="M12 1.8l2.3 2 3-.4 1 2.9 2.9 1-.4 3 2 2.3-2 2.3.4 3-2.9 1-1 2.9-3-.4-2.3 2-2.3-2-3 .4-1-2.9-2.9-1 .4-3-2-2.3 2-2.3-.4-3 2.9-1 1-2.9 3 .4z"/><path fill="#fff" d="M10.7 15.9l-3.1-3.1 1.3-1.3 1.8 1.8 4.5-4.5 1.3 1.3z"/></svg></h2>
     </div>
-    <button id="dev-close" class="ghost-btn dialog-main-btn" type="button">বন্ধ করুন</button>
+    <div class="dev-body">
+      <div class="dev-info-card">
+        <p id="dev-line1" class="dev-info-strong"></p>
+        <p id="dev-line2" class="dev-info-mid"></p>
+        <p id="dev-blood" class="dev-info-blood"></p>
+      </div>
+      <div class="dev-mobile-card">
+        <p class="dev-mobile-label">মোবাইল</p>
+        <div class="dev-mobile-row">
+          <span id="dev-phone" class="dev-phone-num"></span>
+          <div class="dev-mobile-btns">
+            <button id="dev-copy" class="dev-copy-btn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg>কপি</button>
+            <a id="dev-call" class="dev-call-btn" href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>কল</a>
+          </div>
+        </div>
+      </div>
+      <a class="dev-fb-btn" href="https://www.facebook.com/shakib.mahmud.54998" target="_blank" rel="noopener">
+        <svg class="dev-fb-icon" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1877F2"/><path fill="#fff" d="M13.4 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3h2.4v7z"/></svg>
+        <span>Facebook Profile</span>
+      </a>
+      <button id="dev-close" class="dev-close-btn" type="button">বন্ধ করুন</button>
+    </div>
   </div>
 </div>
 
