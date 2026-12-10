@@ -126,6 +126,24 @@ function mapOfficers(objects) {
   out.sort((a, b) => a.serial - b.serial);
   return out;
 }
+/* Home welcome-card body text: Sheet control `welcome_text` wins when
+   non-blank; blank/missing keeps this built-in text (never blanks the card). */
+const WELCOME_FALLBACK_TEXT = 'অ্যাপটি ব্যবহারের জন্য ধন্যবাদ, অ্যাপস-এর এখনো সম্পূর্ণ কাজ সম্পন্ন হয়নি। যেকোনো সমস্যা হলে App Developer-কে জানান।';
+function resolveWelcomeText(control) {
+  const t = control && control.welcome_text != null ? String(control.welcome_text).trim() : '';
+  return t !== '' ? t : WELCOME_FALLBACK_TEXT;
+}
+/* News items live in one Sheet cell separated by " | ". */
+function parseNewsItems(text) {
+  return String(text == null ? '' : text).split('|').map((s) => s.trim()).filter((s) => s !== '');
+}
+/* Rotation order: welcome text first, then each news item, then loop. */
+function buildWelcomeItems(control) {
+  return [resolveWelcomeText(control), ...parseNewsItems(control && control.news_text)];
+}
+function nextWelcomeIndex(index, length) {
+  return length > 0 ? (index + 1) % length : 0;
+}
 function mapControl(objects) {
   const kv = {};
   for (const o of objects) {
@@ -140,6 +158,8 @@ function mapControl(objects) {
     min_version: intOr(kv.min_version, 0),
     latest_version: intOr(kv.latest_version, 0),
     update_text: kv.update_text || '',
+    welcome_text: kv.welcome_text || '',
+    news_text: kv.news_text || '',
     update_link: kv.update_link || '',
     updated_at: kv.updated_at || ''
   };
@@ -260,7 +280,7 @@ function filterMembersByRank(members, filterKey) {
   });
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR };
+  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -268,7 +288,7 @@ if (typeof document !== 'undefined') {
   const $ = (id) => document.getElementById(id);
   const state = {
     data: { members: [], drivers: [], officers: [] },
-    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, latest_version: 0, update_text: '', update_link: '', updated_at: '' },
+    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, latest_version: 0, update_text: '', welcome_text: '', news_text: '', update_link: '', updated_at: '' },
     hash: '', lastSyncAt: 0, source: 'fallback',
     view: 'home', memberShown: 60, memberQuery: '', memberFilter: 'ALL',
     driverQuery: '', officerQuery: '', dialerDigits: '',
@@ -449,6 +469,116 @@ if (typeof document !== 'undefined') {
   /* ----- home ----- */
   function renderHome() {
     $('welcome-counts').textContent = `সদস্য ${toBnDigits(state.data.members.length)} জন · ড্রাইভার ${toBnDigits(state.data.drivers.length)} জন`;
+    setupWelcomeRotation();
+  }
+  /* ----- welcome card rotation: welcome text <-> news items -----
+     Horizontal slide (in from right, out to left), TelegramEaseOut
+     cubic-bezier(0.22,1,0.36,1), 320ms, translate3d only. The rotator
+     height is fixed to the tallest item while rotating so the card
+     never jumps; panes sit on the card's opaque background. */
+  const welcomeRot = { key: null, items: [], index: 0, timer: null, animating: false, bound: false };
+  function welcomeInterval() {
+    return (typeof window !== 'undefined' && window.__welcomeRotateMs > 0) ? window.__welcomeRotateMs : 5000;
+  }
+  function welcomePanes() {
+    const a = $('welcome-pane-a'), b = $('welcome-pane-b');
+    if (!a || !b) return null;
+    return a.classList.contains('is-active') ? { cur: a, nxt: b } : { cur: b, nxt: a };
+  }
+  function welcomePaused() {
+    if (document.hidden) return true;
+    const home = $('view-home');
+    if (!home || !home.classList.contains('active')) return true;
+    return ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay', 'maintenance-overlay']
+      .some((id) => { const el = $(id); return el && !el.hidden; });
+  }
+  function scheduleWelcome(ms) {
+    if (welcomeRot.timer) clearTimeout(welcomeRot.timer);
+    welcomeRot.timer = setTimeout(welcomeTick, ms);
+  }
+  function measureWelcomeHeight(items) {
+    const panes = welcomePanes();
+    if (!panes) return 0;
+    const probe = panes.nxt;
+    let max = 0;
+    probe.style.visibility = 'hidden';
+    items.forEach((t) => { probe.textContent = t; max = Math.max(max, probe.scrollHeight || 0); });
+    probe.textContent = '';
+    return max;
+  }
+  function slideWelcomeTo(text) {
+    const panes = welcomePanes();
+    if (!panes) return;
+    const { cur, nxt } = panes;
+    nxt.textContent = text;
+    nxt.setAttribute('aria-hidden', 'false');
+    nxt.style.visibility = 'visible';
+    const finish = () => {
+      if (!welcomeRot.animating && cur.classList.contains('is-next')) return;
+      welcomeRot.animating = false;
+      cur.classList.remove('is-active'); cur.classList.add('is-next');
+      cur.setAttribute('aria-hidden', 'true'); cur.style.visibility = 'hidden'; cur.style.transform = '';
+      nxt.classList.remove('is-next'); nxt.classList.add('is-active'); nxt.style.transform = '';
+    };
+    const reduced = typeof window !== 'undefined' && window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || typeof cur.animate !== 'function') { welcomeRot.animating = true; finish(); return; }
+    welcomeRot.animating = true;
+    const opts = { duration: 320, easing: 'cubic-bezier(0.22,1,0.36,1)', fill: 'forwards' };
+    nxt.animate([{ transform: 'translate3d(100%,0,0)' }, { transform: 'translate3d(0,0,0)' }], opts);
+    const out = cur.animate([{ transform: 'translate3d(0,0,0)' }, { transform: 'translate3d(-100%,0,0)' }], opts);
+    out.onfinish = finish;
+    setTimeout(finish, 420);
+  }
+  function welcomeTick() {
+    if (welcomeRot.items.length < 2) return;
+    if (welcomePaused()) { scheduleWelcome(800); return; }
+    if (!welcomeRot.animating) {
+      welcomeRot.index = nextWelcomeIndex(welcomeRot.index, welcomeRot.items.length);
+      slideWelcomeTo(welcomeRot.items[welcomeRot.index]);
+    }
+    scheduleWelcome(welcomeInterval());
+  }
+  function setupWelcomeRotation() {
+    const vp = $('welcome-rotator');
+    if (!vp) return;
+    const items = buildWelcomeItems(state.control);
+    const key = items.join('\u0001');
+    if (key === welcomeRot.key) return;
+    welcomeRot.key = key; welcomeRot.items = items; welcomeRot.index = 0; welcomeRot.animating = false;
+    if (welcomeRot.timer) { clearTimeout(welcomeRot.timer); welcomeRot.timer = null; }
+    const a = $('welcome-pane-a'), b = $('welcome-pane-b');
+    a.classList.add('is-active'); a.classList.remove('is-next');
+    a.setAttribute('aria-hidden', 'false'); a.style.visibility = 'visible'; a.style.transform = '';
+    b.classList.add('is-next'); b.classList.remove('is-active');
+    b.setAttribute('aria-hidden', 'true'); b.style.visibility = 'hidden'; b.style.transform = ''; b.textContent = '';
+    a.textContent = items[0];
+    if (items.length > 1) {
+      vp.classList.add('rotating');
+      const h = measureWelcomeHeight(items);
+      if (h > 0) vp.style.height = h + 'px';
+      scheduleWelcome(welcomeInterval());
+    } else {
+      vp.classList.remove('rotating');
+      vp.style.height = '';
+    }
+    if (!welcomeRot.bound) {
+      welcomeRot.bound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (welcomeRot.items.length < 2) return;
+        if (document.hidden) { if (welcomeRot.timer) { clearTimeout(welcomeRot.timer); welcomeRot.timer = null; } }
+        else scheduleWelcome(welcomeInterval());
+      });
+      let resizeT = null;
+      window.addEventListener('resize', () => {
+        if (welcomeRot.items.length < 2) return;
+        clearTimeout(resizeT);
+        resizeT = setTimeout(() => {
+          const h = measureWelcomeHeight(welcomeRot.items);
+          if (h > 0) vp.style.height = h + 'px';
+        }, 200);
+      });
+    }
   }
   /* ----- search (members) ----- */
   function renderFilters() {

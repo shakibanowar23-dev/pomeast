@@ -127,7 +127,12 @@ a{color:var(--indigo)}
 }
 .welcome-title{font-size:19px;font-weight:700;color:#3EC6F5}
 .welcome-counts{margin:2px 0 0;color:var(--on-dark-muted);font-size:13px}
-.welcome-text{margin:11px 0 0;font-size:14px;line-height:1.6;color:var(--on-dark)}
+.welcome-text{margin:11px 0 0;font-size:14px;line-height:1.6;color:var(--on-dark);white-space:pre-line}
+.welcome-rotator{position:relative;overflow:hidden;margin-top:11px}
+.welcome-rotator .welcome-pane{margin:0}
+.welcome-rotator .welcome-pane.is-next{display:none}
+.welcome-rotator.rotating .welcome-pane{position:absolute;top:0;left:0;right:0;will-change:transform}
+.welcome-rotator.rotating .welcome-pane.is-next{display:block}
 .welcome-actions{display:flex;justify-content:flex-end;margin-top:11px}
 .outline-cyan-btn{
   background:rgba(56,189,248,.08);border:1px solid #2E7FA8;color:#4FC3F7;
