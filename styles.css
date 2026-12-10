@@ -15,11 +15,11 @@
   --ease:cubic-bezier(.22,1,.36,1);--spring:cubic-bezier(.34,1.25,.4,1);
 }
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;background:#151730;scrollbar-gutter:stable}
 body{
   margin:0;color:var(--ink);min-height:100dvh;overscroll-behavior-x:none;
   font-family:"Noto Sans Bengali","Plus Jakarta Sans",system-ui,sans-serif;font-size:14px;
-  background:linear-gradient(180deg,#C9D0E8,#DCE1F3);
+  background:#151730;
 }
 h1,h2,h3{margin:0}
 button{font-family:inherit;cursor:pointer}
@@ -78,18 +78,22 @@ a{color:var(--indigo)}
 .view{display:none}
 .view.active{display:block;animation:viewin .32s var(--ease)}
 @keyframes viewin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-/* ---------- pager swipe / slide navigation ---------- */
-#main{position:relative;overflow-x:clip;touch-action:pan-y}
+/* ---------- pager swipe / slide navigation ----------
+   Full-coverage rule: during a slide both screens are absolutely
+   positioned over the same #main box (JS pins #main's height to the
+   taller screen), each screen paints its own opaque background, and
+   #main itself is navy — so no frame can ever expose a white page. */
+.view{background:linear-gradient(180deg,var(--bg-top) 0%,var(--bg-bot) 100%)}
+#main{position:relative;overflow-x:clip;touch-action:pan-y;background:#151730}
 #main.pager-animating{overflow:hidden}
-.view.active.pager-enter-next{position:relative;z-index:2;animation:pagerInNext .34s var(--ease) both}
-.view.active.pager-enter-prev{position:relative;z-index:2;animation:pagerInPrev .34s var(--ease) both}
-.view.pager-leave-next,.view.pager-leave-prev{position:absolute;top:0;left:0;right:0;pointer-events:none;z-index:1}
-.view.pager-leave-next{animation:pagerOutNext .34s var(--ease) both}
-.view.pager-leave-prev{animation:pagerOutPrev .34s var(--ease) both}
-@keyframes pagerInNext{from{transform:translateX(100%)}to{transform:translateX(0)}}
-@keyframes pagerInPrev{from{transform:translateX(-100%)}to{transform:translateX(0)}}
-@keyframes pagerOutNext{from{transform:translateX(0)}to{transform:translateX(-100%)}}
-@keyframes pagerOutPrev{from{transform:translateX(0)}to{transform:translateX(100%)}}
+#main.pager-animating .view{will-change:transform}
+.view.pager-enter-next,.view.pager-enter-prev,.view.pager-leave-next,.view.pager-leave-prev,.view.pager-neighbor{
+  position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;animation:none;
+}
+.view.pager-enter-next,.view.pager-enter-prev{z-index:2}
+.view.pager-leave-next,.view.pager-leave-prev{pointer-events:none;z-index:1}
+.view.pager-neighbor{display:block;z-index:1;pointer-events:none}
+.view.pager-run{transition:transform .34s var(--ease)}
 .view.dragging{transition:none!important;will-change:transform}
 .view.drag-release{transition:transform .26s var(--ease)}
 .hero{
@@ -515,7 +519,7 @@ a{color:var(--indigo)}
 .nav-indicator{
   position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/4);border-radius:999px;
   background:linear-gradient(135deg,var(--indigo),var(--violet));
-  transition:transform .45s var(--spring),opacity .25s var(--ease);
+  transition:transform .34s var(--ease),opacity .25s var(--ease);will-change:transform;
 }
 .nav-indicator.hidden{opacity:0}
 .nav-tab{
@@ -630,11 +634,11 @@ a{color:var(--indigo)}
 .dev-close-btn:active{transform:scale(.98)}
 /* lightbox / maintenance / toast */
 .lightbox{position:fixed;inset:0;z-index:70;background:rgba(5,6,16,.94);display:flex;align-items:center;justify-content:center;padding:16px;touch-action:pan-y}
-.lightbox img{user-select:none;-webkit-user-drag:none}
+.lightbox img{user-select:none;-webkit-user-drag:none;will-change:transform}
 .lightbox img.lb-in-next{animation:lbInNext .3s var(--ease) both}
 .lightbox img.lb-in-prev{animation:lbInPrev .3s var(--ease) both}
-@keyframes lbInNext{from{transform:translateX(56px);opacity:.3}to{transform:none;opacity:1}}
-@keyframes lbInPrev{from{transform:translateX(-56px);opacity:.3}to{transform:none;opacity:1}}
+@keyframes lbInNext{from{transform:translate3d(56px,0,0);opacity:.3}to{transform:translate3d(0,0,0);opacity:1}}
+@keyframes lbInPrev{from{transform:translate3d(-56px,0,0);opacity:.3}to{transform:translate3d(0,0,0);opacity:1}}
 .lightbox[hidden]{display:none}
 .lightbox figure{margin:0;max-width:920px;width:100%;text-align:center}
 .lightbox img{max-width:100%;max-height:82dvh;border-radius:14px}

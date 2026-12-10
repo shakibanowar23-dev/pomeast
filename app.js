@@ -946,14 +946,22 @@ if (typeof document !== 'undefined') {
   }
   /* ----- routing (hash-based, GitHub Pages safe) ----- */
   let pagerTimer = null;
+  let pagerStart = null; /* {out, inc} px offsets captured at swipe release */
+  function pagerWidth() {
+    const m = $('main');
+    return (m && m.clientWidth) || window.innerWidth || 360;
+  }
   function finishPager() {
     if (pagerTimer) { clearTimeout(pagerTimer); pagerTimer = null; }
     document.querySelectorAll('.pager-leave-next, .pager-leave-prev').forEach((el) => el.classList.remove('active'));
     document.querySelectorAll('.view').forEach((el) => {
-      el.classList.remove('pager-enter-next', 'pager-enter-prev', 'pager-leave-next', 'pager-leave-prev', 'dragging', 'drag-release');
+      el.classList.remove('pager-enter-next', 'pager-enter-prev', 'pager-leave-next', 'pager-leave-prev', 'pager-neighbor', 'pager-run', 'dragging', 'drag-release');
       el.style.transform = '';
     });
-    const m = $('main'); if (m) m.classList.remove('pager-animating');
+    const m = $('main');
+    if (m) { m.classList.remove('pager-animating'); m.style.height = ''; }
+    dragNeighbor = null;
+    if (dragResetTimer) { clearTimeout(dragResetTimer); dragResetTimer = 0; }
   }
   function showView(view) {
     if (!VIEWS.includes(view)) view = 'home';
@@ -975,13 +983,39 @@ if (typeof document !== 'undefined') {
     }
     if (pager && outgoing && incoming) {
       const dir = nextIdx > prevIdx ? 'next' : 'prev';
+      const w = pagerWidth();
+      /* Start offsets: from the swipe-release drag position when present,
+         else the outgoing screen fully covers (0) and the incoming sits
+         exactly one width off-canvas. Either way the two screens are
+         edge-to-edge, so every frame is fully covered — never white. */
+      const startOut = pagerStart ? pagerStart.out : 0;
+      const startInc = pagerStart ? pagerStart.inc : (dir === 'next' ? w : -w);
+      pagerStart = null;
+      const main = $('main');
+      const h = Math.max(outgoing.offsetHeight || 0, incoming.offsetHeight || 0);
+      if (h > 0) main.style.height = h + 'px';
       incoming.classList.add(dir === 'next' ? 'pager-enter-next' : 'pager-enter-prev');
       outgoing.classList.add(dir === 'next' ? 'pager-leave-next' : 'pager-leave-prev');
-      $('main').classList.add('pager-animating');
+      outgoing.style.transform = 'translate3d(' + startOut + 'px,0,0)';
+      incoming.style.transform = 'translate3d(' + startInc + 'px,0,0)';
+      main.classList.add('pager-animating');
+      /* Indicator + screens are positioned in this same synchronous block,
+         so their transitions start in the same frame. */
+      void main.offsetWidth;
+      requestAnimationFrame(() => {
+        outgoing.classList.add('pager-run');
+        incoming.classList.add('pager-run');
+        outgoing.style.transform = 'translate3d(' + (dir === 'next' ? -w : w) + 'px,0,0)';
+        incoming.style.transform = 'translate3d(0px,0,0)';
+      });
       pagerTimer = setTimeout(() => {
-        outgoing.classList.remove('active', 'pager-leave-next', 'pager-leave-prev');
-        incoming.classList.remove('pager-enter-next', 'pager-enter-prev');
-        $('main').classList.remove('pager-animating');
+        /* A new drag may already own these elements (fast re-swipe):
+           never wipe a live drag's transform. */
+        outgoing.classList.remove('active', 'pager-leave-next', 'pager-leave-prev', 'pager-run');
+        if (!outgoing.classList.contains('dragging')) outgoing.style.transform = '';
+        incoming.classList.remove('pager-enter-next', 'pager-enter-prev', 'pager-run');
+        if (!incoming.classList.contains('dragging')) incoming.style.transform = '';
+        if (!dragNeighbor) { main.classList.remove('pager-animating'); main.style.height = ''; }
         pagerTimer = null;
       }, 360);
     }
@@ -1016,14 +1050,77 @@ if (typeof document !== 'undefined') {
       || !$('lightbox').hidden || !$('maintenance-overlay').hidden;
   }
   function activeViewEl() { return $('view-' + state.view); }
+  let dragRaf = 0;
+  let dragResetTimer = 0;
+  let dragNeighbor = null; /* {el, side} side: +1 neighbor on right, -1 on left */
+  function clearDragNeighbor() {
+    if (dragNeighbor) {
+      dragNeighbor.el.classList.remove('pager-neighbor', 'dragging', 'drag-release');
+      dragNeighbor.el.style.transform = '';
+      dragNeighbor = null;
+    }
+    const m = $('main');
+    if (m && !pagerTimer) { m.classList.remove('pager-animating'); m.style.height = ''; }
+  }
+  function ensureDragNeighbor(dx) {
+    const idx = PRIMARY_TABS.indexOf(state.view);
+    const side = dx < 0 ? 1 : -1;
+    const nIdx = idx + side;
+    if (nIdx < 0 || nIdx >= PRIMARY_TABS.length) { clearDragNeighbor(); return null; }
+    if (dragNeighbor && dragNeighbor.side === side) return dragNeighbor;
+    clearDragNeighbor();
+    const el = $('view-' + PRIMARY_TABS[nIdx]);
+    if (!el) return null;
+    const main = $('main');
+    const cur = activeViewEl();
+    const h = Math.max((cur && cur.offsetHeight) || 0, el.offsetHeight || 0);
+    if (h > 0) main.style.height = h + 'px';
+    main.classList.add('pager-animating');
+    el.classList.add('pager-neighbor');
+    dragNeighbor = { el, side };
+    return dragNeighbor;
+  }
+  function applyDrag() {
+    dragRaf = 0;
+    if (dragResetTimer) { clearTimeout(dragResetTimer); dragResetTimer = 0; }
+    if (!swipeState || swipeState.lock !== 'h') return;
+    const idx = PRIMARY_TABS.indexOf(state.view);
+    const dx = swipeState.dx;
+    /* 1:1 finger tracking; resistance only when pulling past the
+       first/last tab edge. */
+    let eff = dx;
+    if ((idx === 0 && dx > 0) || (idx === PRIMARY_TABS.length - 1 && dx < 0)) {
+      eff = Math.max(-90, Math.min(90, dx * 0.35));
+    }
+    swipeState.eff = eff;
+    const el = activeViewEl();
+    if (el) { el.classList.add('dragging'); el.style.transform = 'translate3d(' + eff + 'px,0,0)'; }
+    const nb = ensureDragNeighbor(dx);
+    if (nb) {
+      const w = pagerWidth();
+      nb.el.classList.add('dragging');
+      nb.el.style.transform = 'translate3d(' + (eff + nb.side * w) + 'px,0,0)';
+    }
+  }
   function resetDrag(animate) {
-    const el = activeViewEl(); if (!el) return;
+    if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
+    const el = activeViewEl(); if (!el) { clearDragNeighbor(); return; }
     el.classList.remove('dragging');
     if (animate) {
+      const nb = dragNeighbor;
       el.classList.add('drag-release');
-      el.style.transform = 'translateX(0px)';
-      setTimeout(() => { el.classList.remove('drag-release'); el.style.transform = ''; }, 280);
-    } else { el.style.transform = ''; }
+      el.style.transform = 'translate3d(0px,0,0)';
+      if (nb) {
+        nb.el.classList.remove('dragging');
+        nb.el.classList.add('drag-release');
+        nb.el.style.transform = 'translate3d(' + (nb.side * pagerWidth()) + 'px,0,0)';
+      }
+      dragResetTimer = setTimeout(() => {
+        dragResetTimer = 0;
+        el.classList.remove('drag-release'); el.style.transform = '';
+        clearDragNeighbor();
+      }, 280);
+    } else { el.style.transform = ''; clearDragNeighbor(); }
   }
   function onSwipeStart(e) {
     swipeState = null;
@@ -1046,16 +1143,14 @@ if (typeof document !== 'undefined') {
       if (swipeState.lock === 'v') { swipeState = null; return; }
     }
     if (swipeState.lock !== 'h') return;
-    const idx = PRIMARY_TABS.indexOf(state.view);
-    let eff = dx;
-    if ((idx === 0 && dx > 0) || (idx === PRIMARY_TABS.length - 1 && dx < 0)) eff = dx * 0.25;
-    const clamped = Math.max(-72, Math.min(72, eff * 0.5));
-    const el = activeViewEl();
-    if (el) { el.classList.add('dragging'); el.style.transform = 'translateX(' + clamped + 'px)'; }
+    /* Coalesce moves into one rAF paint per frame: no stepping/jitter. */
+    if (!dragRaf) dragRaf = requestAnimationFrame(applyDrag);
   }
   function onSwipeEnd() {
     if (!swipeState) return;
     const dx = swipeState.dx, dy = swipeState.dy, lock = swipeState.lock;
+    if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; applyDrag(); }
+    const eff = (swipeState && swipeState.eff) || 0;
     swipeState = null;
     if (lock !== 'h') { resetDrag(false); return; }
     const idx = PRIMARY_TABS.indexOf(state.view);
@@ -1066,8 +1161,12 @@ if (typeof document !== 'undefined') {
     }
     if (target) {
       suppressClickUntil = Date.now() + 400;
+      /* Continue the slide from the exact drag position — no snap to 0.
+         showView re-applies these offsets in the same frame it runs. */
+      const w = pagerWidth();
+      pagerStart = { out: eff, inc: eff + (dx < 0 ? w : -w) };
       const el = activeViewEl();
-      if (el) { el.classList.remove('dragging'); el.style.transform = ''; }
+      if (el) el.classList.remove('dragging');
       goto(target);
     } else {
       if (Math.abs(dx) > 12) suppressClickUntil = Date.now() + 250;
@@ -1095,8 +1194,14 @@ if (typeof document !== 'undefined') {
         lbSwipe.lock = Math.abs(lbSwipe.dx) > Math.abs(lbSwipe.dy) * 1.5 ? 'h' : 'v';
         if (lbSwipe.lock === 'v') { lbSwipe = null; return; }
       }
-      const clamped = Math.max(-64, Math.min(64, lbSwipe.dx * 0.5));
-      $('lightbox-img').style.transform = 'translateX(' + clamped + 'px)';
+      if (!lbSwipe.raf) {
+        lbSwipe.raf = requestAnimationFrame(() => {
+          if (!lbSwipe) return;
+          lbSwipe.raf = 0;
+          const clamped = Math.max(-120, Math.min(120, lbSwipe.dx));
+          $('lightbox-img').style.transform = 'translate3d(' + clamped + 'px,0,0)';
+        });
+      }
     }, { passive: true });
     const end = () => {
       if (!lbSwipe) return;
