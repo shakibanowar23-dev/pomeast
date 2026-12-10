@@ -521,15 +521,16 @@ if (typeof document !== 'undefined') {
     $('officer-modal-name2').textContent = o.name;
     $('officer-modal-batch').textContent = o.bcsBatch ? `${o.bcsBatch} তম বিসিএস` : '—';
     $('officer-modal-post').textContent = o.designationAndPosting || '—';
-    $('officer-overlay').hidden = false;
+    openDialog('officer-overlay');
   }
   /* ----- gallery ----- */
   function openLightbox(i) {
     const g = GALLERY[i]; if (!g) return;
     state.lightboxIndex = i;
     $('lightbox-img').src = g.src; $('lightbox-img').alt = g.desc; $('lightbox-cap').textContent = g.headline;
-    $('lightbox').hidden = false;
+    openDialog('lightbox');
   }
+  function closeLightbox() { closeDialog('lightbox'); }
   function stepLightbox(dir) {
     const n = GALLERY.length; if (!n) return;
     const next = ((state.lightboxIndex + dir) % n + n) % n;
@@ -749,9 +750,9 @@ if (typeof document !== 'undefined') {
       if (c.update_link) { nowBtn.href = c.update_link; nowBtn.hidden = false; } else nowBtn.hidden = true;
       const mLink = $('manage-update-link');
       if (c.update_link) { mLink.href = c.update_link; mLink.hidden = false; } else mLink.hidden = true;
-      if (forcedUpdate && !applyControl._dialogShown) { $('update-dialog').hidden = false; applyControl._dialogShown = true; }
+      if (forcedUpdate && !applyControl._dialogShown) { openDialog('update-dialog'); applyControl._dialogShown = true; }
     } else {
-      $('update-dialog').hidden = true;
+      closeDialog('update-dialog');
     }
     renderCounts();
   }
@@ -838,9 +839,89 @@ if (typeof document !== 'undefined') {
       $('sync-btn').classList.remove('spinning');
     }
   }
-  /* ----- dialogs ----- */
-  function openDialog(id) { $(id).hidden = false; }
-  function closeDialog(id) { $(id).hidden = true; }
+  /* ----- dialogs -----
+     Close behavior (user request): no explicit close button needed —
+     backdrop (outside) click, the browser/Android back button, and
+     Escape all close. Opening a dialog pushes a history state with the
+     same URL (hash route intact) so Back closes the dialog instead of
+     leaving the tab; closing any other way pops that state back off. */
+  const dialogHistoryStack = [];
+  let dialogHistorySeq = 0;
+  function onDialogClosed(id) {
+    if (id === 'welcome-overlay') {
+      try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) {}
+    }
+  }
+  function pushDialogHistory(id) {
+    const top = dialogHistoryStack[dialogHistoryStack.length - 1];
+    if (top && top.id === id) {
+      if (top.closing) { top.reopen = true; return; }
+      if (!top.closed) return;
+    }
+    if (!window.history || typeof history.pushState !== 'function') return;
+    const token = ++dialogHistorySeq;
+    const prevState = history.state && typeof history.state === 'object' ? history.state : {};
+    try {
+      history.pushState(Object.assign({}, prevState, { __pomeastDialog: id, __pomeastDialogToken: token }), '', location.href);
+    } catch (e) { return; }
+    dialogHistoryStack.push({ id, token, closing: false, closed: false, reopen: false });
+  }
+  function openDialog(id) {
+    const el = $(id); if (!el) return;
+    const wasHidden = el.hidden;
+    el.hidden = false;
+    if (wasHidden) pushDialogHistory(id);
+  }
+  function closeDialog(id, opts) {
+    const el = $(id); if (!el || el.hidden) return;
+    const fromPopstate = Boolean(opts && opts.fromPopstate);
+    el.hidden = true;
+    onDialogClosed(id);
+    let entry = null;
+    for (let i = dialogHistoryStack.length - 1; i >= 0; i--) {
+      if (dialogHistoryStack[i].id === id && !dialogHistoryStack[i].closed) { entry = dialogHistoryStack[i]; break; }
+    }
+    if (!entry) return;
+    if (fromPopstate) { entry.closed = true; return; }
+    const isTop = dialogHistoryStack[dialogHistoryStack.length - 1] === entry;
+    const currentToken = history.state && typeof history.state === 'object' ? history.state.__pomeastDialogToken : undefined;
+    if (isTop && currentToken === entry.token && typeof history.back === 'function') {
+      entry.closing = true;
+      history.back();
+    } else {
+      entry.closed = true;
+    }
+  }
+  function handleDialogPopState() {
+    while (dialogHistoryStack.length) {
+      const top = dialogHistoryStack[dialogHistoryStack.length - 1];
+      if (top.closed) { dialogHistoryStack.pop(); return; }
+      if (top.closing) {
+        dialogHistoryStack.pop();
+        const el = $(top.id);
+        if (el && !el.hidden) pushDialogHistory(top.id);
+        return;
+      }
+      dialogHistoryStack.pop();
+      const el = $(top.id);
+      if (el && !el.hidden) {
+        el.hidden = true;
+        onDialogClosed(top.id);
+      }
+      return;
+    }
+  }
+  function closeTopDialog() {
+    for (let i = dialogHistoryStack.length - 1; i >= 0; i--) {
+      const entry = dialogHistoryStack[i];
+      if (!entry.closed && !entry.closing && !$(entry.id).hidden) { closeDialog(entry.id); return true; }
+    }
+    const ids = ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay'];
+    for (const id of ids) {
+      if (!$(id).hidden) { closeDialog(id); return true; }
+    }
+    return false;
+  }
   function openDeveloper() {
     const dev = state.data.members.find((m) => digitsOnly(m.brush) === '9561');
     const phone = dev && dev.phones.length ? dev.phones[0] : '01847808803';
@@ -1113,16 +1194,10 @@ if (typeof document !== 'undefined') {
     $('standby-clear').addEventListener('click', () => {
       $('standby-input').value = ''; state.standbyResults = null; renderStandby();
     });
-    /* dialogs */
-    $('officer-modal-close').addEventListener('click', () => closeDialog('officer-overlay'));
-    $('officer-modal-close-x').addEventListener('click', () => closeDialog('officer-overlay'));
-    $('faq-close').addEventListener('click', () => closeDialog('faq-overlay'));
-    $('dev-close').addEventListener('click', () => closeDialog('dev-overlay'));
+    /* dialogs: close via backdrop click, back button, or Escape (no close buttons) */
+    window.addEventListener('popstate', handleDialogPopState);
     $('dev-copy').addEventListener('click', () => copyText($('dev-copy').getAttribute('data-copy') || '', 'নম্বর কপি হয়েছে'));
-    $('welcome-close').addEventListener('click', () => {
-      closeDialog('welcome-overlay');
-      try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) {}
-    });
+    $('welcome-close').addEventListener('click', () => closeDialog('welcome-overlay'));
     document.querySelectorAll('.faq-q').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-faq');
@@ -1137,15 +1212,12 @@ if (typeof document !== 'undefined') {
     ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog'].forEach((id) => {
       $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeDialog(id); });
     });
-    $('lightbox-close').addEventListener('click', () => { $('lightbox').hidden = true; });
-    $('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox')) $('lightbox').hidden = true; });
+    $('lightbox-close').addEventListener('click', closeLightbox);
+    $('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox')) closeLightbox(); });
     document.addEventListener('keydown', (e) => {
       if (!$('lightbox').hidden && e.key === 'ArrowRight') stepLightbox(1);
       if (!$('lightbox').hidden && e.key === 'ArrowLeft') stepLightbox(-1);
-      if (e.key === 'Escape') {
-        ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog'].forEach(closeDialog);
-        $('lightbox').hidden = true;
-      }
+      if (e.key === 'Escape') closeTopDialog();
     });
     /* manage */
     $('sync-btn').addEventListener('click', () => syncNow(true));
@@ -1159,7 +1231,7 @@ if (typeof document !== 'undefined') {
       try { localStorage.setItem(NOTICE_DISMISS_KEY, fnvHash(state.control.notice_text || '')); } catch (e) {}
       $('notice-banner').hidden = true;
     });
-    $('update-later').addEventListener('click', () => { $('update-dialog').hidden = true; });
+    $('update-later').addEventListener('click', () => closeDialog('update-dialog'));
     $('update-reload-btn').addEventListener('click', () => location.reload());
     const setNet = () => {
       const on = navigator.onLine !== false;
