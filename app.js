@@ -273,7 +273,7 @@ if (typeof document !== 'undefined') {
     view: 'home', memberShown: 60, memberQuery: '', memberFilter: 'ALL',
     driverQuery: '', officerQuery: '', dialerDigits: '',
     standbyShift: 'day', standbyNumber: 1, standbyResults: null,
-    syncing: false
+    syncing: false, lightboxIndex: 0
   };
   const SUBTITLES = {
     home: 'হোম', dialer: 'ডায়ালার', standby: 'স্ট্যান্ডবাই লিস্ট', search: 'সার্চ',
@@ -524,6 +524,23 @@ if (typeof document !== 'undefined') {
     $('officer-overlay').hidden = false;
   }
   /* ----- gallery ----- */
+  function openLightbox(i) {
+    const g = GALLERY[i]; if (!g) return;
+    state.lightboxIndex = i;
+    $('lightbox-img').src = g.src; $('lightbox-img').alt = g.desc; $('lightbox-cap').textContent = g.headline;
+    $('lightbox').hidden = false;
+  }
+  function stepLightbox(dir) {
+    const n = GALLERY.length; if (!n) return;
+    const next = ((state.lightboxIndex + dir) % n + n) % n;
+    state.lightboxIndex = next;
+    const g = GALLERY[next];
+    const img = $('lightbox-img');
+    img.src = g.src; img.alt = g.desc; $('lightbox-cap').textContent = g.headline;
+    img.classList.remove('lb-in-next', 'lb-in-prev');
+    void img.offsetWidth;
+    img.classList.add(dir > 0 ? 'lb-in-next' : 'lb-in-prev');
+  }
   function renderGallery() {
     $('gallery-list').innerHTML = GALLERY.map((g, i) =>
       `<article class="magazine-card">
@@ -540,11 +557,7 @@ if (typeof document !== 'undefined') {
       </article>`
     ).join('');
     $('gallery-list').querySelectorAll('[data-gal]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const g = GALLERY[Number(el.getAttribute('data-gal'))];
-        $('lightbox-img').src = g.src; $('lightbox-img').alt = g.desc; $('lightbox-cap').textContent = g.headline;
-        $('lightbox').hidden = false;
-      });
+      el.addEventListener('click', () => openLightbox(Number(el.getAttribute('data-gal'))));
     });
   }
   /* ----- dialer ----- */
@@ -851,10 +864,46 @@ if (typeof document !== 'undefined') {
     copyText(url, 'অ্যাপের লিংক কপি হয়েছে');
   }
   /* ----- routing (hash-based, GitHub Pages safe) ----- */
+  let pagerTimer = null;
+  function finishPager() {
+    if (pagerTimer) { clearTimeout(pagerTimer); pagerTimer = null; }
+    document.querySelectorAll('.pager-leave-next, .pager-leave-prev').forEach((el) => el.classList.remove('active'));
+    document.querySelectorAll('.view').forEach((el) => {
+      el.classList.remove('pager-enter-next', 'pager-enter-prev', 'pager-leave-next', 'pager-leave-prev', 'dragging', 'drag-release');
+      el.style.transform = '';
+    });
+    const m = $('main'); if (m) m.classList.remove('pager-animating');
+  }
   function showView(view) {
     if (!VIEWS.includes(view)) view = 'home';
+    const prev = state.view;
+    const prevIdx = PRIMARY_TABS.indexOf(prev);
+    const nextIdx = PRIMARY_TABS.indexOf(view);
+    const pager = !!prev && prev !== view && prevIdx >= 0 && nextIdx >= 0;
+    const sameView = view === prev;
+    if (!sameView) finishPager();
     state.view = view;
-    VIEWS.forEach((v) => $('view-' + v).classList.toggle('active', v === view));
+    const incoming = $('view-' + view);
+    const outgoing = pager ? $('view-' + prev) : null;
+    if (!(sameView && pagerTimer)) {
+      VIEWS.forEach((v) => {
+        const el = $('view-' + v);
+        if (el === outgoing) el.classList.add('active');
+        else el.classList.toggle('active', v === view);
+      });
+    }
+    if (pager && outgoing && incoming) {
+      const dir = nextIdx > prevIdx ? 'next' : 'prev';
+      incoming.classList.add(dir === 'next' ? 'pager-enter-next' : 'pager-enter-prev');
+      outgoing.classList.add(dir === 'next' ? 'pager-leave-next' : 'pager-leave-prev');
+      $('main').classList.add('pager-animating');
+      pagerTimer = setTimeout(() => {
+        outgoing.classList.remove('active', 'pager-leave-next', 'pager-leave-prev');
+        incoming.classList.remove('pager-enter-next', 'pager-enter-prev');
+        $('main').classList.remove('pager-animating');
+        pagerTimer = null;
+      }, 360);
+    }
     $('top-subtitle').textContent = SUBTITLES[view] || 'হোম';
     $('back-home-btn').hidden = view === 'home';
     const idx = PRIMARY_TABS.indexOf(view);
@@ -873,12 +922,136 @@ if (typeof document !== 'undefined') {
     showView(h || 'home');
   }
   function goto(view) { location.hash = '/' + view; }
+  /* ----- swipe navigation (Android pager feel) ----- */
+  const SWIPE_MIN = 55;
+  let swipeState = null;
+  let suppressClickUntil = 0;
+  function swipeBlockedTarget(t) {
+    if (!t || !t.closest) return true;
+    return !!t.closest('input, textarea, select, [data-key], .keypad, .dialpad-panel, .filter-row, .chips, .shift-chips, .recent-wrap, [data-no-swipe]');
+  }
+  function anyOverlayOpen() {
+    return ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog'].some((id) => !$(id).hidden)
+      || !$('lightbox').hidden || !$('maintenance-overlay').hidden;
+  }
+  function activeViewEl() { return $('view-' + state.view); }
+  function resetDrag(animate) {
+    const el = activeViewEl(); if (!el) return;
+    el.classList.remove('dragging');
+    if (animate) {
+      el.classList.add('drag-release');
+      el.style.transform = 'translateX(0px)';
+      setTimeout(() => { el.classList.remove('drag-release'); el.style.transform = ''; }, 280);
+    } else { el.style.transform = ''; }
+  }
+  function onSwipeStart(e) {
+    swipeState = null;
+    if (!PRIMARY_TABS.includes(state.view)) return;
+    if (anyOverlayOpen()) return;
+    if (!e.touches || e.touches.length !== 1) return;
+    if (swipeBlockedTarget(e.target)) return;
+    const t = e.touches[0];
+    swipeState = { x0: t.clientX, y0: t.clientY, dx: 0, dy: 0, lock: null };
+  }
+  function onSwipeMove(e) {
+    if (!swipeState || !e.touches || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    swipeState.dx = t.clientX - swipeState.x0;
+    swipeState.dy = t.clientY - swipeState.y0;
+    const dx = swipeState.dx, dy = swipeState.dy;
+    if (!swipeState.lock) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      swipeState.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'h' : 'v';
+      if (swipeState.lock === 'v') { swipeState = null; return; }
+    }
+    if (swipeState.lock !== 'h') return;
+    const idx = PRIMARY_TABS.indexOf(state.view);
+    let eff = dx;
+    if ((idx === 0 && dx > 0) || (idx === PRIMARY_TABS.length - 1 && dx < 0)) eff = dx * 0.25;
+    const clamped = Math.max(-72, Math.min(72, eff * 0.5));
+    const el = activeViewEl();
+    if (el) { el.classList.add('dragging'); el.style.transform = 'translateX(' + clamped + 'px)'; }
+  }
+  function onSwipeEnd() {
+    if (!swipeState) return;
+    const dx = swipeState.dx, dy = swipeState.dy, lock = swipeState.lock;
+    swipeState = null;
+    if (lock !== 'h') { resetDrag(false); return; }
+    const idx = PRIMARY_TABS.indexOf(state.view);
+    let target = null;
+    if (Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      if (dx < 0 && idx < PRIMARY_TABS.length - 1) target = PRIMARY_TABS[idx + 1];
+      if (dx > 0 && idx > 0) target = PRIMARY_TABS[idx - 1];
+    }
+    if (target) {
+      suppressClickUntil = Date.now() + 400;
+      const el = activeViewEl();
+      if (el) { el.classList.remove('dragging'); el.style.transform = ''; }
+      goto(target);
+    } else {
+      if (Math.abs(dx) > 12) suppressClickUntil = Date.now() + 250;
+      resetDrag(true);
+    }
+  }
+  let lbSwipe = null;
+  let lbSuppressClickUntil = 0;
+  function bindLightboxSwipe() {
+    const lb = $('lightbox');
+    lb.addEventListener('touchstart', (e) => {
+      lbSwipe = null;
+      if (!e.touches || e.touches.length !== 1) return;
+      if (e.target.closest && e.target.closest('.lightbox-close')) return;
+      const t = e.touches[0];
+      lbSwipe = { x0: t.clientX, y0: t.clientY, dx: 0, dy: 0, lock: null };
+    }, { passive: true });
+    lb.addEventListener('touchmove', (e) => {
+      if (!lbSwipe || !e.touches || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      lbSwipe.dx = t.clientX - lbSwipe.x0;
+      lbSwipe.dy = t.clientY - lbSwipe.y0;
+      if (!lbSwipe.lock) {
+        if (Math.abs(lbSwipe.dx) < 12 && Math.abs(lbSwipe.dy) < 12) return;
+        lbSwipe.lock = Math.abs(lbSwipe.dx) > Math.abs(lbSwipe.dy) * 1.5 ? 'h' : 'v';
+        if (lbSwipe.lock === 'v') { lbSwipe = null; return; }
+      }
+      const clamped = Math.max(-64, Math.min(64, lbSwipe.dx * 0.5));
+      $('lightbox-img').style.transform = 'translateX(' + clamped + 'px)';
+    }, { passive: true });
+    const end = () => {
+      if (!lbSwipe) return;
+      const dx = lbSwipe.dx, dy = lbSwipe.dy, lock = lbSwipe.lock;
+      lbSwipe = null;
+      $('lightbox-img').style.transform = '';
+      if (lock === 'h' && Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        lbSuppressClickUntil = Date.now() + 400;
+        stepLightbox(dx < 0 ? 1 : -1);
+      }
+    };
+    lb.addEventListener('touchend', end, { passive: true });
+    lb.addEventListener('touchcancel', end, { passive: true });
+    lb.addEventListener('click', (e) => {
+      const onClose = e.target.closest && e.target.closest('.lightbox-close');
+      if (!onClose && Date.now() < lbSuppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+  }
+  function bindSwipe() {
+    const main = $('main');
+    main.addEventListener('touchstart', onSwipeStart, { passive: true });
+    main.addEventListener('touchmove', onSwipeMove, { passive: true });
+    main.addEventListener('touchend', onSwipeEnd, { passive: true });
+    main.addEventListener('touchcancel', () => { swipeState = null; resetDrag(true); }, { passive: true });
+    main.addEventListener('click', (e) => {
+      if (Date.now() < suppressClickUntil) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    bindLightboxSwipe();
+  }
   /* ----- init ----- */
   function debounce(fn, ms) { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; }
   function bindEvents() {
     document.querySelectorAll('.nav-tab').forEach((t) => {
       t.addEventListener('click', () => goto(t.getAttribute('data-view')));
     });
+    bindSwipe();
     document.querySelectorAll('[data-goto]').forEach((el) => {
       el.addEventListener('click', () => goto(el.getAttribute('data-goto')));
     });
@@ -967,6 +1140,8 @@ if (typeof document !== 'undefined') {
     $('lightbox-close').addEventListener('click', () => { $('lightbox').hidden = true; });
     $('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox')) $('lightbox').hidden = true; });
     document.addEventListener('keydown', (e) => {
+      if (!$('lightbox').hidden && e.key === 'ArrowRight') stepLightbox(1);
+      if (!$('lightbox').hidden && e.key === 'ArrowLeft') stepLightbox(-1);
       if (e.key === 'Escape') {
         ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog'].forEach(closeDialog);
         $('lightbox').hidden = true;
