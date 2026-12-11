@@ -1498,13 +1498,42 @@ if (typeof document !== 'undefined') {
       cb(blob, canvas);
     }, 'image/jpeg', 0.92);
   }
+  const ABEDON_REQUIRED = {
+    'ration-uttolon': ['arrearsMonth'],
+    'strir-ration': ['wifeName', 'marriageDate']
+  };
+  function abedonRequiredMissing() {
+    // Returns the first empty required field label, or '' when all filled / body hand-edited.
+    const tpl = currentTemplate(); if (!tpl) return '';
+    if (state.abedon.manualEdit) return '';
+    const required = ABEDON_REQUIRED[tpl.id] || [];
+    const fields = collectAbedonFields();
+    const defs = APPLICATION_FIELDS[tpl.id] || [];
+    for (const key of required) {
+      if (!String(fields[key] || '').trim()) {
+        const def = defs.find((f) => f.key === key);
+        return { key, label: def ? def.label : key };
+      }
+    }
+    return '';
+  }
+  function abedonGuard() {
+    const missing = abedonRequiredMissing();
+    if (!missing) return true;
+    toast('আগে "' + missing.label + '" ঘরটি পূরণ করুন');
+    const el = $('ab-f-' + missing.key);
+    if (el) { try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} try { el.focus(); } catch (e) {} }
+    return false;
+  }
   function downloadAbedonJpg() {
     const tpl = currentTemplate(); if (!tpl) return;
+    if (!abedonGuard()) return;
     const brush = collectAbedonFields().brush;
     abedonCanvasBlob((blob) => saveBlob(blob, applicationFileName(tpl.id, brush, 'jpg')));
   }
   async function downloadAbedonPdf() {
     const tpl = currentTemplate(); if (!tpl) return;
+    if (!abedonGuard()) return;
     const brush = collectAbedonFields().brush;
     abedonCanvasBlob(async (blob, canvas) => {
       try {
@@ -1515,6 +1544,7 @@ if (typeof document !== 'undefined') {
     });
   }
   function printAbedon() {
+    if (!abedonGuard()) return;
     const canvas = $('abedon-canvas');
     if (!canvas || typeof canvas.toDataURL !== 'function') { toast('প্রিন্ট করা যায়নি'); return; }
     renderLetterPreview();
