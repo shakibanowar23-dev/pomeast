@@ -8,13 +8,17 @@ const SheetConfig = {
   MEMBERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=2068280509',
   DRIVERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=2125270694',
   SENIOR_OFFICERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=758346368',
-  CONTROL_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=401381128'
+  CONTROL_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=401381128',
+  APPLICATIONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=991012862'
 };
 const WEB_VERSION = 1;
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
 const WELCOME_KEY = 'pomeast_welcome_seen';
+const APPLICANT_KEY = 'pomeast_applicant_v1';
+const APP_EDITS_KEY = 'pomeast_app_edits_v1';
+const APPLICATIONS_CACHE_KEY = 'pomeast_applications_v1';
 const MIN_MEMBERS_FLOOR = 100;
 const MIN_OFFICERS_FLOOR = 5;
 
@@ -279,8 +283,233 @@ function filterMembersByRank(members, filterKey) {
     return true;
   });
 }
+/* ---- Abedon (application letters) ---- */
+const BN_NUMBER_WORDS = ['', 'এক', 'দুই', 'তিন', 'চার', 'পাঁচ', 'ছয়', 'সাত', 'আট', 'নয়', 'দশ', 'এগারো', 'বারো', 'তেরো', 'চৌদ্দ', 'পনেরো', 'ষোলো', 'সতেরো', 'আঠারো', 'ঊনিশ', 'বিশ', 'একুশ', 'বাইশ', 'তেইশ', 'চব্বিশ', 'পঁচিশ', 'ছাব্বিশ', 'সাতাশ', 'আঠাশ', 'ঊনত্রিশ', 'ত্রিশ', 'একত্রিশ'];
+function bnNumberWords(n) {
+  const num = parseInt(normalizeDigits(n == null ? '' : n), 10);
+  if (Number.isFinite(num) && num >= 1 && num <= 31) return BN_NUMBER_WORDS[num];
+  return toBnDigits(String(n == null ? '' : n).trim());
+}
+function bnNum(v) { return toBnDigits(String(v == null ? '' : v).trim()); }
+const DEFAULT_BORABOR = ['উপ-পুলিশ কমিশনার', 'পিওএম পূর্ব', 'ঢাকা মেট্রোপলিটন পুলিশ (ডিএমপি), ঢাকা।'];
+/* Built-in templates: identical to the Sheet "applications" tab. The Sheet
+   copy wins when fetched; this is the offline/failure fallback. */
+const APPLICATIONS_FALLBACK = [
+  {
+    id: 'ration-uttolon', title: 'রেশন উত্তোলনের আবেদন',
+    subject: '{months} ({monthsWord}) মাসের রেশন উত্তোলনের আবেদন।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আমার আগামী {fromMonth} হইতে {months} ({monthsWord}) মাসের রেশন এককালীন উত্তোলন করা একান্ত প্রয়োজন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে {months} ({monthsWord}) মাসের রেশন উত্তোলনের অনুমতি প্রদান করিতে মর্জি হয়।',
+    attachments: [], extra: ''
+  },
+  {
+    id: 'strir-ration', title: 'স্ত্রীর রেশন অন্তর্ভুক্তির আবেদন',
+    subject: 'স্ত্রীর রেশনসহ {members} সদস্যের পারিবারিক রেশন বরাদ্দের আবেদন।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। আমি গত {marriageDate} তারিখে বিবাহ বন্ধনে আবদ্ধ হইয়াছি। আমার স্ত্রীর নাম {wifeName}। বিধি মোতাবেক আমার স্ত্রীর রেশনসহ {members} সদস্যের পারিবারিক রেশন বরাদ্দ পাওয়া আমার প্রাপ্য।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমার স্ত্রীর রেশনসহ {members} সদস্যের পারিবারিক রেশন বরাদ্দের প্রয়োজনীয় ব্যবস্থা গ্রহণ করিতে মর্জি হয়।',
+    attachments: ['বিয়ের সনদ (কাবিননামা)-এর ফটোকপি', 'স্ত্রীর জাতীয় পরিচয়পত্র/জন্ম নিবন্ধনের ফটোকপি', 'পাসপোর্ট সাইজের ছবি (প্রয়োজনে)'],
+    extra: ''
+  },
+  {
+    id: 'dari-onumoti', title: 'দাড়ি রাখার অনুমতির আবেদন',
+    subject: 'দাড়ি রাখার অনুমতি প্রদানের আবেদন।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আমি দাড়ি রাখিতে ইচ্ছুক। দাড়ি রাখার ক্ষেত্রে আমি বাহিনীর পোশাক বিধি ও শৃঙ্খলা অনুযায়ী দাড়ি পরিষ্কার-পরিচ্ছন্ন ও মানানসই রাখিব বলিয়া অঙ্গীকার করিতেছি।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে দাড়ি রাখার অনুমতি প্রদান করিতে মর্জি হয়।',
+    attachments: [], extra: ''
+  },
+  {
+    id: 'noimittik-chuti', title: 'নৈমিত্তিক ছুটির আবেদন',
+    subject: '{days} ({daysWord}) দিনের নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগের আবেদন।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আগামী {fromDate} হইতে {toDate} পর্যন্ত মোট {days} ({daysWord}) দিনের নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগের অনুমতি আমার একান্ত প্রয়োজন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে উক্ত {days} ({daysWord}) দিনের নৈমিত্তিক ছুটি মঞ্জুর ও কর্মস্থল ত্যাগের অনুমতি প্রদান করিতে মর্জি হয়।',
+    attachments: [],
+    extra: 'ছুটিকালীন ঠিকানা: {leaveAddress}\nছুটিকালীন মোবাইল: {leaveMobile}\nইতোপূর্বে ভোগকৃত নৈমিত্তিক ছুটি: {usedCL} দিন\nপ্রাপ্য নৈমিত্তিক ছুটি: {dueCL} দিন\nছুটিকালীন দায়িত্ব পালনকারী: {dutyName}'
+  },
+  {
+    id: 'orjito-chuti', title: 'অর্জিত ছুটির আবেদন',
+    subject: '{days} ({daysWord}) দিনের অর্জিত ছুটির আবেদন।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আগামী {fromDate} হইতে {toDate} পর্যন্ত মোট {days} ({daysWord}) দিনের অর্জিত ছুটি আমার একান্ত প্রয়োজন। আমার প্রাপ্য অর্জিত ছুটির পরিমাণ {dueEL} দিন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে উক্ত {days} ({daysWord}) দিনের অর্জিত ছুটি মঞ্জুর করিতে মর্জি হয়।',
+    attachments: [],
+    extra: 'ছুটিকালীন ঠিকানা: {leaveAddress}\nছুটিকালীন মোবাইল: {leaveMobile}'
+  }
+];
+const APPLICATION_SUBTITLES = {
+  'ration-uttolon': 'মাসের রেশন একসাথে তোলার অনুমতি',
+  'strir-ration': 'স্ত্রীসহ পারিবারিক রেশন বরাদ্দ',
+  'dari-onumoti': 'ধর্মীয় কারণে দাড়ি রাখার অনুমতি',
+  'noimittik-chuti': 'নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগ',
+  'orjito-chuti': 'অর্জিত ছুটি মঞ্জুরের আবেদন'
+};
+/* Per-application extra form fields (common applicant + বরাবর fields are shared). */
+const APPLICATION_FIELDS = {
+  'ration-uttolon': [
+    { key: 'months', label: 'কত মাস', type: 'number', def: '2' },
+    { key: 'fromMonth', label: 'কোন মাস থেকে', type: 'text', def: '', placeholder: 'যেমন: জানুয়ারি ২০২৭' },
+    { key: 'reason', label: 'কারণ', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true }
+  ],
+  'strir-ration': [
+    { key: 'wifeName', label: 'স্ত্রীর নাম', type: 'text', def: '', wide: true },
+    { key: 'marriageDate', label: 'বিয়ের তারিখ', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
+    { key: 'members', label: 'সদস্য সংখ্যা', type: 'number', def: '2' }
+  ],
+  'dari-onumoti': [
+    { key: 'reason', label: 'কারণ', type: 'text', def: 'ধর্মীয় অনুশাসন পালনের নিমিত্তে', wide: true }
+  ],
+  'noimittik-chuti': [
+    { key: 'days', label: 'কত দিন', type: 'number', def: '3' },
+    { key: 'fromDate', label: 'তারিখ থেকে', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
+    { key: 'toDate', label: 'তারিখ পর্যন্ত', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
+    { key: 'reason', label: 'কারণ', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
+    { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', type: 'text', def: '', wide: true },
+    { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', type: 'tel', def: '' },
+    { key: 'usedCL', label: 'ইতোপূর্বে ভোগকৃত নৈমিত্তিক ছুটি (দিন)', type: 'number', def: '' },
+    { key: 'dueCL', label: 'প্রাপ্য ছুটি (দিন)', type: 'number', def: '' },
+    { key: 'dutyName', label: 'দায়িত্ব পালনকারীর নাম ও পদবী', type: 'text', def: '', wide: true }
+  ],
+  'orjito-chuti': [
+    { key: 'days', label: 'কত দিন', type: 'number', def: '10' },
+    { key: 'fromDate', label: 'তারিখ থেকে', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
+    { key: 'toDate', label: 'তারিখ পর্যন্ত', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
+    { key: 'reason', label: 'কারণ', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
+    { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', type: 'text', def: '', wide: true },
+    { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', type: 'tel', def: '' },
+    { key: 'dueEL', label: 'প্রাপ্য অর্জিত ছুটির পরিমাণ (দিন)', type: 'number', def: '' }
+  ]
+};
+const BN_MONTH_NAMES = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+function formatDateDMY(d) {
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear();
+}
+function defaultApplicationFields(appId, today) {
+  const now = today instanceof Date ? today : new Date();
+  const out = {};
+  (APPLICATION_FIELDS[appId] || []).forEach((f) => { out[f.key] = f.def; });
+  if (appId === 'ration-uttolon') {
+    const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    out.fromMonth = BN_MONTH_NAMES[next.getMonth()] + ' ' + next.getFullYear();
+  }
+  if (appId === 'noimittik-chuti' || appId === 'orjito-chuti') {
+    const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
+    const days = parseInt(out.days, 10) || 1;
+    const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days - 1);
+    out.fromDate = formatDateDMY(from);
+    out.toDate = formatDateDMY(to);
+  }
+  return out;
+}
+function mapApplications(objects) {
+  const out = [];
+  for (const o of objects || []) {
+    const id = (o.id || '').trim(), title = (o.title || '').trim();
+    if (!id || !title) continue;
+    if (!parseActive(o.active)) continue;
+    const subject = (o.subject || '').trim();
+    const body = (o.body || '').trim();
+    if (!subject || !body) continue;
+    out.push({
+      id, title, subject, body,
+      attachments: String(o.attachments || '').split('|').map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean),
+      extra: String(o.extra || '').trim()
+    });
+  }
+  return out;
+}
+const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'mobile', 'date', 'months', 'monthsWord', 'fromMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL'];
+function buildTemplateValues(fields) {
+  const f = fields || {};
+  const get = (k) => String(f[k] == null ? '' : f[k]).trim();
+  return {
+    name: get('name'), rank: get('rank'), brush: bnNum(get('brush')), bp: bnNum(get('bp')),
+    company: get('company'), mobile: bnNum(get('mobile')), date: bnNum(get('date')),
+    months: bnNum(get('months')), monthsWord: bnNumberWords(get('months')),
+    fromMonth: bnNum(get('fromMonth')), reason: get('reason'),
+    wifeName: get('wifeName'), marriageDate: bnNum(get('marriageDate')),
+    members: bnNum(get('members')),
+    days: bnNum(get('days')), daysWord: bnNumberWords(get('days')),
+    fromDate: bnNum(get('fromDate')), toDate: bnNum(get('toDate')),
+    leaveAddress: get('leaveAddress'), leaveMobile: bnNum(get('leaveMobile')),
+    usedCL: bnNum(get('usedCL')), dueCL: bnNum(get('dueCL')),
+    dutyName: get('dutyName'), dueEL: bnNum(get('dueEL'))
+  };
+}
+function substituteTemplate(text, values) {
+  const v = values || {};
+  return String(text == null ? '' : text).replace(/\{([A-Za-z]+)\}/g, (m, key) => {
+    if (TEMPLATE_KEYS.includes(key)) return v[key] == null ? '' : String(v[key]);
+    return m; /* unknown placeholder: leave as-is, never crash */
+  });
+}
+function splitParagraphs(text) {
+  return String(text == null ? '' : text)
+    .split(/\n\s*\n/)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+function buildLetterModel(template, fields, overrides) {
+  const f = fields || {};
+  const values = buildTemplateValues(f);
+  const ov = overrides || {};
+  const subject = ov.subject != null ? String(ov.subject).trim() : substituteTemplate(template.subject, values).trim();
+  const bodyText = ov.body != null ? String(ov.body) : substituteTemplate(template.body, values);
+  const dateText = bnNum(f.date) || toBnDigits(formatDateDMY(new Date()));
+  const borabor = [f.borabor1, f.borabor2, f.borabor3].map((s) => String(s == null ? '' : s).trim()).filter(Boolean);
+  const signatureLines = [];
+  const rankBrush = [String(f.rank || '').trim(), digitsOnly(f.brush) ? 'ব্রাশ নং- ' + bnNum(f.brush) : ''].filter(Boolean).join(', ');
+  if (rankBrush) signatureLines.push(rankBrush);
+  if (digitsOnly(f.bp)) signatureLines.push('বিপি নং- ' + bnNum(f.bp));
+  const company = String(f.company || '').trim();
+  signatureLines.push(company ? company + ', পিওএম (পূর্ব), ডেমরা, ঢাকা।' : 'পিওএম (পূর্ব), ডেমরা, ঢাকা।');
+  if (digitsOnly(f.mobile)) signatureLines.push('মোবাইল: ' + bnNum(f.mobile));
+  return {
+    dateLine: 'তারিখ: ' + dateText + (dateText.includes('খ্রি') ? '' : ' খ্রিঃ'),
+    boraborLines: borabor.length ? borabor : DEFAULT_BORABOR.slice(),
+    subject,
+    paragraphs: splitParagraphs(bodyText),
+    attachments: (template.attachments || []).map((a) => substituteTemplate(a, values)).filter(Boolean),
+    extraLines: String(template.extra || '').split('\n').map((s) => substituteTemplate(s, values).trim()).filter(Boolean),
+    signerName: String(f.name || '').trim(),
+    signatureLines
+  };
+}
+function companyDisplay(comp) {
+  const c = String(comp || '').trim();
+  if (!c) return '';
+  if (c.includes('কোম্পানি')) return c;
+  if (c.length <= 3) return c + ' কোম্পানি';
+  return c;
+}
+function findMemberByBrush(members, brush) {
+  const d = digitsOnly(brush);
+  if (!d) return null;
+  return (members || []).find((m) => digitsOnly(m.brush) === d) || null;
+}
+function applicationFileName(slug, brush, ext) {
+  return String(slug || 'abedon') + '-' + (digitsOnly(brush) || 'abedon') + '.' + ext;
+}
+/* Minimal valid PDF: one A4 page, full-page JPEG image (DCTDecode). */
+function buildPdfFromJpeg(jpegBytes, imgW, imgH) {
+  const enc = (s) => { const a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 0xff; return a; };
+  const parts = []; const offsets = [0]; let len = 0;
+  const push = (u8) => { parts.push(u8); len += u8.length; };
+  push(enc('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n'));
+  const obj = (n, body) => { offsets[n] = len; push(enc(n + ' 0 obj\n')); push(body); push(enc('\nendobj\n')); };
+  obj(1, enc('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, enc('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
+  obj(3, enc('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>'));
+  const content = 'q 595.28 0 0 841.89 0 0 cm /Im1 Do Q';
+  obj(4, enc('<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream'));
+  offsets[5] = len;
+  push(enc('5 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + imgW + ' /Height ' + imgH + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpegBytes.length + ' >>\nstream\n'));
+  push(jpegBytes instanceof Uint8Array ? jpegBytes : new Uint8Array(jpegBytes));
+  push(enc('\nendstream\nendobj\n'));
+  const xrefPos = len; const count = 6;
+  let xref = 'xref\n0 ' + count + '\n0000000000 65535 f \n';
+  for (let i = 1; i < count; i++) xref += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  push(enc(xref + 'trailer\n<< /Size ' + count + ' /Root 1 0 R >>\nstartxref\n' + xrefPos + '\n%%EOF'));
+  const out = new Uint8Array(len);
+  let pos = 0;
+  for (const p of parts) { out.set(p, pos); pos += p.length; }
+  return out;
+}
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR };
+  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -293,14 +522,16 @@ if (typeof document !== 'undefined') {
     view: 'home', memberShown: 60, memberQuery: '', memberFilter: 'ALL',
     driverQuery: '', officerQuery: '', dialerDigits: '',
     standbyShift: 'day', standbyNumber: 1, standbyResults: null,
-    syncing: false, lightboxIndex: 0
+    syncing: false, lightboxIndex: 0,
+    abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false }
   };
   const SUBTITLES = {
     home: 'হোম', dialer: 'ডায়ালার', standby: 'স্ট্যান্ডবাই লিস্ট', search: 'সার্চ',
-    drivers: 'ড্রাইভার', officers: 'সিনিয়র অফিসার ডিকশনারি', gallery: 'ডেমরা গ্যালারি', manage: 'তথ্য যোগ ও আপডেট'
+    drivers: 'ড্রাইভার', officers: 'সিনিয়র অফিসার ডিকশনারি', gallery: 'ডেমরা গ্যালারি', manage: 'তথ্য যোগ ও আপডেট',
+    abedon: 'আবেদন', 'abedon-form': 'আবেদনপত্র'
   };
   const PRIMARY_TABS = ['home', 'dialer', 'gallery', 'manage'];
-  const VIEWS = ['home', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage'];
+  const VIEWS = ['home', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'abedon', 'abedon-form'];
   const MEMBER_FILTERS = [
     { key: 'ALL', label: 'সব' }, { key: 'OFFICERS', label: 'অফিসার' }, { key: 'SI', label: 'এসআই' },
     { key: 'ASI', label: 'এএসআই' }, { key: 'NAYEK', label: 'নায়েক' }, { key: 'CONSTABLE', label: 'কং' }
@@ -846,7 +1077,447 @@ if (typeof document !== 'undefined') {
     renderHome();
   }
   function renderAll() {
-    renderHome(); renderMembers(); renderDialer(); renderDrivers(); renderOfficers(); renderGallery(); renderStandby(); renderCounts(); renderRecent();
+    renderHome(); renderMembers(); renderDialer(); renderDrivers(); renderOfficers(); renderGallery(); renderStandby(); renderCounts(); renderRecent(); renderAbedonList();
+  }
+  /* ----- abedon (application letters) ----- */
+  const ABEDON_GRADS = ['grad-indigo', 'grad-emerald', 'grad-amber', 'grad-purple', 'grad-cyan'];
+  const ABEDON_DOC_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>';
+  const ABEDON_ARROW = '<svg class="ab-list-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>';
+  function getApplicationTemplates() {
+    const t = state.abedon.templates;
+    return Array.isArray(t) && t.length ? t : APPLICATIONS_FALLBACK;
+  }
+  function currentTemplate() {
+    const list = getApplicationTemplates();
+    return list.find((t) => t.id === state.abedon.currentId) || list[0] || null;
+  }
+  function readApplicationsCache() {
+    try {
+      const raw = localStorage.getItem(APPLICATIONS_CACHE_KEY);
+      if (!raw) return null;
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr) || !arr.length) return null;
+      const valid = arr.filter((t) => t && t.id && t.title && t.subject && t.body);
+      return valid.length ? valid : null;
+    } catch (e) { return null; }
+  }
+  function saveApplicationsCache(list) {
+    try { localStorage.setItem(APPLICATIONS_CACHE_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+  async function syncApplications() {
+    if (!SheetConfig.APPLICATIONS_CSV_URL) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+      const { headers, objects } = rowsToObjects(parseCSV(await fetchText(SheetConfig.APPLICATIONS_CSV_URL)));
+      if (!hasHeaders(headers, ['id', 'title', 'subject', 'body'])) return;
+      const parsed = mapApplications(objects);
+      if (!parsed.length) return;
+      state.abedon.templates = parsed;
+      saveApplicationsCache(parsed);
+      renderAbedonList();
+      if (state.view === 'abedon-form' && state.abedon.currentId) refreshAbedonForm(false);
+    } catch (e) { /* keep cache/fallback templates */ }
+  }
+  function renderAbedonList() {
+    const box = $('abedon-list'); if (!box) return;
+    const list = getApplicationTemplates();
+    box.innerHTML = list.map((t, i) => `
+      <button type="button" class="ab-list-item" data-abedon="${esc(t.id)}">
+        <span class="tile-icon ${ABEDON_GRADS[i % ABEDON_GRADS.length]}">${ABEDON_DOC_ICON}</span>
+        <span class="ab-list-text">
+          <span class="ab-list-title">${esc(t.title)}</span>
+          <span class="ab-list-sub">${esc(APPLICATION_SUBTITLES[t.id] || 'আবেদনপত্র তৈরি করুন')}</span>
+        </span>
+        ${ABEDON_ARROW}
+      </button>`).join('');
+    box.querySelectorAll('[data-abedon]').forEach((el) => {
+      el.addEventListener('click', () => openApplication(el.getAttribute('data-abedon')));
+    });
+  }
+  function readApplicant() {
+    try { const a = JSON.parse(localStorage.getItem(APPLICANT_KEY) || 'null'); return a && typeof a === 'object' ? a : {}; }
+    catch (e) { return {}; }
+  }
+  function saveApplicant(fields) {
+    const keep = {};
+    ['name', 'rank', 'brush', 'bp', 'company', 'mobile', 'borabor1', 'borabor2', 'borabor3'].forEach((k) => { keep[k] = fields[k] || ''; });
+    try { localStorage.setItem(APPLICANT_KEY, JSON.stringify(keep)); } catch (e) {}
+  }
+  function readAppEdits() {
+    try { const a = JSON.parse(localStorage.getItem(APP_EDITS_KEY) || 'null'); return a && typeof a === 'object' ? a : {}; }
+    catch (e) { return {}; }
+  }
+  function saveAppEdit(id, subject, body) {
+    const edits = readAppEdits();
+    edits[id] = { subject, body };
+    try { localStorage.setItem(APP_EDITS_KEY, JSON.stringify(edits)); } catch (e) {}
+  }
+  function clearAppEdit(id) {
+    const edits = readAppEdits();
+    delete edits[id];
+    try { localStorage.setItem(APP_EDITS_KEY, JSON.stringify(edits)); } catch (e) {}
+  }
+  function abFieldHtml(f, value) {
+    const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '';
+    const mode = f.type === 'number' || f.type === 'tel' ? ' inputmode="numeric"' : '';
+    return `<div class="ab-field${f.wide ? ' wide' : ''}"><label for="ab-f-${f.key}">${esc(f.label)}</label><input id="ab-f-${f.key}" class="ab-input" type="${f.type || 'text'}" data-ab-field="${f.key}" value="${esc(value == null ? '' : value)}"${ph}${mode} autocomplete="off"></div>`;
+  }
+  function buildAbedonForm() {
+    const tpl = currentTemplate(); if (!tpl) return;
+    const applicant = readApplicant();
+    const saved = state.abedon.fieldValues[tpl.id] || {};
+    const defaults = defaultApplicationFields(tpl.id, new Date());
+    const val = (k, d) => (saved[k] != null ? saved[k] : (applicant[k] != null && applicant[k] !== '' ? applicant[k] : (d == null ? '' : d)));
+    const common = [
+      { key: 'brush', label: 'ব্রাশ নং', type: 'text' },
+      { key: 'name', label: 'আবেদনকারীর নাম', type: 'text' },
+      { key: 'rank', label: 'পদবী', type: 'text' },
+      { key: 'bp', label: 'বিপি নং', type: 'text' },
+      { key: 'company', label: 'কোম্পানি', type: 'text' },
+      { key: 'mobile', label: 'মোবাইল নং', type: 'tel' },
+      { key: 'date', label: 'তারিখ', type: 'text', placeholder: 'দিন/মাস/বছর' }
+    ];
+    const commonVals = {
+      brush: val('brush', ''), name: val('name', ''), rank: val('rank', 'কং'),
+      bp: val('bp', ''), company: val('company', 'সি কোম্পানি'), mobile: val('mobile', ''),
+      date: saved.date != null ? saved.date : formatDateDMY(new Date())
+    };
+    const boraborVals = {
+      borabor1: val('borabor1', DEFAULT_BORABOR[0]),
+      borabor2: val('borabor2', DEFAULT_BORABOR[1]),
+      borabor3: val('borabor3', DEFAULT_BORABOR[2])
+    };
+    const extraFields = APPLICATION_FIELDS[tpl.id] || [];
+    const extraHtml = extraFields.map((f) => abFieldHtml(f, saved[f.key] != null ? saved[f.key] : defaults[f.key])).join('');
+    $('abedon-fields').innerHTML = `
+      <div class="ab-card">
+        <h3 class="ab-card-title">আবেদনকারীর তথ্য</h3>
+        <div class="ab-grid">${common.map((f) => abFieldHtml(f, commonVals[f.key])).join('')}</div>
+        <p id="abedon-hint" class="ab-hint"></p>
+      </div>
+      <div class="ab-card">
+        <h3 class="ab-card-title">বরাবর</h3>
+        <div class="ab-grid">
+          ${abFieldHtml({ key: 'borabor1', label: 'লাইন ১', type: 'text', wide: true }, boraborVals.borabor1)}
+          ${abFieldHtml({ key: 'borabor2', label: 'লাইন ২', type: 'text', wide: true }, boraborVals.borabor2)}
+          ${abFieldHtml({ key: 'borabor3', label: 'লাইন ৩', type: 'text', wide: true }, boraborVals.borabor3)}
+        </div>
+      </div>
+      ${extraFields.length ? `<div class="ab-card"><h3 class="ab-card-title">আবেদনের তথ্য</h3><div class="ab-grid">${extraHtml}</div></div>` : ''}`;
+    $('abedon-form-title').textContent = tpl.title;
+    state.abedon.lastAutoBrush = '';
+    const edit = readAppEdits()[tpl.id];
+    if (edit && (edit.subject != null || edit.body != null)) {
+      state.abedon.manualEdit = true;
+      $('abedon-subject').value = edit.subject || '';
+      $('abedon-body').value = edit.body || '';
+    } else {
+      state.abedon.manualEdit = false;
+      regenerateAbedonText();
+    }
+    updateAbedonResetBtn();
+    scheduleLetterRender();
+  }
+  function collectAbedonFields() {
+    const out = {};
+    document.querySelectorAll('#abedon-fields [data-ab-field]').forEach((el) => { out[el.getAttribute('data-ab-field')] = el.value; });
+    return out;
+  }
+  function regenerateAbedonText() {
+    const tpl = currentTemplate(); if (!tpl) return;
+    const values = buildTemplateValues(collectAbedonFields());
+    $('abedon-subject').value = substituteTemplate(tpl.subject, values);
+    $('abedon-body').value = substituteTemplate(tpl.body, values);
+  }
+  function refreshAbedonForm(rebuild) {
+    if (rebuild) { buildAbedonForm(); return; }
+    const tpl = currentTemplate(); if (!tpl) return;
+    $('abedon-form-title').textContent = tpl.title;
+    if (!state.abedon.manualEdit) regenerateAbedonText();
+    scheduleLetterRender();
+  }
+  function updateAbedonResetBtn() {
+    $('abedon-reset').hidden = !state.abedon.manualEdit;
+  }
+  function openApplication(id) {
+    const list = getApplicationTemplates();
+    if (!list.some((t) => t.id === id)) return;
+    state.abedon.currentId = id;
+    buildAbedonForm();
+    goto('abedon-form');
+  }
+  function ensureAbedonForm() {
+    if (!state.abedon.currentId) {
+      const list = getApplicationTemplates();
+      if (list.length) state.abedon.currentId = list[0].id;
+    }
+    if (!$('abedon-fields').children.length) buildAbedonForm();
+    else scheduleLetterRender();
+  }
+  function onAbedonFieldsInput(e) {
+    const fields = collectAbedonFields();
+    const tpl = currentTemplate();
+    if (tpl) state.abedon.fieldValues[tpl.id] = fields;
+    saveApplicant(fields);
+    if (e && e.target && e.target.getAttribute && e.target.getAttribute('data-ab-field') === 'brush') {
+      const digits = digitsOnly(fields.brush);
+      const hint = $('abedon-hint');
+      if (digits.length >= 3) {
+        const m = findMemberByBrush(state.data.members, digits);
+        if (m) {
+          if (hint) hint.textContent = 'সদস্য পাওয়া গেছে: ' + m.fullName;
+          if (state.abedon.lastAutoBrush !== digits) {
+            state.abedon.lastAutoBrush = digits;
+            const set = (k, v) => { const el = $('ab-f-' + k); if (el && v) el.value = v; };
+            set('name', m.fullName); set('rank', m.rank); set('bp', m.bp);
+            set('company', companyDisplay(m.comp)); set('mobile', m.phones && m.phones[0]);
+            const filled = collectAbedonFields();
+            if (tpl) state.abedon.fieldValues[tpl.id] = filled;
+            saveApplicant(filled);
+          }
+        } else if (hint) hint.textContent = '';
+      } else if (hint) hint.textContent = '';
+    }
+    if (!state.abedon.manualEdit) regenerateAbedonText();
+    scheduleLetterRender();
+  }
+  function onAbedonTextInput() {
+    const tpl = currentTemplate(); if (!tpl) return;
+    state.abedon.manualEdit = true;
+    saveAppEdit(tpl.id, $('abedon-subject').value, $('abedon-body').value);
+    updateAbedonResetBtn();
+    scheduleLetterRender();
+  }
+  let letterRenderTimer = 0;
+  function scheduleLetterRender() {
+    clearTimeout(letterRenderTimer);
+    letterRenderTimer = setTimeout(renderLetterPreview, 120);
+  }
+  function currentLetterModel() {
+    const tpl = currentTemplate(); if (!tpl) return null;
+    return buildLetterModel(tpl, collectAbedonFields(), {
+      subject: $('abedon-subject').value,
+      body: $('abedon-body').value
+    });
+  }
+  function renderLetterPreview() {
+    const canvas = $('abedon-canvas'); if (!canvas) return;
+    const model = currentLetterModel(); if (!model) return;
+    const draw = () => {
+      let ctx = null;
+      try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+      if (!ctx) return; /* jsdom / no canvas: structure stays, drawing skipped */
+      drawLetterPage(ctx, model, canvas.width, canvas.height);
+    };
+    if (state.abedon.fontsReady) { draw(); return; }
+    if (typeof document !== 'undefined' && document.fonts && typeof document.fonts.load === 'function') {
+      let done = false;
+      const finish = () => { if (done) return; done = true; state.abedon.fontsReady = true; draw(); };
+      Promise.all([
+        document.fonts.load('400 34px "Noto Sans Bengali"'),
+        document.fonts.load('700 34px "Noto Sans Bengali"')
+      ]).then(finish).catch(finish);
+      if (document.fonts.ready && typeof document.fonts.ready.then === 'function') document.fonts.ready.then(finish).catch(() => {});
+      setTimeout(finish, 1500);
+    } else {
+      state.abedon.fontsReady = true;
+      draw();
+    }
+  }
+  /* A4 canvas renderer (~200dpi). One renderer for preview + JPG/PDF/print. */
+  function letterFont(px, bold) { return (bold ? '700 ' : '400 ') + px + 'px "Noto Sans Bengali", sans-serif'; }
+  function wrapTextLines(ctx, text, maxW) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = '';
+    const pushWord = (w) => {
+      if (ctx.measureText(w).width <= maxW) { cur = w; return; }
+      let chunk = '';
+      for (const ch of w) {
+        if (ctx.measureText(chunk + ch).width > maxW && chunk) { lines.push(chunk); chunk = ch; }
+        else chunk += ch;
+      }
+      cur = chunk;
+    };
+    for (const w of words) {
+      if (!cur) { pushWord(w); continue; }
+      const test = cur + ' ' + w;
+      if (ctx.measureText(test).width <= maxW) cur = test;
+      else { lines.push(cur); cur = ''; pushWord(w); }
+    }
+    if (cur) lines.push(cur);
+    return lines.length ? lines : [''];
+  }
+  function drawWrapped(ctx, text, x, y, w, lineH, opts) {
+    const o = opts || {};
+    const lines = wrapTextLines(ctx, text, w);
+    ctx.textAlign = 'left';
+    lines.forEach((line, idx) => {
+      const isLast = idx === lines.length - 1;
+      const words = line.split(' ').filter(Boolean);
+      if (o.justify && !isLast && words.length > 1) {
+        const lineW = ctx.measureText(line).width;
+        const extra = (w - lineW) / (words.length - 1);
+        let cx = x;
+        words.forEach((word, wi) => {
+          ctx.fillText(word, cx, y);
+          cx += ctx.measureText(word).width + ctx.measureText(' ').width + extra;
+          if (wi === words.length - 1) return;
+        });
+      } else {
+        ctx.fillText(line, x, y);
+      }
+      y += lineH;
+    });
+    return y;
+  }
+  function drawLabeled(ctx, label, text, x, y, w, lineH, fontPx) {
+    ctx.font = letterFont(fontPx, true);
+    const labelW = ctx.measureText(label).width;
+    ctx.fillText(label, x, y);
+    ctx.font = letterFont(fontPx, false);
+    const firstW = Math.max(60, w - labelW);
+    const firstLines = wrapTextLines(ctx, text, firstW);
+    ctx.fillText(firstLines[0] || '', x + labelW, y);
+    y += lineH;
+    const rest = firstLines.slice(1);
+    rest.forEach((line) => { ctx.fillText(line, x, y); y += lineH; });
+    return y;
+  }
+  function drawLetterAt(ctx, model, W, H, fontPx) {
+    const mm = W / 210;
+    const L = Math.round(25 * mm), R = Math.round(20 * mm), T = Math.round(20 * mm);
+    const contentW = W - L - R;
+    const lineH = fontPx * 1.9;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#111111';
+    ctx.textBaseline = 'alphabetic';
+    let y = T + fontPx;
+    ctx.font = letterFont(fontPx, false);
+    ctx.textAlign = 'right';
+    ctx.fillText(model.dateLine, L + contentW, y);
+    y += lineH * 1.3;
+    ctx.textAlign = 'left';
+    ctx.font = letterFont(fontPx, true);
+    ctx.fillText('বরাবর', L, y);
+    y += lineH;
+    ctx.font = letterFont(fontPx, false);
+    model.boraborLines.forEach((line) => { y = drawWrapped(ctx, line, L, y, contentW, lineH, {}); });
+    y += lineH * 0.5;
+    ctx.font = letterFont(fontPx, true);
+    const subjLabel = 'বিষয়: ';
+    const subjLabelW = ctx.measureText(subjLabel).width;
+    ctx.fillText(subjLabel, L, y);
+    const subjLines = wrapTextLines(ctx, model.subject, Math.max(60, contentW - subjLabelW));
+    ctx.fillText(subjLines[0] || '', L + subjLabelW, y);
+    y += lineH;
+    subjLines.slice(1).forEach((line) => { ctx.fillText(line, L, y); y += lineH; });
+    y += lineH * 0.6;
+    ctx.font = letterFont(fontPx, false);
+    model.paragraphs.forEach((p, i) => {
+      y = drawWrapped(ctx, p, L, y, contentW, lineH, { justify: true });
+      if (i < model.paragraphs.length - 1) y += lineH * 0.55;
+    });
+    y += lineH * 1.1;
+    const sigLines = model.signatureLines || [];
+    ctx.font = letterFont(fontPx, false);
+    let blockW = contentW * 0.42;
+    sigLines.concat([model.signerName || '', 'বিনীত নিবেদক,']).forEach((s) => {
+      blockW = Math.max(blockW, ctx.measureText(s).width);
+    });
+    blockW = Math.min(blockW, contentW);
+    const bx = L + contentW - blockW;
+    ctx.fillText('বিনীত নিবেদক,', bx, y);
+    y += lineH * 1.6;
+    ctx.strokeStyle = '#555555';
+    ctx.lineWidth = Math.max(1, fontPx * 0.03);
+    ctx.beginPath();
+    ctx.moveTo(bx, y);
+    ctx.lineTo(bx + blockW * 0.75, y);
+    ctx.stroke();
+    y += fontPx * 1.15;
+    ctx.font = letterFont(fontPx, true);
+    ctx.fillText(model.signerName || '', bx, y);
+    y += lineH;
+    ctx.font = letterFont(fontPx, false);
+    sigLines.forEach((line) => { y = drawWrapped(ctx, line, bx, y, blockW, lineH, {}); });
+    if (model.attachments && model.attachments.length) {
+      y += lineH * 0.8;
+      ctx.font = letterFont(fontPx, true);
+      ctx.fillText('সংযুক্তি:', L, y);
+      y += lineH;
+      ctx.font = letterFont(fontPx, false);
+      model.attachments.forEach((item, i) => {
+        const label = toBnDigits(String(i + 1)) + '. ';
+        const labelW = ctx.measureText(label).width;
+        ctx.fillText(label, L, y);
+        const lines = wrapTextLines(ctx, item, contentW - labelW);
+        ctx.fillText(lines[0] || '', L + labelW, y);
+        y += lineH;
+        lines.slice(1).forEach((line) => { ctx.fillText(line, L + labelW, y); y += lineH; });
+      });
+    }
+    if (model.extraLines && model.extraLines.length) {
+      y += lineH * 0.8;
+      model.extraLines.forEach((line) => {
+        const colon = line.indexOf(':');
+        if (colon > 0) y = drawLabeled(ctx, line.slice(0, colon + 1) + ' ', line.slice(colon + 1).trim(), L, y, contentW, lineH, fontPx);
+        else { ctx.font = letterFont(fontPx, false); y = drawWrapped(ctx, line, L, y, contentW, lineH, {}); }
+      });
+    }
+    return y;
+  }
+  function drawLetterPage(ctx, model, W, H) {
+    let fontPx = 34;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const endY = drawLetterAt(ctx, model, W, H, fontPx);
+      if (endY <= H - Math.round(20 * (W / 210)) || fontPx <= 25) return;
+      fontPx = Math.max(25, Math.round(fontPx * 0.92));
+    }
+  }
+  function saveBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+  function abedonCanvasBlob(cb) {
+    const canvas = $('abedon-canvas');
+    if (!canvas || typeof canvas.toBlob !== 'function') { toast('ছবি তৈরি করা যায়নি'); return; }
+    renderLetterPreview();
+    canvas.toBlob((blob) => {
+      if (!blob) { toast('ছবি তৈরি করা যায়নি'); return; }
+      cb(blob, canvas);
+    }, 'image/jpeg', 0.92);
+  }
+  function downloadAbedonJpg() {
+    const tpl = currentTemplate(); if (!tpl) return;
+    const brush = collectAbedonFields().brush;
+    abedonCanvasBlob((blob) => saveBlob(blob, applicationFileName(tpl.id, brush, 'jpg')));
+  }
+  async function downloadAbedonPdf() {
+    const tpl = currentTemplate(); if (!tpl) return;
+    const brush = collectAbedonFields().brush;
+    abedonCanvasBlob(async (blob, canvas) => {
+      try {
+        const buf = await blob.arrayBuffer();
+        const pdf = buildPdfFromJpeg(new Uint8Array(buf), canvas.width, canvas.height);
+        saveBlob(new Blob([pdf], { type: 'application/pdf' }), applicationFileName(tpl.id, brush, 'pdf'));
+      } catch (e) { toast('PDF তৈরি করা যায়নি'); }
+    });
+  }
+  function printAbedon() {
+    const canvas = $('abedon-canvas');
+    if (!canvas || typeof canvas.toDataURL !== 'function') { toast('প্রিন্ট করা যায়নি'); return; }
+    renderLetterPreview();
+    try {
+      $('abedon-print-img').src = canvas.toDataURL('image/jpeg', 0.92);
+    } catch (e) { toast('প্রিন্ট করা যায়নি'); return; }
+    setTimeout(() => window.print(), 60);
   }
   /* ----- admin controls ----- */
   function applyControl() {
@@ -910,6 +1581,7 @@ if (typeof document !== 'undefined') {
     state.syncing = true;
     $('sync-btn').classList.add('spinning');
     $('sync-status').textContent = 'সিঙ্ক হচ্ছে…';
+    syncApplications(); /* independent: template refresh never blocks data sync */
     try {
       let newControl = state.control;
       if (SheetConfig.CONTROL_CSV_URL) {
@@ -1163,6 +1835,8 @@ if (typeof document !== 'undefined') {
     }
     document.querySelectorAll('.nav-tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === view));
     window.scrollTo(0, 0);
+    if (view === 'abedon') renderAbedonList();
+    if (view === 'abedon-form') ensureAbedonForm();
   }
   function routeFromHash() {
     const h = (location.hash || '').replace(/^#\/?/, '');
@@ -1374,7 +2048,22 @@ if (typeof document !== 'undefined') {
       el.addEventListener('click', () => goto(el.getAttribute('data-goto')));
     });
     window.addEventListener('hashchange', routeFromHash);
-    $('back-home-btn').addEventListener('click', () => goto('home'));
+    $('back-home-btn').addEventListener('click', () => goto(state.view === 'abedon-form' ? 'abedon' : 'home'));
+    $('abedon-fields').addEventListener('input', onAbedonFieldsInput);
+    $('abedon-subject').addEventListener('input', onAbedonTextInput);
+    $('abedon-body').addEventListener('input', onAbedonTextInput);
+    $('abedon-reset').addEventListener('click', () => {
+      const tpl = currentTemplate(); if (!tpl) return;
+      state.abedon.manualEdit = false;
+      clearAppEdit(tpl.id);
+      regenerateAbedonText();
+      updateAbedonResetBtn();
+      scheduleLetterRender();
+      toast('মূল লেখায় ফিরে গেছে');
+    });
+    $('abedon-pdf').addEventListener('click', downloadAbedonPdf);
+    $('abedon-jpg').addEventListener('click', downloadAbedonJpg);
+    $('abedon-print').addEventListener('click', printAbedon);
     $('share-btn').addEventListener('click', shareApp);
     $('dev-avatar-btn').addEventListener('click', openDeveloper);
     $('help-btn').addEventListener('click', () => openDialog('faq-overlay'));
@@ -1500,6 +2189,8 @@ if (typeof document !== 'undefined') {
   async function init() {
     bindEvents();
     renderFilters();
+    state.abedon.templates = readApplicationsCache();
+    renderAbedonList();
     routeFromHash();
     const cache = readCache();
     if (cache) {
@@ -1545,6 +2236,7 @@ if (typeof document !== 'undefined') {
       }).catch(() => {});
     }
     syncNow(false);
+    syncApplications();
   }
   document.addEventListener('DOMContentLoaded', init);
 }

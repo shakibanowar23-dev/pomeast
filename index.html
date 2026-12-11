@@ -115,6 +115,13 @@
           <span class="tile-title">সিনিয়র অফিসার</span>
           <span class="tile-sub">ডিকশনারি</span>
         </button>
+        <button class="squircle-tile" type="button" data-goto="abedon">
+          <span class="tile-icon grad-cyan">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+          </span>
+          <span class="tile-title">আবেদন</span>
+          <span class="tile-sub">আবেদনপত্র তৈরি</span>
+        </button>
       </div>
       <button id="home-faq-card" class="faq-card" type="button">
         <span class="faq-icon">
@@ -258,6 +265,56 @@
       <div id="officer-empty" class="empty-card" hidden>
         <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
         <p>কোনো অফিসার পাওয়া যায়নি।</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ABEDON (application letters) ================= -->
+  <section id="view-abedon" class="view" aria-label="আবেদন">
+    <div class="hero">
+      <div class="hero-title-block">
+        <h2>আবেদনপত্র</h2>
+        <p>আবেদন বেছে নিন, তথ্য পূরণ করুন, PDF/JPG ডাউনলোড করে প্রিন্ট করুন</p>
+      </div>
+      <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
+    </div>
+    <div class="view-body">
+      <div id="abedon-list" class="card-list"></div>
+      <div class="info-card ab-note-card">
+        <p>তথ্য এই ফোনেই থাকে, কোথাও পাঠানো হয় না।</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ABEDON FORM ================= -->
+  <section id="view-abedon-form" class="view" aria-label="আবেদনপত্র তৈরি">
+    <div class="hero">
+      <div class="hero-title-block">
+        <h2 id="abedon-form-title">আবেদনপত্র</h2>
+        <p>তথ্য পূরণ করুন — নিচে আবেদনপত্র তৈরি হচ্ছে</p>
+      </div>
+      <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
+    </div>
+    <div class="view-body" data-no-swipe>
+      <div id="abedon-fields"></div>
+      <p class="ab-note-line">তথ্য এই ফোনেই থাকে, কোথাও পাঠানো হয় না।</p>
+      <div class="ab-card">
+        <h3 class="ab-card-title">বিষয়</h3>
+        <input id="abedon-subject" class="ab-input" type="text" autocomplete="off">
+        <h3 class="ab-card-title ab-card-title-gap">আবেদনের লেখা — চাইলে বদলে নিন</h3>
+        <textarea id="abedon-body" class="ab-textarea" rows="9"></textarea>
+        <button id="abedon-reset" class="ab-reset-btn" type="button" hidden>মূল লেখায় ফিরুন</button>
+      </div>
+      <div class="ab-card">
+        <h3 class="ab-card-title">প্রিভিউ</h3>
+        <div class="ab-preview" data-no-swipe>
+          <canvas id="abedon-canvas" width="1654" height="2339"></canvas>
+        </div>
+      </div>
+      <div class="ab-actions">
+        <button id="abedon-pdf" class="gradient-btn grad-indigo" type="button">PDF ডাউনলোড</button>
+        <button id="abedon-jpg" class="gradient-btn grad-emerald" type="button">JPG ডাউনলোড</button>
+        <button id="abedon-print" class="gradient-btn grad-amber" type="button">প্রিন্ট</button>
       </div>
     </div>
   </section>
@@ -495,6 +552,9 @@
 </div>
 
 <div id="toast" class="toast" role="status" hidden></div>
+
+<!-- Print area: filled with the rendered A4 letter image just before printing -->
+<div id="abedon-print-area" aria-hidden="true"><img id="abedon-print-img" alt=""></div>
 
 <script src="app.js"></script>
 </body>
