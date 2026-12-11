@@ -21,7 +21,7 @@
     </button>
     <div class="topbar-title">
       <h1>POM</h1>
-      <p class="app-tagline">Public Order Management</p>
+      <p class="app-tagline" data-text-key="app_tagline">Public Order Management</p>
       <p id="top-subtitle">হোম</p>
     </div>
     <div class="topbar-actions">
@@ -61,7 +61,7 @@
     <div class="hero">
       <button id="home-search-pill" class="search-pill" type="button">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <span>খুঁজুন (নাম, ব্রাশ, বিপি, ব্যাচ, রক্ত)...</span>
+        <span data-text-key="home_search_placeholder">খুঁজুন (নাম, ব্রাশ, বিপি, ব্যাচ, রক্ত)...</span>
       </button>
       <div class="welcome-card">
         <div class="welcome-head">
@@ -69,7 +69,7 @@
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M18 11v2h4v-2h-4zm-2 6.61c.96.72 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.67-3.2-2.39-.4.53-.8 1.07-1.2 1.6zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.67-3.2 2.39.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.39zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4z"/></svg>
           </span>
           <div>
-            <h2 class="welcome-title">স্বাগতম</h2>
+            <h2 class="welcome-title" data-text-key="welcome_title">স্বাগতম</h2>
             <p id="welcome-counts" class="welcome-counts">সদস্য — জন · ড্রাইভার — জন</p>
           </div>
         </div>
@@ -89,8 +89,8 @@
           <svg viewBox="0 0 24 24" width="25" height="25" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
         </span>
         <span class="big-search-text">
-          <span class="big-search-title">সদস্য ও সকল তথ্য সার্চ</span>
-          <span class="big-search-sub">নাম, ব্রাশ, বিপি, মোবাইল, ব্যাচ ও রক্তের গ্রুপ একসাথে খুঁজুন</span>
+          <span class="big-search-title" data-text-key="home_search_card_title">সদস্য ও সকল তথ্য সার্চ</span>
+          <span class="big-search-sub" data-text-key="home_search_card_sub">নাম, ব্রাশ, বিপি, মোবাইল, ব্যাচ ও রক্তের গ্রুপ একসাথে খুঁজুন</span>
         </span>
         <svg class="big-search-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
       </button>
@@ -99,29 +99,29 @@
           <span class="tile-icon grad-amber">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><text x="1.5" y="8" font-size="7" font-weight="700" fill="currentColor">1</text><text x="1.5" y="15" font-size="7" font-weight="700" fill="currentColor">2</text><text x="1.5" y="22" font-size="7" font-weight="700" fill="currentColor">3</text><path d="M8 5h13v2H8zM8 11h13v2H8zM8 17h13v2H8z"/></svg>
           </span>
-          <span class="tile-title">স্ট্যান্ডবাই</span>
-          <span class="tile-sub">সিরিয়াল লিস্ট</span>
+          <span class="tile-title" data-text-key="tile_standby_title">স্ট্যান্ডবাই</span>
+          <span class="tile-sub" data-text-key="tile_standby_sub">সিরিয়াল লিস্ট</span>
         </button>
         <button class="squircle-tile" type="button" data-goto="drivers">
           <span class="tile-icon grad-purple">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M20 8h-3V4H3a1 1 0 0 0-1 1v11h2a3 3 0 0 0 6 0h4a3 3 0 0 0 6 0h2v-5l-3-4zM6 18.5A1.5 1.5 0 1 1 7.5 17 1.5 1.5 0 0 1 6 18.5zm13.5-9 1.96 2.5H17V9.5zM18 18.5a1.5 1.5 0 1 1 1.5-1.5 1.5 1.5 0 0 1-1.5 1.5z"/></svg>
           </span>
-          <span class="tile-title">ড্রাইভার</span>
-          <span class="tile-sub">নম্বর ও কল</span>
+          <span class="tile-title" data-text-key="tile_drivers_title">ড্রাইভার</span>
+          <span class="tile-sub" data-text-key="tile_drivers_sub">নম্বর ও কল</span>
         </button>
         <button class="squircle-tile" type="button" data-goto="officers">
           <span class="tile-icon grad-gold">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
           </span>
-          <span class="tile-title">সিনিয়র অফিসার</span>
-          <span class="tile-sub">ডিকশনারি</span>
+          <span class="tile-title" data-text-key="tile_officers_title">সিনিয়র অফিসার</span>
+          <span class="tile-sub" data-text-key="tile_officers_sub">ডিকশনারি</span>
         </button>
         <button class="squircle-tile" type="button" data-goto="abedon">
           <span class="tile-icon grad-cyan">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
           </span>
-          <span class="tile-title">আবেদন</span>
-          <span class="tile-sub">আবেদনপত্র তৈরি</span>
+          <span class="tile-title" data-text-key="tile_abedon_title">আবেদন</span>
+          <span class="tile-sub" data-text-key="tile_abedon_sub">আবেদনপত্র তৈরি</span>
         </button>
       </div>
       <button class="emergency-home-btn" type="button" data-goto="emergency">
@@ -129,8 +129,8 @@
           <svg viewBox="0 0 24 24" width="25" height="25" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
         </span>
         <span class="emergency-home-text">
-          <span class="emergency-home-title">জরুরি নম্বর</span>
-          <span class="emergency-home-sub">এক চাপে কল করুন</span>
+          <span class="emergency-home-title" data-text-key="emergency_button_title">জরুরি নম্বর</span>
+          <span class="emergency-home-sub" data-text-key="emergency_button_sub">এক চাপে কল করুন</span>
         </span>
         <svg class="emergency-home-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
       </button>
@@ -284,8 +284,8 @@
   <section id="view-abedon" class="view" aria-label="আবেদন">
     <div class="hero">
       <div class="hero-title-block">
-        <h2>আবেদনপত্র</h2>
-        <p>আবেদন বেছে নিন, তথ্য পূরণ করুন, PDF/JPG ডাউনলোড করে প্রিন্ট করুন</p>
+        <h2 data-text-key="abedon_list_title">আবেদনপত্র</h2>
+        <p data-text-key="abedon_list_sub">আবেদন বেছে নিন, তথ্য পূরণ করুন, PDF/JPG ডাউনলোড করে প্রিন্ট করুন</p>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
@@ -335,7 +335,7 @@
     <div class="hero">
       <div class="search-box dark">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <input id="emergency-search" type="search" placeholder="নাম বা নম্বর খুঁজুন" autocomplete="off">
+        <input id="emergency-search" type="search" placeholder="নাম বা নম্বর খুঁজুন" data-text-ph="emergency_search_placeholder" autocomplete="off">
         <button id="emergency-search-clear" class="search-clear" type="button" aria-label="সার্চ মুছুন" hidden>✕</button>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
@@ -345,7 +345,7 @@
       <div id="emergency-list" class="card-list"></div>
       <div id="emergency-empty" class="empty-card" hidden>
         <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <p>কোনো নম্বর পাওয়া যায়নি।</p>
+        <p data-text-key="emergency_empty">কোনো নম্বর পাওয়া যায়নি।</p>
       </div>
     </div>
   </section>
@@ -354,8 +354,8 @@
   <section id="view-gallery" class="view" aria-label="গ্যালারি">
     <div class="hero">
       <div class="hero-title-block">
-        <h2>গ্যালারি ও ম্যাগাজিন</h2>
-        <p>স্মরণীয় গল্প ও ছবি — বিভাগ অনুযায়ী সাজানো</p>
+        <h2 data-text-key="gallery_title">গ্যালারি ও ম্যাগাজিন</h2>
+        <p data-text-key="gallery_subtitle">স্মরণীয় গল্প ও ছবি — বিভাগ অনুযায়ী সাজানো</p>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>

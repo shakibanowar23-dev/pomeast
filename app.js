@@ -10,7 +10,8 @@ const SheetConfig = {
   SENIOR_OFFICERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=758346368',
   CONTROL_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=401381128',
   APPLICATIONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=991012862',
-  EMERGENCY_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=509984878'
+  EMERGENCY_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=509984878',
+  TEXTS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=599147652'
 };
 const WEB_VERSION = 1;
 const CACHE_KEY = 'pomeast_cache_v1';
@@ -672,8 +673,54 @@ function searchEmergency(list, rawQuery) {
     return false;
   });
 }
+
+/* App texts live in the Sheet "texts" tab so wording can change without an
+   app update; every key falls back to the built-in text below. */
+const TEXTS_FALLBACK = {
+  app_tagline: 'Public Order Management',
+  welcome_title: 'স্বাগতম',
+  home_search_placeholder: 'খুঁজুন (নাম, ব্রাশ, বিপি, ব্যাচ, রক্ত)...',
+  home_search_card_title: 'সদস্য ও সকল তথ্য সার্চ',
+  home_search_card_sub: 'নাম, ব্রাশ, বিপি, মোবাইল, ব্যাচ ও রক্তের গ্রুপ একসাথে খুঁজুন',
+  tile_standby_title: 'স্ট্যান্ডবাই',
+  tile_standby_sub: 'সিরিয়াল লিস্ট',
+  tile_drivers_title: 'ড্রাইভার',
+  tile_drivers_sub: 'নম্বর ও কল',
+  tile_officers_title: 'সিনিয়র অফিসার',
+  tile_officers_sub: 'ডিকশনারি',
+  tile_abedon_title: 'আবেদন',
+  tile_abedon_sub: 'আবেদনপত্র তৈরি',
+  emergency_button_title: 'জরুরি নম্বর',
+  emergency_button_sub: 'এক চাপে কল করুন',
+  emergency_search_placeholder: 'নাম বা নম্বর খুঁজুন',
+  emergency_empty: 'কোনো নম্বর পাওয়া যায়নি',
+  gallery_title: 'গ্যালারি ও ম্যাগাজিন',
+  gallery_subtitle: 'স্মরণীয় গল্প ও ছবি — বিভাগ অনুযায়ী সাজানো',
+  abedon_list_title: 'আবেদনপত্র',
+  abedon_list_sub: 'আবেদন বেছে নিন, তথ্য পূরণ করুন, PDF/JPG ডাউনলোড করে প্রিন্ট করুন',
+  borabor1: 'উপ-পুলিশ কমিশনার',
+  borabor2: 'পিওএম পূর্ব',
+  borabor3: 'ঢাকা মেট্রোপলিটন পুলিশ (ডিএমপি), ঢাকা।',
+  dev_name: 'Anowar Hossain',
+  dev_phone: '01847808803',
+  help_title: 'অ্যাপ ব্যবহারবিধি',
+  help_body: 'হোম থেকে নাম, ব্রাশ বা বিপি নম্বর দিয়ে সদস্য খুঁজুন। ডায়ালারে নম্বর লিখলে মিলে যাওয়া সদস্য দেখাবে। জরুরি নম্বরে এক চাপে কল করা যাবে। আবেদন থেকে আবেদনপত্র PDF/JPG বানিয়ে প্রিন্ট করা যাবে। আপডেট পেজ থেকে তথ্য সিঙ্ক করা যাবে।'
+};
+function mapTexts(objects) {
+  const out = {};
+  for (const o of objects || []) {
+    const k = (o.key || '').trim();
+    const v = (o.value || '').trim();
+    if (k && v) out[k] = v;
+  }
+  return out;
+}
+function resolveText(texts, key) {
+  const v = texts && texts[key];
+  return (typeof v === 'string' && v.trim()) ? v : (TEXTS_FALLBACK[key] || '');
+}
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel };
+  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, TEXTS_FALLBACK, mapTexts, resolveText };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -688,7 +735,7 @@ if (typeof document !== 'undefined') {
     standbyShift: 'day', standbyNumber: 1, standbyResults: null,
     syncing: false, lightboxIndex: 0,
     abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
-    emergency: { list: null, query: '' }
+    emergency: { list: null, query: '', openUnit: null }
   };
   const SUBTITLES = {
     home: 'হোম', dialer: 'ডায়ালার', standby: 'স্ট্যান্ডবাই লিস্ট', search: 'সার্চ',
@@ -1330,6 +1377,32 @@ if (typeof document !== 'undefined') {
   function saveEmergencyCache(list) {
     try { localStorage.setItem(EMERGENCY_CACHE_KEY, JSON.stringify(list)); } catch (e) {}
   }
+  const TEXTS_KEY = 'pomeast_texts_v1';
+  function loadTextsCache() {
+    try { const c = JSON.parse(localStorage.getItem(TEXTS_KEY) || 'null'); return c && typeof c === 'object' ? c : {}; }
+    catch (e) { return {}; }
+  }
+  state.texts = loadTextsCache();
+  function t(key) { return resolveText(state.texts, key); }
+  function applyTexts() {
+    document.querySelectorAll('[data-text-key]').forEach((el) => { el.textContent = t(el.getAttribute('data-text-key')); });
+    document.querySelectorAll('[data-text-ph]').forEach((el) => { el.placeholder = t(el.getAttribute('data-text-ph')); });
+    const devName = $('dev-name');
+    if (devName && devName.firstChild) devName.firstChild.textContent = t('dev_name');
+  }
+  async function syncTexts() {
+    if (!SheetConfig.TEXTS_CSV_URL) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+      const { headers, objects } = rowsToObjects(parseCSV(await fetchText(SheetConfig.TEXTS_CSV_URL)));
+      if (!hasHeaders(headers, ['key', 'value'])) return;
+      const parsed = mapTexts(objects);
+      if (!Object.keys(parsed).length) return;
+      state.texts = parsed;
+      try { localStorage.setItem(TEXTS_KEY, JSON.stringify(parsed)); } catch (e) {}
+      applyTexts();
+    } catch (e) { /* keep cache/fallback texts */ }
+  }
   async function syncEmergency() {
     if (!SheetConfig.EMERGENCY_CSV_URL) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -1360,18 +1433,52 @@ if (typeof document !== 'undefined') {
   }
   function emergencyUnitCard(u) {
     const featured = u.items.some((e) => digitsOnly(e.number) === '999');
-    return `<article class="card em-row em-unit${featured ? ' em-featured' : ''}">
+    const wide = featured || u.items.length > 1;
+    return `<article class="card em-row em-unit${featured ? ' em-featured' : ''}${wide ? ' em-unit-wide' : ''}">
       <div class="em-unit-head"><span class="em-icon grad-red">${callSvg}</span><span class="em-unit-name">${esc(u.unit)}</span></div>
       ${u.items.map(emergencyNumberLine).join('')}
     </article>`;
   }
+  function emergencyUnitButton(u) {
+    return `<button type="button" class="card em-unit-btn" data-em-unit="${esc(u.unit)}">
+      <span class="em-icon grad-red">${callSvg}</span>
+      <span class="em-unit-btn-text">
+        <span class="em-unit-name">${esc(u.unit)}</span>
+        <span class="em-unit-count">${esc(toBnDigits(u.items.length))}টি নম্বর</span>
+      </span>
+    </button>`;
+  }
   function renderEmergency() {
     const box = $('emergency-list'); if (!box) return;
-    const list = searchEmergency(getEmergencyList(), state.emergency.query);
+    const all = getEmergencyList();
+    const query = state.emergency.query;
+    const open = state.emergency.openUnit;
+    if (open && !query) {
+      const group = groupEmergency(all).find((g) => g.category === open.category);
+      const unit = group && group.units.find((u) => u.unit === open.unit);
+      if (unit) {
+        $('emergency-count').textContent = `${toBnDigits(unit.items.length)}টি নম্বর`;
+        box.innerHTML = `<button type="button" class="em-back-chip" data-em-back="1">← সব ইউনিট</button>` +
+          `<h3 class="em-cat-title">${esc(open.category)}</h3>` + emergencyUnitCard(unit);
+        $('emergency-empty').hidden = true;
+        bindCopyButtons(box);
+        return;
+      }
+      state.emergency.openUnit = null;
+    }
+    const list = searchEmergency(all, query);
     $('emergency-count').textContent = list.length ? `${toBnDigits(list.length)}টি নম্বর` : '';
-    box.innerHTML = groupEmergency(list).map((g) =>
-      `<h3 class="em-cat-title">${esc(g.category)}</h3>` + g.units.map(emergencyUnitCard).join('')
-    ).join('');
+    if (query) {
+      box.innerHTML = groupEmergency(list).map((g) =>
+        `<h3 class="em-cat-title">${esc(g.category)}</h3><div class="em-grid">` + g.units.map(emergencyUnitCard).join('') + '</div>'
+      ).join('');
+    } else {
+      box.innerHTML = groupEmergency(list).map((g) =>
+        `<h3 class="em-cat-title">${esc(g.category)}</h3><div class="em-grid">` + g.units.map((u) =>
+          u.items.some((e) => digitsOnly(e.number) === '999') ? emergencyUnitCard(u) : emergencyUnitButton(u)
+        ).join('') + '</div>'
+      ).join('');
+    }
     $('emergency-empty').hidden = list.length > 0;
     bindCopyButtons(box);
   }
@@ -1424,9 +1531,9 @@ if (typeof document !== 'undefined') {
       date: saved.date != null ? saved.date : formatDateDMY(new Date())
     };
     const boraborVals = {
-      borabor1: val('borabor1', DEFAULT_BORABOR[0]),
-      borabor2: val('borabor2', DEFAULT_BORABOR[1]),
-      borabor3: val('borabor3', DEFAULT_BORABOR[2])
+      borabor1: val('borabor1', t('borabor1') || DEFAULT_BORABOR[0]),
+      borabor2: val('borabor2', t('borabor2') || DEFAULT_BORABOR[1]),
+      borabor3: val('borabor3', t('borabor3') || DEFAULT_BORABOR[2])
     };
     const extraFields = APPLICATION_FIELDS[tpl.id] || [];
     const extraHtml = extraFields.map((f) => abFieldHtml(f, saved[f.key] != null ? saved[f.key] : defaults[f.key])).join('');
@@ -1854,6 +1961,7 @@ if (typeof document !== 'undefined') {
     $('sync-status').textContent = 'সিঙ্ক হচ্ছে…';
     syncApplications(); /* independent: template refresh never blocks data sync */
     syncEmergency(); /* independent: emergency-number refresh never blocks data sync */
+    syncTexts(); /* independent: text refresh never blocks data sync */
     try {
       let newControl = state.control;
       if (SheetConfig.CONTROL_CSV_URL) {
@@ -2000,7 +2108,7 @@ if (typeof document !== 'undefined') {
   }
   function openDeveloper() {
     const dev = state.data.members.find((m) => digitsOnly(m.brush) === '9561');
-    const phone = dev && dev.phones.length ? dev.phones[0] : '01847808803';
+    const phone = dev && dev.phones.length ? dev.phones[0] : (t('dev_phone') || '01847808803');
     const bp = dev && dev.bp ? dev.bp : '0726266466';
     const blood = dev && dev.blood ? dev.blood : 'O+';
     const comp = dev && dev.comp ? dev.comp : 'C-company';
@@ -2109,7 +2217,7 @@ if (typeof document !== 'undefined') {
     window.scrollTo(0, 0);
     if (view === 'abedon') renderAbedonList();
     if (view === 'abedon-form') ensureAbedonForm();
-    if (view === 'emergency') { renderEmergency(); syncEmergency(); }
+    if (view === 'emergency') { if (prev !== 'emergency') state.emergency.openUnit = null; renderEmergency(); syncEmergency(); }
   }
   function routeFromHash() {
     const h = (location.hash || '').replace(/^#\/?/, '');
@@ -2321,7 +2429,10 @@ if (typeof document !== 'undefined') {
       el.addEventListener('click', () => goto(el.getAttribute('data-goto')));
     });
     window.addEventListener('hashchange', routeFromHash);
-    $('back-home-btn').addEventListener('click', () => goto(state.view === 'abedon-form' ? 'abedon' : 'home'));
+    $('back-home-btn').addEventListener('click', () => {
+      if (state.view === 'emergency' && state.emergency.openUnit) { state.emergency.openUnit = null; renderEmergency(); return; }
+      goto(state.view === 'abedon-form' ? 'abedon' : 'home');
+    });
     $('abedon-fields').addEventListener('input', onAbedonFieldsInput);
     $('abedon-subject').addEventListener('input', onAbedonTextInput);
     $('abedon-body').addEventListener('input', onAbedonTextInput);
@@ -2428,6 +2539,16 @@ if (typeof document !== 'undefined') {
       if (e.key === 'Escape') closeTopDialog();
     });
     /* manage */
+    $('emergency-list').addEventListener('click', (ev) => {
+      const back = ev.target.closest('[data-em-back]');
+      if (back) { state.emergency.openUnit = null; renderEmergency(); return; }
+      const btn = ev.target.closest('[data-em-unit]');
+      if (btn) {
+        const unitName = btn.getAttribute('data-em-unit');
+        const group = groupEmergency(getEmergencyList()).find((g) => g.units.some((u) => u.unit === unitName));
+        if (group) { state.emergency.openUnit = { category: group.category, unit: unitName }; renderEmergency(); }
+      }
+    });
     $('sync-btn').addEventListener('click', () => syncNow(true));
     $('tile-sync').addEventListener('click', () => syncNow(true));
     $('tile-guide').addEventListener('click', () => openDialog('faq-overlay'));
@@ -2522,6 +2643,8 @@ if (typeof document !== 'undefined') {
     syncNow(false);
     syncApplications();
     syncEmergency();
+    applyTexts();
+    syncTexts();
   }
   document.addEventListener('DOMContentLoaded', init);
 }
