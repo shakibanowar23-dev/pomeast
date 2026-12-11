@@ -11,7 +11,8 @@ const SheetConfig = {
   CONTROL_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=401381128',
   APPLICATIONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=991012862',
   EMERGENCY_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=509984878',
-  TEXTS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=599147652'
+  TEXTS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=599147652',
+  STATS_URL: 'https://script.google.com/macros/s/AKfycbwMNpVXwLwr6gNbUVEqO2tmiLIW28RYSaV9fddmYUR5bWRfF1h3DC9Avty9Fp3CEOTBRg/exec'
 };
 const WEB_VERSION = 1;
 const CACHE_KEY = 'pomeast_cache_v1';
@@ -735,7 +736,8 @@ if (typeof document !== 'undefined') {
     standbyShift: 'day', standbyNumber: 1, standbyResults: null,
     syncing: false, lightboxIndex: 0,
     abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
-    emergency: { list: null, query: '', openUnit: null }
+    emergency: { list: null, query: '', openUnit: null },
+    gallery: { openCategory: null }
   };
   const SUBTITLES = {
     home: 'হোম', dialer: 'ডায়ালার', standby: 'স্ট্যান্ডবাই লিস্ট', search: 'সার্চ',
@@ -1142,12 +1144,32 @@ if (typeof document !== 'undefined') {
         ${g.quote ? `<div class="mag-quote">${esc(g.quote)}</div>` : ''}
         <button type="button" class="mag-zoom-btn" data-gal="${i}">${zoomSvg}বড় করে দেখুন</button>
       </article>`;
-    $('gallery-list').innerHTML = galleryCategories().map((cat) =>
-      `<h3 class="gallery-cat-title">${esc(cat)}</h3>` +
-      GALLERY.map((g, i) => ((g.category || 'গ্যালারি') === cat ? card(g, i) : '')).join('')
-    ).join('');
+    const open = state.gallery.openCategory;
+    if (open && galleryCategories().includes(open)) {
+      $('gallery-list').innerHTML =
+        `<button type="button" class="em-back-chip" data-gal-back="1">← সব বিভাগ</button>` +
+        `<h3 class="gallery-cat-title">${esc(open)}</h3>` +
+        GALLERY.map((g, i) => ((g.category || 'গ্যালারি') === open ? card(g, i) : '')).join('');
+    } else {
+      state.gallery.openCategory = null;
+      $('gallery-list').innerHTML = '<div class="em-grid">' + galleryCategories().map((cat) => {
+        const items = GALLERY.filter((g) => (g.category || 'গ্যালারি') === cat);
+        const cover = items[0];
+        return `<button type="button" class="card gal-cat-card" data-gal-cat="${esc(cat)}">
+          <span class="gal-cat-photo"><img src="${cover.src}" alt="${esc(cover.desc)}" loading="lazy"></span>
+          <span class="gal-cat-name">${esc(cat)}</span>
+          <span class="gal-cat-count">${esc(toBnDigits(items.length))}টি ছবি</span>
+        </button>`;
+      }).join('') + '</div>';
+    }
     $('gallery-list').querySelectorAll('[data-gal]').forEach((el) => {
       el.addEventListener('click', () => openLightbox(Number(el.getAttribute('data-gal'))));
+    });
+    $('gallery-list').querySelectorAll('[data-gal-cat]').forEach((el) => {
+      el.addEventListener('click', () => { state.gallery.openCategory = el.getAttribute('data-gal-cat'); location.hash = '/gallery/category'; });
+    });
+    $('gallery-list').querySelectorAll('[data-gal-back]').forEach((el) => {
+      el.addEventListener('click', () => history.back());
     });
   }
   /* ----- dialer ----- */
@@ -1389,6 +1411,34 @@ if (typeof document !== 'undefined') {
     document.querySelectorAll('[data-text-ph]').forEach((el) => { el.placeholder = t(el.getAttribute('data-text-ph')); });
     const devName = $('dev-name');
     if (devName && devName.firstChild) devName.firstChild.textContent = t('dev_name');
+  }
+  /* Anonymous install/use counting: a random device id pings the owner's
+     Sheet counter once on first open and once a day after. No personal data. */
+  function statsDeviceId() {
+    try {
+      let id = localStorage.getItem('pomeast_device_id');
+      if (!id) {
+        id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem('pomeast_device_id', id);
+      }
+      return id;
+    } catch (e) { return ''; }
+  }
+  function pingStats() {
+    if (!SheetConfig.STATS_URL) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const installed = localStorage.getItem('pomeast_stats_install');
+      const lastPing = localStorage.getItem('pomeast_stats_day');
+      if (installed && lastPing === today) return;
+      const event = installed ? 'open' : 'install';
+      const url = SheetConfig.STATS_URL + '?d=' + encodeURIComponent(statsDeviceId()) + '&v=web&e=' + event + '&p=web';
+      const img = new Image();
+      img.src = url;
+      localStorage.setItem('pomeast_stats_install', '1');
+      localStorage.setItem('pomeast_stats_day', today);
+    } catch (e) { /* counting must never break the app */ }
   }
   async function syncTexts() {
     if (!SheetConfig.TEXTS_CSV_URL) return;
@@ -2221,6 +2271,10 @@ if (typeof document !== 'undefined') {
   }
   function routeFromHash() {
     const h = (location.hash || '').replace(/^#\/?/, '');
+    if (h === 'emergency/unit') { showView('emergency'); return; }
+    if (h === 'emergency' && state.emergency.openUnit) state.emergency.openUnit = null;
+    if (h === 'gallery/category') { showView('gallery'); renderGallery(); return; }
+    if (h === 'gallery') { if (state.gallery.openCategory) state.gallery.openCategory = null; showView('gallery'); renderGallery(); return; }
     showView(h || 'home');
   }
   function goto(view) { location.hash = '/' + view; }
@@ -2430,7 +2484,8 @@ if (typeof document !== 'undefined') {
     });
     window.addEventListener('hashchange', routeFromHash);
     $('back-home-btn').addEventListener('click', () => {
-      if (state.view === 'emergency' && state.emergency.openUnit) { state.emergency.openUnit = null; renderEmergency(); return; }
+      if (state.view === 'emergency' && state.emergency.openUnit) { history.back(); return; }
+      if (state.view === 'gallery' && state.gallery.openCategory) { history.back(); return; }
       goto(state.view === 'abedon-form' ? 'abedon' : 'home');
     });
     $('abedon-fields').addEventListener('input', onAbedonFieldsInput);
@@ -2541,12 +2596,12 @@ if (typeof document !== 'undefined') {
     /* manage */
     $('emergency-list').addEventListener('click', (ev) => {
       const back = ev.target.closest('[data-em-back]');
-      if (back) { state.emergency.openUnit = null; renderEmergency(); return; }
+      if (back) { history.back(); return; }
       const btn = ev.target.closest('[data-em-unit]');
       if (btn) {
         const unitName = btn.getAttribute('data-em-unit');
         const group = groupEmergency(getEmergencyList()).find((g) => g.units.some((u) => u.unit === unitName));
-        if (group) { state.emergency.openUnit = { category: group.category, unit: unitName }; renderEmergency(); }
+        if (group) { state.emergency.openUnit = { category: group.category, unit: unitName }; location.hash = '/emergency/unit'; }
       }
     });
     $('sync-btn').addEventListener('click', () => syncNow(true));
@@ -2645,6 +2700,7 @@ if (typeof document !== 'undefined') {
     syncEmergency();
     applyTexts();
     syncTexts();
+    pingStats();
   }
   document.addEventListener('DOMContentLoaded', init);
 }
