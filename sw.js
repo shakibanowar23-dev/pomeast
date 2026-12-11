@@ -1,6 +1,6 @@
 'use strict';
 /* POM-EAST PWA service worker: cache-first app shell; CSV sync traffic is never cached. */
-const CACHE_NAME = 'pomeast-v24';
+const CACHE_NAME = 'pomeast-v25';
 const PRECACHE = [
   './',
   'index.html',
