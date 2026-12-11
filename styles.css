@@ -772,3 +772,6 @@ a{color:var(--indigo)}
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
+
+.gallery-cat-title{margin:22px 4px 12px;font-size:19px;font-weight:700;color:var(--ink)}
+.gallery-cat-title:first-child{margin-top:6px}

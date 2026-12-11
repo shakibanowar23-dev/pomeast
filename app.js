@@ -536,7 +536,7 @@ const EMERGENCY_FALLBACK = [
   { id: 'em-demra-duty', category: 'ডেমরা থানা', title: 'ডিউটি অফিসার, ডেমরা থানা', number: '01320040544', note: '' },
   { id: 'em-demra-inv', category: 'ডেমরা থানা', title: 'পরিদর্শক (তদন্ত), ডেমরা থানা', number: '01320040538', note: '' },
   { id: 'em-demra-ops', category: 'ডেমরা থানা', title: 'পরিদর্শক (অপারেশন), ডেমরা থানা', number: '01320040539', note: '' },
-  { id: 'em-pom-east', category: 'পিওএম পূর্ব', title: 'পিওএম পূর্ব কন্ট্রোল রুম', number: '01320047512', note: '' },
+  { id: 'em-pom-east', category: 'POM', title: 'পিওএম পূর্ব কন্ট্রোল রুম', number: '01320047512', note: '' },
   { id: 'oc-ramna', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রমনা থানা', number: '01320039492', note: '' },
   { id: 'oc-shahbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহবাগ থানা', number: '01320039520', note: '' },
   { id: 'oc-dhanmondi', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ধানমন্ডি থানা', number: '01320039548', note: '' },
@@ -587,7 +587,7 @@ const EMERGENCY_FALLBACK = [
   { id: 'oc-dakshinkhan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, দক্ষিণখান থানা', number: '01320041901', note: '' },
   { id: 'oc-uttarkhan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরখান থানা', number: '01320041929', note: '' }
 ];
-const EMERGENCY_CATEGORY_ORDER = ['জরুরি সেবা', 'পিওএম পূর্ব', 'পুলিশ কন্ট্রোল রুম', 'ডেমরা থানা', 'থানার ওসি (ডিএমপি)', 'স্বাস্থ্য', 'সরকারি সেবা'];
+const EMERGENCY_CATEGORY_ORDER = ['জরুরি সেবা', 'POM', 'পুলিশ কন্ট্রোল রুম', 'ডেমরা থানা', 'থানার ওসি (ডিএমপি)', 'স্বাস্থ্য', 'সরকারি সেবা'];
 function mapEmergency(objects) {
   const out = [];
   for (const o of objects || []) {
@@ -653,7 +653,7 @@ if (typeof document !== 'undefined') {
   };
   const SUBTITLES = {
     home: 'হোম', dialer: 'ডায়ালার', standby: 'স্ট্যান্ডবাই লিস্ট', search: 'সার্চ',
-    drivers: 'ড্রাইভার', officers: 'সিনিয়র অফিসার ডিকশনারি', gallery: 'ডেমরা গ্যালারি', manage: 'তথ্য যোগ ও আপডেট',
+    drivers: 'ড্রাইভার', officers: 'সিনিয়র অফিসার ডিকশনারি', gallery: 'গ্যালারি', manage: 'তথ্য যোগ ও আপডেট',
     abedon: 'আবেদন', 'abedon-form': 'আবেদনপত্র', emergency: 'জরুরি নম্বর'
   };
   const PRIMARY_TABS = ['home', 'dialer', 'gallery', 'manage'];
@@ -666,7 +666,7 @@ if (typeof document !== 'undefined') {
      intentionally not a gallery entry; it remains available via its dialog. */
   const GALLERY = [
     {
-      id: 'dc_luna', badge: 'নেতৃত্ব ও পরিচিতি', tag: '২৭তম বিসিএস (পুলিশ)',
+      id: 'dc_luna', category: 'POM East', badge: 'নেতৃত্ব ও পরিচিতি', tag: '২৭তম বিসিএস (পুলিশ)',
       src: 'images/gallery_dc_luna.jpg', desc: 'জনাব কাজী নুসরাত এদীব লুনা - উপ-পুলিশ কমিশনার', ratio: '0.948',
       headline: 'জনাব কাজী নুসরাত এদীব লুনা', overlay: 'উপ-পুলিশ কমিশনার (ডিসি), ডেমরা ও পিওএম-পূর্ব বিভাগ',
       chips: ['বিপি: ৮২০৮১২১৫৮২', '২৭তম বিসিএস', 'ডিএমপি'],
@@ -678,7 +678,7 @@ if (typeof document !== 'undefined') {
       quote: ''
     },
     {
-      id: 'saidul_9547', badge: 'স্মৃতিচারণ ও শ্রদ্ধাঞ্জলি', tag: 'ব্যাচ ২৬ (২৬-ক)',
+      id: 'saidul_9547', category: 'POM East', badge: 'স্মৃতিচারণ ও শ্রদ্ধাঞ্জলি', tag: 'ব্যাচ ২৬ (২৬-ক)',
       src: 'images/gallery_saidul_9547.jpg', desc: 'কং/৯৫৪৭ সাইদুল ইসলাম - স্মরণীয় ছবি', ratio: '1',
       headline: 'কং/৯৫৪৭ সাইদুল ইসলাম', overlay: 'জেলা: ফেনী  •  যোগদান: ০৪/০২/২০২৬',
       chips: ['জেলা: ফেনী', 'ডেমরা পুলিশ লাইন্স'],
@@ -690,7 +690,7 @@ if (typeof document !== 'undefined') {
       quote: 'মহান আল্লাহ তাআলা যেন তাঁর ভুলত্রুটি ক্ষমা করে তাঁকে জান্নাতুল ফেরদৌস নসীব করেন এবং শোকসন্তপ্ত পরিবারকে ধৈর্য ধারণের তৌফিক দান করেন। আমিন।'
     },
     {
-      id: 'demra_campus', badge: 'ক্যাম্পাস ও প্রকৃতি', tag: 'পিওএম-পূর্ব বিভাগ',
+      id: 'demra_campus', category: 'POM East', badge: 'ক্যাম্পাস ও প্রকৃতি', tag: 'পিওএম-পূর্ব বিভাগ',
       src: 'images/gallery_demra_campus.jpg', desc: 'ডেমরা পুলিশ লাইন্সের প্রাকৃতিক সৌন্দর্য', ratio: '1.333',
       headline: 'ডেমরা পুলিশ লাইন্সের সৌন্দর্য', overlay: 'শান্ত, সবুজ ও খোলামেলা প্রাঙ্গণ',
       chips: ['প্রকৃতি ও প্রাঙ্গণ'],
@@ -1025,8 +1025,10 @@ if (typeof document !== 'undefined') {
   }
   function closeLightbox() { closeDialog('lightbox'); }
   function stepLightbox(dir) {
-    const n = GALLERY.length; if (!n) return;
-    const next = ((state.lightboxIndex + dir) % n + n) % n;
+    const cur = GALLERY[state.lightboxIndex]; if (!cur) return;
+    const sameCat = GALLERY.map((g, i) => i).filter((i) => (GALLERY[i].category || 'গ্যালারি') === (cur.category || 'গ্যালারি'));
+    const pos = sameCat.indexOf(state.lightboxIndex);
+    const next = sameCat[((pos + dir) % sameCat.length + sameCat.length) % sameCat.length];
     state.lightboxIndex = next;
     const g = GALLERY[next];
     const img = $('lightbox-img');
@@ -1035,8 +1037,13 @@ if (typeof document !== 'undefined') {
     void img.offsetWidth;
     img.classList.add(dir > 0 ? 'lb-in-next' : 'lb-in-prev');
   }
+  function galleryCategories() {
+    const cats = [];
+    for (const g of GALLERY) { const c = g.category || 'গ্যালারি'; if (!cats.includes(c)) cats.push(c); }
+    return cats;
+  }
   function renderGallery() {
-    $('gallery-list').innerHTML = GALLERY.map((g, i) =>
+    const card = (g, i) =>
       `<article class="magazine-card" data-gallery-id="${esc(g.id)}">
         <div class="mag-top"><span class="mag-badge">${esc(g.badge)}</span><span class="mag-tag">${esc(g.tag)}</span></div>
         <div class="mag-photo">
@@ -1048,7 +1055,10 @@ if (typeof document !== 'undefined') {
         <div class="mag-body">${g.body.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
         ${g.quote ? `<div class="mag-quote">${esc(g.quote)}</div>` : ''}
         <button type="button" class="mag-zoom-btn" data-gal="${i}">${zoomSvg}বড় করে দেখুন</button>
-      </article>`
+      </article>`;
+    $('gallery-list').innerHTML = galleryCategories().map((cat) =>
+      `<h3 class="gallery-cat-title">${esc(cat)}</h3>` +
+      GALLERY.map((g, i) => ((g.category || 'গ্যালারি') === cat ? card(g, i) : '')).join('')
     ).join('');
     $('gallery-list').querySelectorAll('[data-gal]').forEach((el) => {
       el.addEventListener('click', () => openLightbox(Number(el.getAttribute('data-gal'))));
@@ -1959,7 +1969,7 @@ if (typeof document !== 'undefined') {
   }
   async function shareApp() {
     const url = location.origin + location.pathname;
-    const data = { title: 'POM-EAST ডিরেক্টরি', text: 'POM-EAST ডিরেক্টরি অ্যাপ', url };
+    const data = { title: 'POM ডিরেক্টরি', text: 'POM ডিরেক্টরি অ্যাপ', url };
     if (navigator.share) {
       try { await navigator.share(data); return; } catch (e) { if (e && e.name === 'AbortError') return; }
     }
