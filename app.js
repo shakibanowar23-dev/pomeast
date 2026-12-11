@@ -296,41 +296,41 @@ const DEFAULT_BORABOR = ['উপ-পুলিশ কমিশনার', 'পি
    copy wins when fetched; this is the offline/failure fallback. */
 const APPLICATIONS_FALLBACK = [
   {
-    id: 'ration-uttolon', title: 'রেশন উত্তোলনের আবেদন',
-    subject: '{months} ({monthsWord}) মাসের রেশন উত্তোলনের আবেদন।',
-    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আমার আগামী {fromMonth} হইতে {months} ({monthsWord}) মাসের রেশন এককালীন উত্তোলন করা একান্ত প্রয়োজন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে {months} ({monthsWord}) মাসের রেশন উত্তোলনের অনুমতি প্রদান করিতে মর্জি হয়।',
+    id: 'ration-uttolon', title: 'বকেয়া রেশন উত্তোলনের আবেদন',
+    subject: 'বকেয়া রেশন উত্তোলনের আবেদন।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank}/{brush} {name}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {arrearsMonth} মাসে {reason} ব্যস্ত থাকায় রেশন উত্তোলন করতে পারিনি। উক্ত মাসের বকেয়া রেশন উত্তোলন করা আমার একান্ত প্রয়োজন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে {arrearsMonth} মাসের বকেয়া রেশন উত্তোলনের অনুমতি প্রদান করিতে মর্জি হয়।',
     attachments: [], extra: ''
   },
   {
     id: 'strir-ration', title: 'স্ত্রীর রেশন অন্তর্ভুক্তির আবেদন',
     subject: 'স্ত্রীর রেশনসহ {members} সদস্যের পারিবারিক রেশন বরাদ্দের আবেদন।',
-    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। আমি গত {marriageDate} তারিখে বিবাহ বন্ধনে আবদ্ধ হইয়াছি। আমার স্ত্রীর নাম {wifeName}। বিধি মোতাবেক আমার স্ত্রীর রেশনসহ {members} সদস্যের পারিবারিক রেশন বরাদ্দ পাওয়া আমার প্রাপ্য।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমার স্ত্রীর রেশনসহ {members} সদস্যের পারিবারিক রেশন বরাদ্দের প্রয়োজনীয় ব্যবস্থা গ্রহণ করিতে মর্জি হয়।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank}/{brush} {name}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। আমি গত {marriageDate} তারিখে বিবাহ বন্ধনে আবদ্ধ হইয়াছি। আমার স্ত্রীর নাম {wifeName}। বিধি মোতাবেক আমার স্ত্রীর রেশনসহ {members} সদস্যের পারিবারিক রেশন বরাদ্দ পাওয়া আমার প্রাপ্য।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমার স্ত্রীর রেশনসহ {members} সদস্যের পারিবারিক রেশন বরাদ্দের প্রয়োজনীয় ব্যবস্থা গ্রহণ করিতে মর্জি হয়।',
     attachments: ['বিয়ের সনদ (কাবিননামা)-এর ফটোকপি', 'স্ত্রীর জাতীয় পরিচয়পত্র/জন্ম নিবন্ধনের ফটোকপি', 'পাসপোর্ট সাইজের ছবি (প্রয়োজনে)'],
     extra: ''
   },
   {
     id: 'dari-onumoti', title: 'দাড়ি রাখার অনুমতির আবেদন',
     subject: 'দাড়ি রাখার অনুমতি প্রদানের আবেদন।',
-    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আমি দাড়ি রাখিতে ইচ্ছুক। দাড়ি রাখার ক্ষেত্রে আমি বাহিনীর পোশাক বিধি ও শৃঙ্খলা অনুযায়ী দাড়ি পরিষ্কার-পরিচ্ছন্ন ও মানানসই রাখিব বলিয়া অঙ্গীকার করিতেছি।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে দাড়ি রাখার অনুমতি প্রদান করিতে মর্জি হয়।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank}/{brush} {name}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আমি দাড়ি রাখিতে ইচ্ছুক। দাড়ি রাখার ক্ষেত্রে আমি বাহিনীর পোশাক বিধি ও শৃঙ্খলা অনুযায়ী দাড়ি পরিষ্কার-পরিচ্ছন্ন ও মানানসই রাখিব বলিয়া অঙ্গীকার করিতেছি।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে দাড়ি রাখার অনুমতি প্রদান করিতে মর্জি হয়।',
     attachments: [], extra: ''
   },
   {
     id: 'noimittik-chuti', title: 'নৈমিত্তিক ছুটির আবেদন',
     subject: '{days} ({daysWord}) দিনের নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগের আবেদন।',
-    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আগামী {fromDate} হইতে {toDate} পর্যন্ত মোট {days} ({daysWord}) দিনের নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগের অনুমতি আমার একান্ত প্রয়োজন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে উক্ত {days} ({daysWord}) দিনের নৈমিত্তিক ছুটি মঞ্জুর ও কর্মস্থল ত্যাগের অনুমতি প্রদান করিতে মর্জি হয়।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank}/{brush} {name}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আগামী {fromDate} হইতে {toDate} পর্যন্ত মোট {days} ({daysWord}) দিনের নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগের অনুমতি আমার একান্ত প্রয়োজন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে উক্ত {days} ({daysWord}) দিনের নৈমিত্তিক ছুটি মঞ্জুর ও কর্মস্থল ত্যাগের অনুমতি প্রদান করিতে মর্জি হয়।',
     attachments: [],
     extra: 'ছুটিকালীন ঠিকানা: {leaveAddress}\nছুটিকালীন মোবাইল: {leaveMobile}\nইতোপূর্বে ভোগকৃত নৈমিত্তিক ছুটি: {usedCL} দিন\nপ্রাপ্য নৈমিত্তিক ছুটি: {dueCL} দিন\nছুটিকালীন দায়িত্ব পালনকারী: {dutyName}'
   },
   {
     id: 'orjito-chuti', title: 'অর্জিত ছুটির আবেদন',
     subject: '{days} ({daysWord}) দিনের অর্জিত ছুটির আবেদন।',
-    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank} {name}, ব্রাশ নং-{brush}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আগামী {fromDate} হইতে {toDate} পর্যন্ত মোট {days} ({daysWord}) দিনের অর্জিত ছুটি আমার একান্ত প্রয়োজন। আমার প্রাপ্য অর্জিত ছুটির পরিমাণ {dueEL} দিন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে উক্ত {days} ({daysWord}) দিনের অর্জিত ছুটি মঞ্জুর করিতে মর্জি হয়।',
+    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank}/{brush} {name}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আগামী {fromDate} হইতে {toDate} পর্যন্ত মোট {days} ({daysWord}) দিনের অর্জিত ছুটি আমার একান্ত প্রয়োজন। আমার প্রাপ্য অর্জিত ছুটির পরিমাণ {dueEL} দিন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে উক্ত {days} ({daysWord}) দিনের অর্জিত ছুটি মঞ্জুর করিতে মর্জি হয়।',
     attachments: [],
     extra: 'ছুটিকালীন ঠিকানা: {leaveAddress}\nছুটিকালীন মোবাইল: {leaveMobile}'
   }
 ];
 const APPLICATION_SUBTITLES = {
-  'ration-uttolon': 'মাসের রেশন একসাথে তোলার অনুমতি',
+  'ration-uttolon': 'বকেয়া মাসের রেশন তোলার অনুমতি',
   'strir-ration': 'স্ত্রীসহ পারিবারিক রেশন বরাদ্দ',
   'dari-onumoti': 'ধর্মীয় কারণে দাড়ি রাখার অনুমতি',
   'noimittik-chuti': 'নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগ',
@@ -339,9 +339,8 @@ const APPLICATION_SUBTITLES = {
 /* Per-application extra form fields (common applicant + বরাবর fields are shared). */
 const APPLICATION_FIELDS = {
   'ration-uttolon': [
-    { key: 'months', label: 'কত মাস', type: 'number', def: '2' },
-    { key: 'fromMonth', label: 'কোন মাস থেকে', type: 'text', def: '', placeholder: 'যেমন: জানুয়ারি ২০২৭' },
-    { key: 'reason', label: 'কারণ', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true }
+    { key: 'arrearsMonth', label: 'বকেয়া মাস', type: 'text', def: '', placeholder: 'যেমন: সেপ্টেম্বর ২০২৬' },
+    { key: 'reason', label: 'কারণ (কীসে ব্যস্ত ছিলেন)', type: 'text', def: 'ডিউটিতে', wide: true }
   ],
   'strir-ration': [
     { key: 'wifeName', label: 'স্ত্রীর নাম', type: 'text', def: '', wide: true },
@@ -382,8 +381,8 @@ function defaultApplicationFields(appId, today) {
   const out = {};
   (APPLICATION_FIELDS[appId] || []).forEach((f) => { out[f.key] = f.def; });
   if (appId === 'ration-uttolon') {
-    const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-    out.fromMonth = BN_MONTH_NAMES[next.getMonth()] + ' ' + next.getFullYear();
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    out.arrearsMonth = BN_MONTH_NAMES[prev.getMonth()] + ' ' + prev.getFullYear();
   }
   if (appId === 'noimittik-chuti' || appId === 'orjito-chuti') {
     const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
@@ -411,7 +410,7 @@ function mapApplications(objects) {
   }
   return out;
 }
-const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'mobile', 'date', 'months', 'monthsWord', 'fromMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL'];
+const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'mobile', 'date', 'months', 'monthsWord', 'fromMonth', 'arrearsMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL'];
 function buildTemplateValues(fields) {
   const f = fields || {};
   const get = (k) => String(f[k] == null ? '' : f[k]).trim();
@@ -419,7 +418,7 @@ function buildTemplateValues(fields) {
     name: get('name'), rank: get('rank'), brush: bnNum(get('brush')), bp: bnNum(get('bp')),
     company: get('company'), mobile: bnNum(get('mobile')), date: bnNum(get('date')),
     months: bnNum(get('months')), monthsWord: bnNumberWords(get('months')),
-    fromMonth: bnNum(get('fromMonth')), reason: get('reason'),
+    fromMonth: bnNum(get('fromMonth') || get('arrearsMonth')), arrearsMonth: bnNum(get('arrearsMonth')), reason: get('reason'),
     wifeName: get('wifeName'), marriageDate: bnNum(get('marriageDate')),
     members: bnNum(get('members')),
     days: bnNum(get('days')), daysWord: bnNumberWords(get('days')),
@@ -451,7 +450,9 @@ function buildLetterModel(template, fields, overrides) {
   const dateText = bnNum(f.date) || toBnDigits(formatDateDMY(new Date()));
   const borabor = [f.borabor1, f.borabor2, f.borabor3].map((s) => String(s == null ? '' : s).trim()).filter(Boolean);
   const signatureLines = [];
-  const rankBrush = [String(f.rank || '').trim(), digitsOnly(f.brush) ? 'ব্রাশ নং- ' + bnNum(f.brush) : ''].filter(Boolean).join(', ');
+  const rankBrush = digitsOnly(f.brush)
+    ? [String(f.rank || '').trim(), bnNum(f.brush)].filter(Boolean).join('/')
+    : String(f.rank || '').trim();
   if (rankBrush) signatureLines.push(rankBrush);
   if (digitsOnly(f.bp)) signatureLines.push('বিপি নং- ' + bnNum(f.bp));
   const company = String(f.company || '').trim();
