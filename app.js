@@ -841,7 +841,7 @@ if (typeof document !== 'undefined') {
     },
     {
       id: 'bpa_padmakuthi', category: 'BPA', badge: 'বাংলাদেশ পুলিশ একাডেমি', tag: 'সারদা, রাজশাহী',
-      src: 'images/gallery_bpa_padmakuthi.jpg', desc: 'পদ্মা কুঠি টাওয়ার', ratio: '2.828',
+      src: 'images/gallery_bpa_padmakuthi.jpg', desc: 'পদ্মা কুঠি টাওয়ার', ratio: '3.039',
       headline: 'পদ্মা কুঠি', overlay: 'পদ্মার বুকে দাঁড়ানো দর্শনীয় টাওয়ার',
       chips: ['পদ্মা কুঠি'],
       lead: 'পদ্মার বুকে পদ্মা কুঠি — একাডেমির দর্শনীয় টাওয়ার।',
