@@ -14,6 +14,10 @@ const SheetConfig = {
   TEXTS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=599147652',
   STATS_URL: 'https://script.google.com/macros/s/AKfycbwMNpVXwLwr6gNbUVEqO2tmiLIW28RYSaV9fddmYUR5bWRfF1h3DC9Avty9Fp3CEOTBRg/exec'
 };
+/* Login-recording backend (Apps Script web app). Replace the placeholder
+   with the deployed /exec URL to enable login pings + the admin list. */
+const LOGINS_URL = 'LOGINS_URL_PLACEHOLDER';
+const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
 const WEB_VERSION = 1;
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -705,7 +709,18 @@ const TEXTS_FALLBACK = {
   dev_name: 'Anowar Hossain',
   dev_phone: '01847808803',
   help_title: 'অ্যাপ ব্যবহারবিধি',
-  help_body: 'হোম থেকে নাম, ব্রাশ বা বিপি নম্বর দিয়ে সদস্য খুঁজুন। ডায়ালারে নম্বর লিখলে মিলে যাওয়া সদস্য দেখাবে। জরুরি নম্বরে এক চাপে কল করা যাবে। আবেদন থেকে আবেদনপত্র PDF/JPG বানিয়ে প্রিন্ট করা যাবে। আপডেট পেজ থেকে তথ্য সিঙ্ক করা যাবে।'
+  help_body: 'হোম থেকে নাম, ব্রাশ বা বিপি নম্বর দিয়ে সদস্য খুঁজুন। ডায়ালারে নম্বর লিখলে মিলে যাওয়া সদস্য দেখাবে। জরুরি নম্বরে এক চাপে কল করা যাবে। আবেদন থেকে আবেদনপত্র PDF/JPG বানিয়ে প্রিন্ট করা যাবে। আপডেট পেজ থেকে তথ্য সিঙ্ক করা যাবে।',
+  login_title: 'বাংলাদেশ পুলিশ',
+  login_subtitle: 'আপনার সঠিক নম্বরটি ব্যবহার করুন',
+  login_mobile_placeholder: 'মোবাইল নম্বর',
+  login_brush_placeholder: 'কনস্টেবল/ব্রাশ নম্বর',
+  login_brush_hint: 'পাসওয়ার্ড হিসেবে আপনার কনস্টেবল/ব্রাশ নম্বর ব্যবহার করুন',
+  login_button: 'লগইন',
+  login_footer: 'শুধুমাত্র বাংলাদেশ পুলিশের সদস্যদের জন্য',
+  login_error: 'এই তথ্যে বাংলাদেশ পুলিশের কোনো তথ্য নেই। সঠিক নম্বর ব্যবহার করুন।',
+  login_error_mobile: 'সঠিক ১১ ডিজিটের মোবাইল নম্বর ব্যবহার করুন।',
+  logout_button: 'লগআউট',
+  login_list_title: 'লগইন তালিকা'
 };
 function mapTexts(objects) {
   const out = {};
@@ -720,8 +735,64 @@ function resolveText(texts, key) {
   const v = texts && texts[key];
   return (typeof v === 'string' && v.trim()) ? v : (TEXTS_FALLBACK[key] || '');
 }
+/* ---------------- Member login (pure helpers, unit-tested) ---------------- */
+function normalizeMobileInput(raw) {
+  let d = digitsOnly(raw);
+  if (d.startsWith('880')) {
+    const rest = d.slice(3);
+    if (rest.length === 10 && rest.startsWith('1')) d = '0' + rest;
+    else if (rest.length === 11 && rest.startsWith('01')) d = rest;
+  }
+  return d;
+}
+function isValidBdMobile(d) {
+  return /^01[3-9]\d{8}$/.test(String(d == null ? '' : d));
+}
+function brushKey(raw) {
+  const d = digitsOnly(raw).replace(/^0+/, '');
+  return d;
+}
+function memberPhoneKeys(member) {
+  return ((member && member.phones) || []).map((p) => normalizeMobileInput(p)).filter((p) => p !== '');
+}
+/* Login succeeds when EITHER field matches the members list: the
+   constable/brush number matches a member's brush, OR the mobile
+   number matches a member's listed phone number. The mobile number
+   must still be a valid Bangladeshi format (11 digits, 01, third
+   digit 3-9) and the brush field non-empty digits. Identity: the
+   brush-matched member when the brush matched, otherwise the member
+   whose listed number matched. Returns null only when neither field
+   matches (or the mobile is malformed / brush empty). */
+function findLoginMember(members, rawMobile, rawBrush) {
+  const mobile = normalizeMobileInput(rawMobile);
+  if (!isValidBdMobile(mobile)) return null;
+  const bk = brushKey(rawBrush);
+  if (!bk) return null;
+  let brushMatch = null;
+  let mobileMatch = null;
+  for (const m of members || []) {
+    if (!m) continue;
+    if (brushKey(m.brush) === bk) {
+      if (memberPhoneKeys(m).includes(mobile)) return m;
+      if (!brushMatch) brushMatch = m;
+    } else if (!mobileMatch && memberPhoneKeys(m).includes(mobile)) {
+      mobileMatch = m;
+    }
+  }
+  return brushMatch || mobileMatch;
+}
+function isAdminNumber(raw) {
+  return LOGIN_ADMIN_NUMBERS.includes(normalizeMobileInput(raw));
+}
+function sortLoginRows(rows) {
+  return (rows || []).slice().sort((a, b) => {
+    const ta = Date.parse(a && a.last_seen) || 0;
+    const tb = Date.parse(b && b.last_seen) || 0;
+    return tb - ta;
+  });
+}
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, TEXTS_FALLBACK, mapTexts, resolveText };
+  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -737,7 +808,8 @@ if (typeof document !== 'undefined') {
     syncing: false, lightboxIndex: 0,
     abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
     emergency: { list: null, query: '', openUnit: null },
-    gallery: { openCategory: null }
+    gallery: { openCategory: null },
+    session: null
   };
   const SUBTITLES = {
     home: 'হোম', dialer: 'ডায়ালার', standby: 'স্ট্যান্ডবাই লিস্ট', search: 'সার্চ',
@@ -2073,6 +2145,175 @@ if (typeof document !== 'undefined') {
       localStorage.setItem('pomeast_stats_day', today);
     } catch (e) { /* counting must never break the app */ }
   }
+  /* ----- member login gate ----- */
+  const SESSION_KEY = 'pomeast_session_v1';
+  const LOGIN_PING_DAY_KEY = 'pomeast_login_ping_day';
+  function readSession() {
+    try {
+      const v = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+      if (v && typeof v === 'object' && v.number && v.memberId) return v;
+    } catch (e) {}
+    return null;
+  }
+  function saveSession(sess) {
+    state.session = sess;
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(sess)); } catch (e) {}
+  }
+  function clearSession() {
+    state.session = null;
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  }
+  function loginsBackendReady() {
+    return Boolean(LOGINS_URL) && LOGINS_URL !== 'LOGINS_URL_PLACEHOLDER';
+  }
+  function pingLogin(sess) {
+    if (!sess || !loginsBackendReady()) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+      const url = LOGINS_URL + '?a=login&n=' + encodeURIComponent(sess.number) +
+        '&d=' + encodeURIComponent(statsDeviceId()) + '&p=web&name=' +
+        encodeURIComponent(sess.name || '') + '&brush=' + encodeURIComponent(sess.brush || '');
+      const img = new Image();
+      img.src = url;
+      try { localStorage.setItem(LOGIN_PING_DAY_KEY, new Date().toISOString().slice(0, 10)); } catch (e) {}
+    } catch (e) { /* login recording must never break the app */ }
+  }
+  function pingLoginDaily() {
+    if (!state.session) return;
+    let last = '';
+    try { last = localStorage.getItem(LOGIN_PING_DAY_KEY) || ''; } catch (e) {}
+    if (last === new Date().toISOString().slice(0, 10)) return;
+    pingLogin(state.session);
+  }
+  function showLoginError(mobileBad) {
+    const err = $('login-error');
+    err.textContent = mobileBad ? t('login_error_mobile') : t('login_error');
+    err.hidden = false;
+    const card = $('login-card');
+    card.classList.remove('shake');
+    void card.offsetWidth;
+    card.classList.add('shake');
+  }
+  function applyLoginGate() {
+    $('login-screen').hidden = Boolean(state.session);
+    if (!state.session) {
+      const err = $('login-error');
+      if (err) err.hidden = true;
+    }
+    renderSessionArea();
+  }
+  /* Login matching is fully offline: it checks only the on-device
+     members cache / bundled fallback and never waits for a network
+     fetch. Background sync (started at init) may refresh the cache
+     for later attempts, but entry is never blocked on it. */
+  async function ensureLocalMembers() {
+    if (state.data.members.length) return;
+    const cache = readCache();
+    if (cache && cache.members && cache.members.length) {
+      state.data.members = cache.members;
+      return;
+    }
+    try {
+      const fb = await loadFallback();
+      if (fb && fb.members && fb.members.length) {
+        state.data.members = fb.members;
+        if (fb.drivers) state.data.drivers = fb.drivers;
+        if (fb.officers) state.data.officers = fb.officers;
+      }
+    } catch (e) {}
+  }
+  async function submitLogin(ev) {
+    ev.preventDefault();
+    const btn = $('login-submit');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const btnLabel = btn.textContent;
+    btn.textContent = 'যাচাই হচ্ছে…';
+    try {
+      await ensureLocalMembers();
+      if (!isValidBdMobile(normalizeMobileInput($('login-mobile').value))) { showLoginError(true); return; }
+      const member = findLoginMember(state.data.members, $('login-mobile').value, $('login-brush').value);
+      if (!member) { showLoginError(false); return; }
+      const sess = {
+        number: normalizeMobileInput($('login-mobile').value),
+        name: member.fullName || '',
+        brush: digitsOnly(member.brush || ''),
+        memberId: member.id,
+        at: Date.now()
+      };
+      saveSession(sess);
+      $('login-error').hidden = true;
+      $('login-brush').value = '';
+      applyLoginGate();
+      pingLogin(sess);
+      toast('স্বাগতম, ' + sess.name);
+      let welcomed = '';
+      try { welcomed = localStorage.getItem(WELCOME_KEY) || ''; } catch (e) {}
+      if (!welcomed) openDialog('welcome-overlay');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = btnLabel;
+    }
+  }
+  function doLogout() {
+    clearSession();
+    $('login-mobile').value = '';
+    $('login-brush').value = '';
+    applyLoginGate();
+    toast('লগআউট হয়েছে');
+  }
+  function renderSessionArea() {
+    const card = $('session-card');
+    if (!card) return;
+    const sess = state.session;
+    card.hidden = !sess;
+    const admin = $('admin-logins');
+    if (!sess) { if (admin) admin.hidden = true; return; }
+    $('session-info').innerHTML =
+      '<span class="session-name">' + esc(sess.name) + '</span>' +
+      '<span class="session-sub">কং/' + esc(toBnDigits(sess.brush)) + ' · ' + esc(toBnDigits(sess.number)) + '</span>';
+    const isAdmin = isAdminNumber(sess.number);
+    admin.hidden = !isAdmin;
+    if (isAdmin) loadAdminLogins();
+  }
+  function fmtLoginTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '—';
+    try {
+      return d.toLocaleString('bn-BD', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    } catch (e) { return toBnDigits(d.toLocaleString('en-GB')); }
+  }
+  async function loadAdminLogins() {
+    const meta = $('admin-logins-meta');
+    const list = $('admin-logins-list');
+    if (!meta || !list || !state.session) return;
+    if (!loginsBackendReady()) {
+      meta.textContent = 'লগইন তালিকার সার্ভার এখনো যুক্ত হয়নি।';
+      list.innerHTML = '';
+      return;
+    }
+    meta.textContent = 'তালিকা লোড হচ্ছে…';
+    try {
+      const url = LOGINS_URL + '?a=list&n=' + encodeURIComponent(state.session.number) + '&k=2310476fe565434da93fd0767dbd972b';
+      const res = await fetch(url, { cache: 'no-store' });
+      const data = await res.json();
+      if (!data || !data.ok || !Array.isArray(data.rows)) throw new Error('bad list');
+      const rows = sortLoginRows(data.rows);
+      const totalLogins = rows.reduce((sum, r) => sum + (Number(r.logins) || 0), 0);
+      meta.textContent = 'মোট ' + toBnDigits(rows.length) + 'টি লগইন রেকর্ড · মোট লগইন ' + toBnDigits(totalLogins) + ' বার';
+      list.innerHTML = rows.length ? rows.map((r) =>
+        '<div class="admin-login-row">' +
+          '<span class="admin-login-main"><span class="admin-login-name">' + esc(r.name || '—') + '</span>' +
+          '<span class="admin-login-sub">কং/' + esc(toBnDigits(r.brush || '—')) + ' · ' + esc(toBnDigits(r.number || '')) + '</span></span>' +
+          '<span class="admin-login-meta">' + esc(r.platform || '') + ' · ' + esc(fmtLoginTime(r.last_seen)) + ' · লগইন ' + esc(toBnDigits(r.logins || 0)) + ' বার</span>' +
+        '</div>').join('')
+        : '<p class="info-muted">এখনো কেউ লগইন করেনি।</p>';
+    } catch (e) {
+      meta.textContent = 'তালিকা আনা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।';
+      list.innerHTML = '';
+    }
+  }
   async function syncTexts() {
     if (!SheetConfig.TEXTS_CSV_URL) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -3226,6 +3467,15 @@ if (typeof document !== 'undefined') {
       if (!$('lightbox').hidden && e.key === 'ArrowLeft') stepLightbox(-1);
       if (e.key === 'Escape') closeTopDialog();
     });
+    /* login gate */
+    $('login-form').addEventListener('submit', submitLogin);
+    $('logout-btn').addEventListener('click', doLogout);
+    $('admin-logins-refresh').addEventListener('click', loadAdminLogins);
+    $('login-eye').addEventListener('click', () => {
+      const f = $('login-brush');
+      f.type = f.type === 'password' ? 'text' : 'password';
+      $('login-eye').classList.toggle('on', f.type === 'text');
+    });
     /* manage */
     $('emergency-list').addEventListener('click', (ev) => {
       const back = ev.target.closest('[data-em-back]');
@@ -3278,7 +3528,9 @@ if (typeof document !== 'undefined') {
     return res.json();
   }
   async function init() {
+    state.session = readSession();
     bindEvents();
+    applyLoginGate();
     renderFilters();
     state.abedon.templates = readApplicationsCache();
     renderAbedonList();
@@ -3304,7 +3556,7 @@ if (typeof document !== 'undefined') {
     }
     let welcomed = '';
     try { welcomed = localStorage.getItem(WELCOME_KEY) || ''; } catch (e) {}
-    if (!welcomed) openDialog('welcome-overlay');
+    if (!welcomed && state.session) openDialog('welcome-overlay');
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('sw.js').then((reg) => {
         let refreshing = false;
@@ -3334,6 +3586,7 @@ if (typeof document !== 'undefined') {
     applyTexts();
     syncTexts();
     pingStats();
+    pingLoginDaily();
   }
   document.addEventListener('DOMContentLoaded', init);
 }
