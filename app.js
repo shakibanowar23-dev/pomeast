@@ -16,7 +16,7 @@ const SheetConfig = {
 };
 /* Login-recording backend (Apps Script web app). Replace the placeholder
    with the deployed /exec URL to enable login pings + the admin list. */
-const LOGINS_URL = 'LOGINS_URL_PLACEHOLDER';
+const LOGINS_URL = 'https://script.google.com/macros/s/AKfycbyX-W1q8LFGJRB4iYAB4f_3q-qGETEttoaD6Qt-PuUa8HvtxHoe2ZvBmwVxTrHtrJZW/exec';
 const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
 const WEB_VERSION = 1;
 const CACHE_KEY = 'pomeast_cache_v1';
@@ -3392,6 +3392,8 @@ if (typeof document !== 'undefined') {
     $('home-search-pill').addEventListener('click', () => { goto('search'); setTimeout(() => $('member-search').focus(), 60); });
     $('home-big-search').addEventListener('click', () => { goto('search'); setTimeout(() => $('member-search').focus(), 60); });
     $('welcome-dev-btn').addEventListener('click', openDeveloper);
+    const loginDevBtn = $('login-dev-btn');
+    if (loginDevBtn) loginDevBtn.addEventListener('click', openDeveloper);
     $('home-faq-card').addEventListener('click', () => openDialog('faq-overlay'));
     /* search */
     $('member-search').addEventListener('input', debounce((e) => {
