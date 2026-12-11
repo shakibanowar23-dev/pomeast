@@ -673,13 +673,17 @@ if (typeof document !== 'undefined') {
   function infoCell(label, value, isBlood) {
     return `<div class="info-cell${isBlood ? ' blood' : ''}"><span class="info-label">${esc(label)}</span><span class="info-value">${esc(value || '—')}</span></div>`;
   }
+  function rankBrushLabel(m) {
+    // The constable number IS the brush number — always shown combined, e.g. কং/৯৪৫২.
+    if (m.brush) return m.rank ? m.rank + '/' + toBnDigits(m.brush) : toBnDigits(m.brush);
+    return m.rank || '—';
+  }
   function memberCard(m) {
     const pair = rankAccentPair(m.rank);
-    const badge = m.rank ? `<span class="rank-badge" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(m.rank)}</span>` : '';
-    const brush = m.brush ? 'ব্রাশ ' + toBnDigits(m.brush) : '—';
-    const batch = m.batchTag ? ` · ব্যাচ ${esc(m.batchTag)}` : '';
+    const badge = `<span class="rank-badge" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(rankBrushLabel(m))}</span>`;
+    const batch = m.batchTag ? `ব্যাচ ${esc(m.batchTag)}` : '';
     return `<article class="card">
-      <div class="card-top">${badge}<span class="card-brush">${esc(brush)}${batch}</span></div>
+      <div class="card-top">${badge}<span class="card-brush">${esc(batch)}</span></div>
       <h3 class="card-name">${esc(m.fullName || '(নাম নেই)')}</h3>
       <div class="info-grid">
         ${infoCell('বিপি নম্বর', m.bp ? toBnDigits(m.bp) : '')}
@@ -955,7 +959,7 @@ if (typeof document !== 'undefined') {
     if (match.kind === 'member') {
       const m = match.member;
       const pair = rankAccentPair(m.rank);
-      const sub = ['ব্রাশ ' + toBnDigits(m.brush), m.blood ? 'রক্ত: ' + m.blood : '', m.comp].filter(Boolean).join(' · ');
+      const sub = [rankBrushLabel(m), m.blood ? 'রক্ত: ' + m.blood : '', m.comp].filter(Boolean).join(' · ');
       const callRow = m.phones.length
         ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(m.phones[0])}">${callSvg}কল করুন · ${esc(m.phones[0])}</a><button type="button" class="match-copy-btn" data-copy="${esc(m.phones[0])}">${copySvg}নম্বর কপি করুন</button></div>`
         : '<p class="no-phone-note">এই সদস্যের কোনো মোবাইল নম্বর সংরক্ষিত নেই</p>';
@@ -963,7 +967,6 @@ if (typeof document !== 'undefined') {
         <span class="match-badge">${starSvg}মিলেছে</span>
         <h3 class="card-name">${esc(m.fullName || '(নাম নেই)')}</h3>
         <p class="match-sub">${esc(sub)}</p>
-        ${m.rank ? `<div class="card-top" style="margin-top:9px"><span class="rank-badge" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(m.rank)}</span></div>` : ''}
         ${phoneBox(m.phones)}${callRow}
       </article>`;
     }
@@ -982,7 +985,7 @@ if (typeof document !== 'undefined') {
     if (match.kind === 'member') {
       const m = match.member;
       const pair = rankAccentPair(m.rank);
-      const sub = ['ব্রাশ ' + toBnDigits(m.brush), m.rank, m.comp].filter(Boolean).join(' · ');
+      const sub = [rankBrushLabel(m), m.comp].filter(Boolean).join(' · ');
       const call = m.phones.length ? `<a class="call-circle" href="tel:${esc(m.phones[0])}" aria-label="কল করুন">${callSvg}</a>` : '';
       return `<div class="compact-row"><span class="avatar-squircle" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(initials(m.fullName))}</span><span class="compact-main"><span class="compact-name">${esc(m.fullName || '(নাম নেই)')}</span><span class="compact-sub">${esc(sub)}</span></span>${call}</div>`;
     }
