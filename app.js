@@ -9,7 +9,8 @@ const SheetConfig = {
   DRIVERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=2125270694',
   SENIOR_OFFICERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=758346368',
   CONTROL_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=401381128',
-  APPLICATIONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=991012862'
+  APPLICATIONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=991012862',
+  EMERGENCY_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=509984878'
 };
 const WEB_VERSION = 1;
 const CACHE_KEY = 'pomeast_cache_v1';
@@ -19,6 +20,7 @@ const WELCOME_KEY = 'pomeast_welcome_seen';
 const APPLICANT_KEY = 'pomeast_applicant_v1';
 const APP_EDITS_KEY = 'pomeast_app_edits_v1';
 const APPLICATIONS_CACHE_KEY = 'pomeast_applications_v1';
+const EMERGENCY_CACHE_KEY = 'pomeast_emergency_v1';
 const MIN_MEMBERS_FLOOR = 100;
 const MIN_OFFICERS_FLOOR = 5;
 
@@ -509,8 +511,130 @@ function buildPdfFromJpeg(jpegBytes, imgW, imgH) {
   for (const p of parts) { out.set(p, pos); pos += p.length; }
   return out;
 }
+/* ---- Emergency numbers (Sheet "emergency" tab; bundled fallback identical) ---- */
+const EMERGENCY_FALLBACK = [
+  { id: 'em-999', category: 'জরুরি সেবা', title: 'জাতীয় জরুরি সেবা', number: '999', note: 'পুলিশ, ফায়ার সার্ভিস ও অ্যাম্বুলেন্স — ২৪ ঘণ্টা, টোল ফ্রি' },
+  { id: 'em-102', category: 'জরুরি সেবা', title: 'ফায়ার সার্ভিস', number: '102', note: 'আগুন ও উদ্ধার' },
+  { id: 'em-16263', category: 'স্বাস্থ্য', title: 'স্বাস্থ্য বাতায়ন', number: '16263', note: '২৪ ঘণ্টা ডাক্তারের পরামর্শ' },
+  { id: 'em-109', category: 'জরুরি সেবা', title: 'নারী ও শিশু নির্যাতন প্রতিরোধ', number: '109', note: 'টোল ফ্রি' },
+  { id: 'em-1098', category: 'জরুরি সেবা', title: 'শিশু সহায়তা হেল্পলাইন', number: '1098', note: 'টোল ফ্রি' },
+  { id: 'em-333', category: 'সরকারি সেবা', title: 'সরকারি তথ্য ও সেবা', number: '333', note: 'সরকারি সেবার তথ্য ও অভিযোগ' },
+  { id: 'em-106', category: 'সরকারি সেবা', title: 'দুর্নীতি দমন কমিশন (দুদক)', number: '106', note: 'দুর্নীতির তথ্য জানাতে' },
+  { id: 'em-16430', category: 'সরকারি সেবা', title: 'সরকারি আইনি সহায়তা', number: '16430', note: 'বিনামূল্যে আইনি পরামর্শ' },
+  { id: 'em-16999', category: 'সরকারি সেবা', title: 'বিদ্যুৎ বিভাগ', number: '16999', note: 'বিদ্যুৎ সংক্রান্ত অভিযোগ' },
+  { id: 'em-1090', category: 'জরুরি সেবা', title: 'দুর্যোগ সতর্কতা', number: '1090', note: 'আবহাওয়া ও দুর্যোগের আগাম সতর্কতা' },
+  { id: 'em-phq1', category: 'পুলিশ কন্ট্রোল রুম', title: 'পুলিশ হেডকোয়ার্টার্স কন্ট্রোল রুম', number: '0223380661', note: '' },
+  { id: 'em-phq2', category: 'পুলিশ কন্ট্রোল রুম', title: 'পুলিশ হেডকোয়ার্টার্স কন্ট্রোল রুম', number: '01320001299', note: '' },
+  { id: 'em-dmp1', category: 'পুলিশ কন্ট্রোল রুম', title: 'ডিএমপি কন্ট্রোল রুম', number: '02223355500', note: '' },
+  { id: 'em-dmp2', category: 'পুলিশ কন্ট্রোল রুম', title: 'ডিএমপি কন্ট্রোল রুম', number: '01817602050', note: '' },
+  { id: 'em-dmp3', category: 'পুলিশ কন্ট্রোল রুম', title: 'ডিএমপি কন্ট্রোল রুম', number: '01320037845', note: '' },
+  { id: 'em-rab', category: 'পুলিশ কন্ট্রোল রুম', title: 'র‌্যাব কন্ট্রোল রুম', number: '01777720029', note: '' },
+  { id: 'em-fire1', category: 'পুলিশ কন্ট্রোল রুম', title: 'ফায়ার সার্ভিস কেন্দ্রীয় কন্ট্রোল রুম', number: '02223355555', note: '' },
+  { id: 'em-fire2', category: 'পুলিশ কন্ট্রোল রুম', title: 'ফায়ার সার্ভিস কেন্দ্রীয় কন্ট্রোল রুম', number: '01713038181', note: '' },
+  { id: 'em-demra-oc', category: 'ডেমরা থানা', title: 'ওসি, ডেমরা থানা', number: '01320040537', note: '' },
+  { id: 'em-demra-oc2', category: 'ডেমরা থানা', title: 'ওসি, ডেমরা থানা (সরকারি মোবাইল)', number: '01713373144', note: '' },
+  { id: 'em-demra-duty', category: 'ডেমরা থানা', title: 'ডিউটি অফিসার, ডেমরা থানা', number: '01320040544', note: '' },
+  { id: 'em-demra-inv', category: 'ডেমরা থানা', title: 'পরিদর্শক (তদন্ত), ডেমরা থানা', number: '01320040538', note: '' },
+  { id: 'em-demra-ops', category: 'ডেমরা থানা', title: 'পরিদর্শক (অপারেশন), ডেমরা থানা', number: '01320040539', note: '' },
+  { id: 'em-pom-east', category: 'পিওএম পূর্ব', title: 'পিওএম পূর্ব কন্ট্রোল রুম', number: '01320047512', note: '' },
+  { id: 'oc-ramna', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রমনা থানা', number: '01320039492', note: '' },
+  { id: 'oc-shahbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহবাগ থানা', number: '01320039520', note: '' },
+  { id: 'oc-dhanmondi', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ধানমন্ডি থানা', number: '01320039548', note: '' },
+  { id: 'oc-newmarket', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, নিউ মার্কেট থানা', number: '01320039576', note: '' },
+  { id: 'oc-hazaribag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, হাজারীবাগ থানা', number: '01320039604', note: '' },
+  { id: 'oc-kalabagan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কলাবাগান থানা', number: '01320039632', note: '' },
+  { id: 'oc-kotwali', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কোতয়ালী থানা', number: '01320039809', note: '' },
+  { id: 'oc-lalbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, লালবাগ থানা', number: '01320039837', note: '' },
+  { id: 'oc-bangshal', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বংশাল থানা', number: '01320039865', note: '' },
+  { id: 'oc-chawkbazar', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, চকবাজার থানা', number: '01320039893', note: '' },
+  { id: 'oc-kamrangirchar', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কামরাঙ্গীরচর থানা', number: '01320039921', note: '' },
+  { id: 'oc-sutrapur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, সূত্রাপুর থানা', number: '01320039949', note: '' },
+  { id: 'oc-paltan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, পল্টন থানা', number: '01320040132', note: '' },
+  { id: 'oc-motijheel', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মতিঝিল থানা', number: '01320040160', note: '' },
+  { id: 'oc-sabujbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, সবুজবাগ থানা', number: '01320040188', note: '' },
+  { id: 'oc-khilgaon', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, খিলগাঁও থানা', number: '01320040216', note: '' },
+  { id: 'oc-rampura', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রামপুরা থানা', number: '01320040244', note: '' },
+  { id: 'oc-mugda', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মুগদা থানা', number: '01320040272', note: '' },
+  { id: 'oc-shahjahanpur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহজাহানপুর থানা', number: '01320040300', note: '' },
+  { id: 'oc-shyampur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শ্যামপুর থানা', number: '01320040481', note: '' },
+  { id: 'oc-jatrabari', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, যাত্রাবাড়ী থানা', number: '01320040509', note: '' },
+  { id: 'oc-kadamtali', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কদমতলী থানা', number: '01320040565', note: '' },
+  { id: 'oc-gendaria', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, গেন্ডারিয়া থানা', number: '01320040593', note: '' },
+  { id: 'oc-wari', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ওয়ারী থানা', number: '01320040621', note: '' },
+  { id: 'oc-tejgaon', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, তেজগাঁও থানা', number: '01320040802', note: '' },
+  { id: 'oc-tejgaonind', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, তেজগাঁও শিল্পাঞ্চল থানা', number: '01320040830', note: '' },
+  { id: 'oc-mohammadpur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মোহাম্মদপুর থানা', number: '01320040858', note: '' },
+  { id: 'oc-adabor', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, আদাবর থানা', number: '01320040886', note: '' },
+  { id: 'oc-sherbangla', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শেরেবাংলা নগর থানা', number: '01320040914', note: '' },
+  { id: 'oc-hatirjheel', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, হাতিরঝিল থানা', number: '01320040942', note: '' },
+  { id: 'oc-mirpur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মিরপুর মডেল থানা', number: '01320041122', note: '' },
+  { id: 'oc-shahali', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহ আলী থানা', number: '01320041150', note: '' },
+  { id: 'oc-pallabi', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, পল্লবী থানা', number: '01320041178', note: '' },
+  { id: 'oc-kafrul', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কাফরুল থানা', number: '01320041206', note: '' },
+  { id: 'oc-rupnagar', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রূপনগর থানা', number: '01320041234', note: '' },
+  { id: 'oc-vashantek', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ভাষানটেক থানা', number: '01320041262', note: '' },
+  { id: 'oc-darussalam', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, দারুস সালাম থানা', number: '01320041290', note: '' },
+  { id: 'oc-gulshan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, গুলশান থানা', number: '01320041472', note: '' },
+  { id: 'oc-badda', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বাড্ডা থানা', number: '01320041500', note: '' },
+  { id: 'oc-khilkhet', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, খিলক্ষেত থানা', number: '01320041528', note: '' },
+  { id: 'oc-cantonment', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ক্যান্টনমেন্ট থানা', number: '01320041556', note: '' },
+  { id: 'oc-vatara', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ভাটারা থানা', number: '01320041584', note: '' },
+  { id: 'oc-banani', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বনানী থানা', number: '01320041612', note: '' },
+  { id: 'oc-uttaraeast', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরা পূর্ব থানা', number: '01320041789', note: '' },
+  { id: 'oc-uttarawest', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরা পশ্চিম থানা', number: '01320041817', note: '' },
+  { id: 'oc-turag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, তুরাগ থানা', number: '01320041845', note: '' },
+  { id: 'oc-airport', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বিমানবন্দর থানা', number: '01320041873', note: '' },
+  { id: 'oc-dakshinkhan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, দক্ষিণখান থানা', number: '01320041901', note: '' },
+  { id: 'oc-uttarkhan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরখান থানা', number: '01320041929', note: '' }
+];
+const EMERGENCY_CATEGORY_ORDER = ['জরুরি সেবা', 'পিওএম পূর্ব', 'পুলিশ কন্ট্রোল রুম', 'ডেমরা থানা', 'থানার ওসি (ডিএমপি)', 'স্বাস্থ্য', 'সরকারি সেবা'];
+function mapEmergency(objects) {
+  const out = [];
+  for (const o of objects || []) {
+    const id = (o.id || '').trim(), title = (o.title || '').trim();
+    const number = normalizeDigits(o.number || '').trim().replace(/[^0-9+]/g, '');
+    if (!id || !title || digitsOnly(number).length < 3) continue;
+    if (!parseActive(o.active)) continue;
+    out.push({
+      id, title, number,
+      category: (o.category || '').trim() || 'অন্যান্য',
+      note: (o.note || '').trim()
+    });
+  }
+  return out;
+}
+/* Group by category: known categories in EMERGENCY_CATEGORY_ORDER first,
+   unknown ones after in Sheet order; rows keep Sheet order within a group. */
+function groupEmergency(list) {
+  const groups = [];
+  const byCategory = new Map();
+  for (const e of list || []) {
+    const cat = e.category || 'অন্যান্য';
+    if (!byCategory.has(cat)) { const g = { category: cat, items: [] }; byCategory.set(cat, g); groups.push(g); }
+    byCategory.get(cat).items.push(e);
+  }
+  const rank = (cat) => {
+    const i = EMERGENCY_CATEGORY_ORDER.indexOf(cat);
+    return i >= 0 ? i : EMERGENCY_CATEGORY_ORDER.length;
+  };
+  return groups
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => (rank(a.g.category) - rank(b.g.category)) || (a.i - b.i))
+    .map((x) => x.g);
+}
+function searchEmergency(list, rawQuery) {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q) return (list || []).slice();
+  const qDigits = digitsOnly(q);
+  return (list || []).filter((e) => {
+    const hay = [e.title, e.category, e.note].join(' ').toLowerCase();
+    if (hay.includes(q)) return true;
+    if (qDigits && digitsOnly(e.number).includes(qDigits)) return true;
+    return false;
+  });
+}
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg };
+  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -524,15 +648,16 @@ if (typeof document !== 'undefined') {
     driverQuery: '', officerQuery: '', dialerDigits: '',
     standbyShift: 'day', standbyNumber: 1, standbyResults: null,
     syncing: false, lightboxIndex: 0,
-    abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false }
+    abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
+    emergency: { list: null, query: '' }
   };
   const SUBTITLES = {
     home: 'হোম', dialer: 'ডায়ালার', standby: 'স্ট্যান্ডবাই লিস্ট', search: 'সার্চ',
     drivers: 'ড্রাইভার', officers: 'সিনিয়র অফিসার ডিকশনারি', gallery: 'ডেমরা গ্যালারি', manage: 'তথ্য যোগ ও আপডেট',
-    abedon: 'আবেদন', 'abedon-form': 'আবেদনপত্র'
+    abedon: 'আবেদন', 'abedon-form': 'আবেদনপত্র', emergency: 'জরুরি নম্বর'
   };
   const PRIMARY_TABS = ['home', 'dialer', 'gallery', 'manage'];
-  const VIEWS = ['home', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'abedon', 'abedon-form'];
+  const VIEWS = ['home', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'abedon', 'abedon-form', 'emergency'];
   const MEMBER_FILTERS = [
     { key: 'ALL', label: 'সব' }, { key: 'OFFICERS', label: 'অফিসার' }, { key: 'SI', label: 'এসআই' },
     { key: 'ASI', label: 'এএসআই' }, { key: 'NAYEK', label: 'নায়েক' }, { key: 'CONSTABLE', label: 'কং' }
@@ -1138,6 +1263,63 @@ if (typeof document !== 'undefined') {
       el.addEventListener('click', () => openApplication(el.getAttribute('data-abedon')));
     });
   }
+  /* ----- emergency numbers ----- */
+  function getEmergencyList() {
+    const l = state.emergency.list;
+    return Array.isArray(l) && l.length ? l : EMERGENCY_FALLBACK;
+  }
+  function readEmergencyCache() {
+    try {
+      const raw = localStorage.getItem(EMERGENCY_CACHE_KEY);
+      if (!raw) return null;
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr) || !arr.length) return null;
+      const valid = arr.filter((e) => e && e.id && e.title && digitsOnly(e.number).length >= 3);
+      return valid.length ? valid : null;
+    } catch (e) { return null; }
+  }
+  function saveEmergencyCache(list) {
+    try { localStorage.setItem(EMERGENCY_CACHE_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+  async function syncEmergency() {
+    if (!SheetConfig.EMERGENCY_CSV_URL) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+      const { headers, objects } = rowsToObjects(parseCSV(await fetchText(SheetConfig.EMERGENCY_CSV_URL)));
+      if (!hasHeaders(headers, ['id', 'title', 'number'])) return;
+      const parsed = mapEmergency(objects);
+      if (!parsed.length) return;
+      state.emergency.list = parsed;
+      saveEmergencyCache(parsed);
+      if (state.view === 'emergency') renderEmergency();
+    } catch (e) { /* keep cache/fallback numbers */ }
+  }
+  function emergencyRow(e) {
+    const featured = digitsOnly(e.number) === '999';
+    const note = e.note ? `<span class="em-note">${esc(e.note)}</span>` : '';
+    return `<article class="card em-row${featured ? ' em-featured' : ''}">
+      <span class="em-icon grad-red">${callSvg}</span>
+      <span class="em-text">
+        <span class="em-title">${esc(e.title)}</span>
+        ${note}
+        <span class="em-number">${esc(toBnDigits(e.number))}</span>
+      </span>
+      <span class="em-actions">
+        <a class="em-call-btn" href="tel:${esc(e.number)}" aria-label="${esc(e.title)} নম্বরে কল করুন">${callSvg}কল</a>
+        <button type="button" class="mini-chip" data-copy="${esc(e.number)}">${copySvg}কপি</button>
+      </span>
+    </article>`;
+  }
+  function renderEmergency() {
+    const box = $('emergency-list'); if (!box) return;
+    const list = searchEmergency(getEmergencyList(), state.emergency.query);
+    $('emergency-count').textContent = list.length ? `${toBnDigits(list.length)}টি নম্বর` : '';
+    box.innerHTML = groupEmergency(list).map((g) =>
+      `<h3 class="em-cat-title">${esc(g.category)}</h3>` + g.items.map(emergencyRow).join('')
+    ).join('');
+    $('emergency-empty').hidden = list.length > 0;
+    bindCopyButtons(box);
+  }
   function readApplicant() {
     try { const a = JSON.parse(localStorage.getItem(APPLICANT_KEY) || 'null'); return a && typeof a === 'object' ? a : {}; }
     catch (e) { return {}; }
@@ -1616,6 +1798,7 @@ if (typeof document !== 'undefined') {
     $('sync-btn').classList.add('spinning');
     $('sync-status').textContent = 'সিঙ্ক হচ্ছে…';
     syncApplications(); /* independent: template refresh never blocks data sync */
+    syncEmergency(); /* independent: emergency-number refresh never blocks data sync */
     try {
       let newControl = state.control;
       if (SheetConfig.CONTROL_CSV_URL) {
@@ -1871,6 +2054,7 @@ if (typeof document !== 'undefined') {
     window.scrollTo(0, 0);
     if (view === 'abedon') renderAbedonList();
     if (view === 'abedon-form') ensureAbedonForm();
+    if (view === 'emergency') { renderEmergency(); syncEmergency(); }
   }
   function routeFromHash() {
     const h = (location.hash || '').replace(/^#\/?/, '');
@@ -2095,6 +2279,15 @@ if (typeof document !== 'undefined') {
       scheduleLetterRender();
       toast('মূল লেখায় ফিরে গেছে');
     });
+    $('emergency-search').addEventListener('input', debounce((e) => {
+      state.emergency.query = e.target.value;
+      $('emergency-search-clear').hidden = !e.target.value;
+      renderEmergency();
+    }, 120));
+    $('emergency-search-clear').addEventListener('click', () => {
+      $('emergency-search').value = ''; state.emergency.query = '';
+      $('emergency-search-clear').hidden = true; renderEmergency();
+    });
     $('abedon-pdf').addEventListener('click', downloadAbedonPdf);
     $('abedon-jpg').addEventListener('click', downloadAbedonJpg);
     $('abedon-print').addEventListener('click', printAbedon);
@@ -2225,6 +2418,8 @@ if (typeof document !== 'undefined') {
     renderFilters();
     state.abedon.templates = readApplicationsCache();
     renderAbedonList();
+    state.emergency.list = readEmergencyCache();
+    renderEmergency();
     routeFromHash();
     const cache = readCache();
     if (cache) {
@@ -2271,6 +2466,7 @@ if (typeof document !== 'undefined') {
     }
     syncNow(false);
     syncApplications();
+    syncEmergency();
   }
   document.addEventListener('DOMContentLoaded', init);
 }
