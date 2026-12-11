@@ -754,7 +754,7 @@ if (typeof document !== 'undefined') {
      intentionally not a gallery entry; it remains available via its dialog. */
   const GALLERY = [
     {
-      id: 'dc_luna', category: 'POM পূর্ব', badge: 'নেতৃত্ব ও পরিচিতি', tag: '২৭তম বিসিএস (পুলিশ)',
+      id: 'dc_luna', category: 'POM EAST', badge: 'নেতৃত্ব ও পরিচিতি', tag: '২৭তম বিসিএস (পুলিশ)',
       src: 'images/gallery_dc_luna.jpg', desc: 'জনাব কাজী নুসরাত এদীব লুনা - উপ-পুলিশ কমিশনার', ratio: '0.948',
       headline: 'জনাব কাজী নুসরাত এদীব লুনা', overlay: 'উপ-পুলিশ কমিশনার (ডিসি), ডেমরা ও পিওএম-পূর্ব বিভাগ',
       chips: ['বিপি: ৮২০৮১২১৫৮২', '২৭তম বিসিএস', 'ডিএমপি'],
@@ -766,7 +766,7 @@ if (typeof document !== 'undefined') {
       quote: ''
     },
     {
-      id: 'saidul_9547', category: 'POM পূর্ব', badge: 'স্মৃতিচারণ ও শ্রদ্ধাঞ্জলি', tag: 'ব্যাচ ২৬ (২৬-ক)',
+      id: 'saidul_9547', category: 'POM EAST', badge: 'স্মৃতিচারণ ও শ্রদ্ধাঞ্জলি', tag: 'ব্যাচ ২৬ (২৬-ক)',
       src: 'images/gallery_saidul_9547.jpg', desc: 'কং/৯৫৪৭ সাইদুল ইসলাম - স্মরণীয় ছবি', ratio: '1',
       headline: 'কং/৯৫৪৭ সাইদুল ইসলাম', overlay: 'জেলা: ফেনী  •  যোগদান: ০৪/০২/২০২৬',
       chips: ['জেলা: ফেনী', 'ডেমরা পুলিশ লাইন্স'],
@@ -778,7 +778,7 @@ if (typeof document !== 'undefined') {
       quote: 'মহান আল্লাহ তাআলা যেন তাঁর ভুলত্রুটি ক্ষমা করে তাঁকে জান্নাতুল ফেরদৌস নসীব করেন এবং শোকসন্তপ্ত পরিবারকে ধৈর্য ধারণের তৌফিক দান করেন। আমিন।'
     },
     {
-      id: 'demra_campus', category: 'POM পূর্ব', badge: 'ক্যাম্পাস ও প্রকৃতি', tag: 'পিওএম-পূর্ব বিভাগ',
+      id: 'demra_campus', category: 'POM EAST', badge: 'ক্যাম্পাস ও প্রকৃতি', tag: 'পিওএম-পূর্ব বিভাগ',
       src: 'images/gallery_demra_campus.jpg', desc: 'ডেমরা পুলিশ লাইন্সের প্রাকৃতিক সৌন্দর্য', ratio: '1.333',
       headline: 'ডেমরা পুলিশ লাইন্সের সৌন্দর্য', overlay: 'শান্ত, সবুজ ও খোলামেলা প্রাঙ্গণ',
       chips: ['প্রকৃতি ও প্রাঙ্গণ'],
@@ -1152,7 +1152,7 @@ if (typeof document !== 'undefined') {
         GALLERY.map((g, i) => ((g.category || 'গ্যালারি') === open ? card(g, i) : '')).join('');
     } else {
       state.gallery.openCategory = null;
-      const CAT_SUB = { 'POM পূর্ব': 'ঢাকা মেট্রোপলিটন পুলিশ' };
+      const CAT_SUB = { 'POM EAST': 'ঢাকা মেট্রোপলিটন পুলিশ' };
       $('gallery-list').innerHTML = '<div class="gal-cat-list">' + galleryCategories().map((cat) => {
         const items = GALLERY.filter((g) => (g.category || 'গ্যালারি') === cat);
         const cover = items[0];
