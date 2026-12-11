@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#151730">
-<meta name="description" content="POM ডিরেক্টরি — সদস্য, ড্রাইভার ও সিনিয়র অফিসারদের যোগাযোগের তালিকা। অফলাইনেও চলে।">
-<title>POM ডিরেক্টরি</title>
+<script>try{var __l=localStorage.getItem('pomeast_lang_v1');document.documentElement.lang=__l==='bn'?'bn':'en';var __t=localStorage.getItem('pomeast_theme_v1');document.documentElement.setAttribute('data-theme',__t==='light'?'light':'dark');}catch(e){}</script>
+<meta name="description" content="POM Directory — contacts for members, drivers and senior officers. Works offline.">
+<title>POM Directory</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -15,35 +16,39 @@
 
 <!-- ================= LOGIN ================= -->
 <div id="login-screen" class="login-screen" hidden>
+  <div class="login-lang-toggle" role="group" aria-label="Language / ভাষা">
+    <button type="button" data-lang-choice="en">English</button>
+    <button type="button" data-lang-choice="bn">বাংলা</button>
+  </div>
   <div class="login-welcome">
-    <h2 class="login-welcome-title">ওয়েলকাম</h2>
-    <p class="login-welcome-text">এই অ্যাপটি বাংলাদেশ পুলিশের পিওএম-এর বিভিন্ন কাজের সুবিধার জন্য তৈরি করা হয়েছে।</p>
+    <h2 class="login-welcome-title" data-i18n="login_welcome_title">Welcome</h2>
+    <p class="login-welcome-text" data-i18n="login_welcome_text">This app is made for the convenience of Bangladesh Police POM work.</p>
   </div>
   <div id="login-card" class="login-card">
-    <img class="login-logo" src="icons/login-logo.png" alt="বাংলাদেশ পুলিশ" width="96" height="96">
-    <h1 class="login-title" data-text-key="login_title">বাংলাদেশ পুলিশ</h1>
-    <p class="login-subtitle" data-text-key="login_subtitle">আপনার সঠিক নম্বরটি ব্যবহার করুন</p>
+    <img class="login-logo" src="icons/login-logo.png" alt="Bangladesh Police" data-i18n-alt="aria_police_logo" width="96" height="96">
+    <h1 class="login-title" data-text-key="login_title">Bangladesh Police</h1>
+    <p class="login-subtitle" data-text-key="login_subtitle">Use your correct number</p>
     <form id="login-form" class="login-form" novalidate>
       <div class="login-field">
         <span class="login-field-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1 11.4 11.4 0 0 0 .57 3.57 1 1 0 0 1-.25 1.01z"/></svg></span>
-        <input id="login-mobile" class="login-input" type="tel" inputmode="tel" autocomplete="tel" data-text-ph="login_mobile_placeholder" placeholder="মোবাইল নম্বর" aria-label="মোবাইল নম্বর">
+        <input id="login-mobile" class="login-input" type="tel" inputmode="tel" autocomplete="tel" data-text-ph="login_mobile_placeholder" placeholder="Mobile number" aria-label="Mobile number" data-i18n-aria="aria_mobile">
       </div>
-      <p class="login-hint" data-text-key="login_brush_hint">পাসওয়ার্ড হিসেবে আপনার কনস্টেবল/ব্রাশ নম্বর ব্যবহার করুন</p>
+      <p class="login-hint" data-text-key="login_brush_hint">Use your constable/brush number as your password</p>
       <div class="login-field">
         <span class="login-field-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-6h-1V7a5 5 0 1 0-10 0v4H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zm-6-7a3 3 0 0 1 3 3v4H9V7a3 3 0 0 1 3-3z"/></svg></span>
-        <input id="login-brush" class="login-input login-input-brush" type="password" inputmode="numeric" autocomplete="off" data-text-ph="login_brush_placeholder" placeholder="কনস্টেবল/ব্রাশ নম্বর" aria-label="কনস্টেবল/ব্রাশ নম্বর">
-        <button id="login-eye" class="login-eye" type="button" aria-label="নম্বর দেখুন বা লুকান"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
+        <input id="login-brush" class="login-input login-input-brush" type="password" inputmode="numeric" autocomplete="off" data-text-ph="login_brush_placeholder" placeholder="Constable/brush number" aria-label="Constable/brush number" data-i18n-aria="aria_brush">
+        <button id="login-eye" class="login-eye" type="button" aria-label="Show or hide the number" data-i18n-aria="aria_eye"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
       </div>
       <p id="login-error" class="login-error" role="alert" hidden></p>
-      <button id="login-submit" class="login-btn" type="submit" data-text-key="login_button">লগইন</button>
+      <button id="login-submit" class="login-btn" type="submit" data-text-key="login_button">Login</button>
     </form>
-    <p class="login-footer" data-text-key="login_footer">শুধুমাত্র বাংলাদেশ পুলিশের সদস্যদের জন্য</p>
+    <p class="login-footer" data-text-key="login_footer">For Bangladesh Police members only</p>
   </div>
   <button id="login-dev-btn" class="login-dev-btn" type="button">
     <span class="login-dev-icon" aria-hidden="true">&lt;/&gt;</span>
-    <span>যেকোনো সমস্যার জন্য ডেভেলপারকে জানান</span>
+    <span data-i18n="login_dev_help">For any problem, contact the developer</span>
     <span class="login-dev-arrow" aria-hidden="true">→</span>
-    <img class="login-dev-photo" src="images/dev_anowar.jpg" alt="ডেভেলপার" width="30" height="30">
+    <img class="login-dev-photo" src="images/dev_anowar.jpg" alt="Developer" data-i18n-alt="aria_developer_img" width="30" height="30">
   </button>
 </div>
 
@@ -51,22 +56,22 @@
 
 <header class="topbar">
   <div class="topbar-inner">
-    <button id="back-home-btn" class="top-circle-btn back-btn" type="button" aria-label="হোমে ফিরুন" hidden>
+    <button id="back-home-btn" class="top-circle-btn back-btn" type="button" aria-label="Back to home" data-i18n-aria="aria_back_home" hidden>
       <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
     </button>
     <div class="topbar-title">
       <h1>POM</h1>
       <p class="app-tagline" data-text-key="app_tagline">Public Order Management</p>
-      <p id="top-subtitle">হোম</p>
+      <p id="top-subtitle">Home</p>
     </div>
     <div class="topbar-actions">
-      <button id="share-btn" class="top-circle-btn" type="button" aria-label="অ্যাপ শেয়ার করুন" title="অ্যাপ শেয়ার করুন">
+      <button id="share-btn" class="top-circle-btn" type="button" aria-label="Share the app" title="Share the app" data-i18n-aria="aria_share" data-i18n-title="aria_share">
         <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M18 16.08a2.92 2.92 0 0 0-1.96.77L8.91 12.7a3.27 3.27 0 0 0 0-1.39l7.12-4.11A2.99 2.99 0 1 0 15 5c0 .24.04.48.1.69l-7.1 4.11a2.99 2.99 0 1 0 0 4.4l7.12 4.16c-.05.21-.08.43-.08.66a2.92 2.92 0 1 0 2.96-2.94z"/></svg>
       </button>
-      <button id="dev-avatar-btn" class="top-avatar-btn" type="button" aria-label="ডেভেলপার পরিচিতি" title="ডেভেলপার পরিচিতি">
-        <img src="images/dev_anowar.jpg" alt="ডেভেলপার" width="42" height="42">
+      <button id="dev-avatar-btn" class="top-avatar-btn" type="button" aria-label="Developer profile" title="Developer profile" data-i18n-aria="aria_dev" data-i18n-title="aria_dev">
+        <img src="images/dev_anowar.jpg" alt="Developer" data-i18n-alt="aria_developer_img" width="42" height="42">
       </button>
-      <button id="help-btn" class="top-circle-btn" type="button" aria-label="অ্যাপ ব্যবহারবিধি" title="অ্যাপ ব্যবহারবিধি">
+      <button id="help-btn" class="top-circle-btn" type="button" aria-label="How to use the app" title="How to use the app" data-i18n-aria="aria_help" data-i18n-title="aria_help">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z"/></svg>
       </button>
     </div>
@@ -74,29 +79,31 @@
 </header>
 
 <div id="update-banner" class="banner banner-update" hidden>
-  <span id="update-banner-text" class="banner-text">নতুন সংস্করণ এসেছে। আপডেট করুন।</span>
-  <a id="update-link-btn" class="banner-btn" href="#" target="_blank" rel="noopener" hidden>আপডেট</a>
-  <button id="update-reload-btn" class="banner-btn" type="button" hidden>রিফ্রেশ করুন</button>
+  <span id="update-banner-text" class="banner-text">Please update the app to get the latest data and features.</span>
+  <button id="update-guide-btn" class="banner-btn banner-guide-btn" type="button" data-i18n="guide_banner_btn">Having trouble installing? See how</button>
+  <a id="update-link-btn" class="banner-btn" href="#" target="_blank" rel="noopener" hidden data-i18n="update_now_btn">Update</a>
+  <button id="update-reload-btn" class="banner-btn" type="button" hidden data-i18n="refresh_btn">Refresh</button>
 </div>
 
 <div id="sw-update-banner" class="banner banner-update" hidden>
-  <span class="banner-text">নতুন সংস্করণ এসেছে — রিফ্রেশ করে আপডেট করুন।</span>
-  <button id="sw-refresh-btn" class="banner-btn" type="button">রিফ্রেশ করুন</button>
+  <span class="banner-text" data-i18n="sw_banner_text">A new version is available — refresh to update.</span>
+  <button id="sw-guide-btn" class="banner-btn banner-guide-btn" type="button" data-i18n="guide_banner_btn">Having trouble installing? See how</button>
+  <button id="sw-refresh-btn" class="banner-btn" type="button" data-i18n="refresh_btn">Refresh</button>
 </div>
 
 <div id="notice-banner" class="banner banner-notice" hidden>
   <span id="notice-text" class="banner-text"></span>
-  <button id="notice-dismiss" class="banner-close" type="button" aria-label="বন্ধ করুন">✕</button>
+  <button id="notice-dismiss" class="banner-close" type="button" aria-label="Close" data-i18n-aria="aria_close">✕</button>
 </div>
 
 <main id="main">
 
   <!-- ================= HOME ================= -->
-  <section id="view-home" class="view active" aria-label="হোম">
+  <section id="view-home" class="view active" aria-label="Home" data-i18n-aria="sub_home">
     <div class="hero">
       <button id="home-search-pill" class="search-pill" type="button">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <span data-text-key="home_search_placeholder">খুঁজুন (নাম, ব্রাশ, বিপি, ব্যাচ, রক্ত)...</span>
+        <span data-text-key="home_search_placeholder">Search (name, brush, BP, batch, blood)...</span>
       </button>
       <div class="welcome-card">
         <div class="welcome-head">
@@ -104,16 +111,16 @@
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M18 11v2h4v-2h-4zm-2 6.61c.96.72 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.67-3.2-2.39-.4.53-.8 1.07-1.2 1.6zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.67-3.2 2.39.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.39zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4z"/></svg>
           </span>
           <div>
-            <h2 class="welcome-title" data-text-key="welcome_title">স্বাগতম</h2>
-            <p id="welcome-counts" class="welcome-counts">সদস্য — জন · ড্রাইভার — জন</p>
+            <h2 class="welcome-title" data-text-key="welcome_title">Welcome</h2>
+            <p id="welcome-counts" class="welcome-counts">— members · — drivers</p>
           </div>
         </div>
         <div id="welcome-rotator" class="welcome-rotator">
-          <p id="welcome-pane-a" class="welcome-text welcome-pane is-active">অ্যাপটি ব্যবহারের জন্য ধন্যবাদ, অ্যাপস-এর এখনো সম্পূর্ণ কাজ সম্পন্ন হয়নি। যেকোনো সমস্যা হলে App Developer-কে জানান।</p>
+          <p id="welcome-pane-a" class="welcome-text welcome-pane is-active">Thank you for using the app. If you face any problem, please let the developer know.</p>
           <p id="welcome-pane-b" class="welcome-text welcome-pane is-next" aria-hidden="true"></p>
         </div>
         <div class="welcome-actions">
-          <button id="welcome-dev-btn" class="outline-cyan-btn" type="button">App Developer-কে জানান</button>
+          <button id="welcome-dev-btn" class="outline-cyan-btn" type="button" data-i18n="welcome_dev_btn">Contact the developer</button>
         </div>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
@@ -124,8 +131,8 @@
           <svg viewBox="0 0 24 24" width="25" height="25" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
         </span>
         <span class="big-search-text">
-          <span class="big-search-title" data-text-key="home_search_card_title">সদস্য ও সকল তথ্য সার্চ</span>
-          <span class="big-search-sub" data-text-key="home_search_card_sub">নাম, ব্রাশ, বিপি, মোবাইল, ব্যাচ ও রক্তের গ্রুপ একসাথে খুঁজুন</span>
+          <span class="big-search-title" data-text-key="home_search_card_title">Search members &amp; all information</span>
+          <span class="big-search-sub" data-text-key="home_search_card_sub">Search by name, brush, BP, mobile, batch and blood group together</span>
         </span>
         <svg class="big-search-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
       </button>
@@ -134,29 +141,29 @@
           <span class="tile-icon grad-amber">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><text x="1.5" y="8" font-size="7" font-weight="700" fill="currentColor">1</text><text x="1.5" y="15" font-size="7" font-weight="700" fill="currentColor">2</text><text x="1.5" y="22" font-size="7" font-weight="700" fill="currentColor">3</text><path d="M8 5h13v2H8zM8 11h13v2H8zM8 17h13v2H8z"/></svg>
           </span>
-          <span class="tile-title" data-text-key="tile_standby_title">স্ট্যান্ডবাই</span>
-          <span class="tile-sub" data-text-key="tile_standby_sub">সিরিয়াল লিস্ট</span>
+          <span class="tile-title" data-text-key="tile_standby_title">Standby</span>
+          <span class="tile-sub" data-text-key="tile_standby_sub">Serial list</span>
         </button>
         <button class="squircle-tile" type="button" data-goto="drivers">
           <span class="tile-icon grad-purple">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M20 8h-3V4H3a1 1 0 0 0-1 1v11h2a3 3 0 0 0 6 0h4a3 3 0 0 0 6 0h2v-5l-3-4zM6 18.5A1.5 1.5 0 1 1 7.5 17 1.5 1.5 0 0 1 6 18.5zm13.5-9 1.96 2.5H17V9.5zM18 18.5a1.5 1.5 0 1 1 1.5-1.5 1.5 1.5 0 0 1-1.5 1.5z"/></svg>
           </span>
-          <span class="tile-title" data-text-key="tile_drivers_title">ড্রাইভার</span>
-          <span class="tile-sub" data-text-key="tile_drivers_sub">নম্বর ও কল</span>
+          <span class="tile-title" data-text-key="tile_drivers_title">Drivers</span>
+          <span class="tile-sub" data-text-key="tile_drivers_sub">Numbers &amp; calls</span>
         </button>
         <button class="squircle-tile" type="button" data-goto="officers">
           <span class="tile-icon grad-gold">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
           </span>
-          <span class="tile-title" data-text-key="tile_officers_title">সিনিয়র অফিসার</span>
-          <span class="tile-sub" data-text-key="tile_officers_sub">ডিকশনারি</span>
+          <span class="tile-title" data-text-key="tile_officers_title">Senior Officers</span>
+          <span class="tile-sub" data-text-key="tile_officers_sub">Designation &amp; posting</span>
         </button>
         <button class="squircle-tile" type="button" data-goto="abedon">
           <span class="tile-icon grad-cyan">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
           </span>
-          <span class="tile-title" data-text-key="tile_abedon_title">আবেদন</span>
-          <span class="tile-sub" data-text-key="tile_abedon_sub">আবেদনপত্র তৈরি</span>
+          <span class="tile-title" data-text-key="tile_abedon_title">Applications</span>
+          <span class="tile-sub" data-text-key="tile_abedon_sub">Create application letters</span>
         </button>
       </div>
       <button class="emergency-home-btn" type="button" data-goto="emergency">
@@ -164,8 +171,8 @@
           <svg viewBox="0 0 24 24" width="25" height="25" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
         </span>
         <span class="emergency-home-text">
-          <span class="emergency-home-title" data-text-key="emergency_button_title">জরুরি নম্বর</span>
-          <span class="emergency-home-sub" data-text-key="emergency_button_sub">এক চাপে কল করুন</span>
+          <span class="emergency-home-title" data-text-key="emergency_button_title">Emergency Numbers</span>
+          <span class="emergency-home-sub" data-text-key="emergency_button_sub">Tap to call</span>
         </span>
         <svg class="emergency-home-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
       </button>
@@ -174,19 +181,19 @@
           <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2zm2.07-7.75-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26a1.99 1.99 0 1 0-2.83-2.83l-.91.9A3.99 3.99 0 1 1 15.07 11.25z"/></svg>
         </span>
         <span class="faq-text">
-          <span class="faq-title">অ্যাপটি কিভাবে ব্যবহার করবেন?</span>
-          <span class="faq-sub">প্রশ্ন ও উত্তর দেখতে এখানে ক্লিক করুন</span>
+          <span class="faq-title" data-i18n="faq_card_title">How do you use the app?</span>
+          <span class="faq-sub" data-i18n="faq_card_sub">Tap here to see questions &amp; answers</span>
         </span>
       </button>
     </div>
   </section>
 
   <!-- ================= DIALER ================= -->
-  <section id="view-dialer" class="view" aria-label="ডায়ালার">
+  <section id="view-dialer" class="view" aria-label="Dialer" data-i18n-aria="sub_dialer">
     <div class="hero">
       <div class="dialer-display">
-        <span id="dialer-digits" class="dialer-digits placeholder">ব্রাশ, গাড়ির বা মোবাইল নম্বর চাপুন</span>
-        <button id="dialer-clear" class="dialer-clear" type="button" aria-label="নম্বর মুছুন" hidden>
+        <span id="dialer-digits" class="dialer-digits placeholder">Dial a brush, vehicle or mobile number</span>
+        <button id="dialer-clear" class="dialer-clear" type="button" aria-label="Clear number" data-i18n-aria="aria_clear_number" hidden>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
         </button>
       </div>
@@ -205,40 +212,40 @@
           <button type="button" data-key="7"><span class="key-digit">7</span><span class="key-letters">PQRS</span></button>
           <button type="button" data-key="8"><span class="key-digit">8</span><span class="key-letters">TUV</span></button>
           <button type="button" data-key="9"><span class="key-digit">9</span><span class="key-letters">WXYZ</span></button>
-          <button type="button" data-key="clear" class="key-aux"><span class="key-aux-text">মুছুন</span></button>
+          <button type="button" data-key="clear" class="key-aux"><span class="key-aux-text" data-i18n="key_clear">Clear</span></button>
           <button type="button" data-key="0"><span class="key-digit">0</span><span class="key-letters">+</span></button>
-          <button type="button" data-key="back" class="key-aux" aria-label="একটি অক্ষর মুছুন">
+          <button type="button" data-key="back" class="key-aux" aria-label="Delete one character" data-i18n-aria="aria_backspace">
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M22 3H7a2 2 0 0 0-1.69.9L2.12 9.41a2 2 0 0 0 0 2.18l3.19 5.51A2 2 0 0 0 7 19h15a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-4.62 12.38L16 16.76 12.62 13.38 9.24 16.76 7.86 15.38l3.38-3.38-3.38-3.38 1.38-1.38 3.38 3.38 3.38-3.38 1.38 1.38-3.38 3.38z"/></svg>
           </button>
         </div>
         <a id="dialer-call" class="dialpad-call-btn disabled" href="#" aria-disabled="true">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
-          <span id="dialer-call-label">কল করুন</span>
+          <span id="dialer-call-label">Call</span>
         </a>
-        <p class="dialpad-hint">ব্রাশ, গাড়ির বা মোবাইল নম্বর ডায়াল করুন</p>
+        <p class="dialpad-hint" data-i18n="dialpad_hint">Dial a brush, vehicle or mobile number</p>
       </div>
     </div>
   </section>
 
   <!-- ================= STANDBY ================= -->
-  <section id="view-standby" class="view" aria-label="স্ট্যান্ডবাই লিস্ট">
+  <section id="view-standby" class="view" aria-label="Standby List" data-i18n-aria="sub_standby">
     <div class="hero">
-      <textarea id="standby-input" class="standby-input" rows="3" placeholder="ব্রাশ নম্বর লিখুন বা পেস্ট করুন
-যেমন: 38382, 37966, 9561"></textarea>
+      <textarea id="standby-input" class="standby-input" rows="3" data-i18n-ph="standby_placeholder" placeholder="Write or paste brush numbers
+e.g. 38382, 37966, 9561"></textarea>
       <div class="standby-controls">
-        <div class="shift-chips" role="group" aria-label="শিফট নির্বাচন">
+        <div class="shift-chips" role="group" aria-label="Choose shift" data-i18n-aria="aria_shift">
           <button type="button" class="shift-chip active" data-shift="day">Day</button>
           <button type="button" class="shift-chip" data-shift="night">Night</button>
         </div>
-        <div class="stepper" aria-label="স্ট্যান্ডবাই নম্বর">
-          <button id="standby-minus" type="button" aria-label="নম্বর কমান">−</button>
-          <span id="standby-number">১</span>
-          <button id="standby-plus" type="button" aria-label="নম্বর বাড়ান">+</button>
+        <div class="stepper" aria-label="Standby number" data-i18n-aria="aria_standby_number">
+          <button id="standby-minus" type="button" aria-label="Decrease number" data-i18n-aria="aria_minus">−</button>
+          <span id="standby-number">1</span>
+          <button id="standby-plus" type="button" aria-label="Increase number" data-i18n-aria="aria_plus">+</button>
         </div>
       </div>
       <div class="standby-actions">
-        <button id="standby-generate" class="gradient-btn grad-indigo" type="button">Generate (০)</button>
-        <button id="standby-clear" class="dark-outline-btn" type="button">মুছুন</button>
+        <button id="standby-generate" class="gradient-btn grad-indigo" type="button">Generate (0)</button>
+        <button id="standby-clear" class="dark-outline-btn" type="button" data-i18n="key_clear">Clear</button>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
@@ -248,14 +255,14 @@
   </section>
 
   <!-- ================= SEARCH (members) ================= -->
-  <section id="view-search" class="view" aria-label="সার্চ">
+  <section id="view-search" class="view" aria-label="Search" data-i18n-aria="sub_search">
     <div class="hero">
       <div class="search-box dark">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <input id="member-search" type="search" placeholder="নাম, ব্রাশ/বিপি, ব্যাচ (23A/25/26), মোবাইল, রক্ত" autocomplete="off">
-        <button id="member-search-clear" class="search-clear" type="button" aria-label="সার্চ মুছুন" hidden>✕</button>
+        <input id="member-search" type="search" data-i18n-ph="member_search_placeholder" placeholder="Name, brush/BP, batch (23A/25/26), mobile, blood" autocomplete="off">
+        <button id="member-search-clear" class="search-clear" type="button" aria-label="Clear search" data-i18n-aria="aria_clear_search" hidden>✕</button>
       </div>
-      <div id="member-filters" class="filter-row" role="group" aria-label="পদবি ফিল্টার"></div>
+      <div id="member-filters" class="filter-row" role="group" aria-label="Designation filter" data-i18n-aria="aria_filter"></div>
       <div id="recent-wrap" class="recent-wrap" hidden>
         <div id="recent-chips" class="chips"></div>
       </div>
@@ -264,21 +271,21 @@
     <div class="view-body">
       <p id="member-count" class="count-line"></p>
       <div id="member-list" class="card-list"></div>
-      <button id="member-more" class="more-btn" type="button" hidden>আরও দেখান</button>
+      <button id="member-more" class="more-btn" type="button" hidden>Show more</button>
       <div id="member-empty" class="empty-card" hidden>
         <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <p>কোনো সদস্য পাওয়া যায়নি।</p>
+        <p data-i18n="empty_member">No member found.</p>
       </div>
     </div>
   </section>
 
   <!-- ================= DRIVERS ================= -->
-  <section id="view-drivers" class="view" aria-label="ড্রাইভার">
+  <section id="view-drivers" class="view" aria-label="Drivers" data-i18n-aria="sub_drivers">
     <div class="hero">
       <div class="search-box dark">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <input id="driver-search" type="search" placeholder="নাম, কোড বা মোবাইল খুঁজুন" autocomplete="off">
-        <button id="driver-search-clear" class="search-clear" type="button" aria-label="সার্চ মুছুন" hidden>✕</button>
+        <input id="driver-search" type="search" data-i18n-ph="driver_search_placeholder" placeholder="Search by name, code or mobile" autocomplete="off">
+        <button id="driver-search-clear" class="search-clear" type="button" aria-label="Clear search" data-i18n-aria="aria_clear_search" hidden>✕</button>
       </div>
       <div id="driver-recent-wrap" class="recent-wrap" hidden>
         <div id="driver-recent-chips" class="chips"></div>
@@ -290,18 +297,18 @@
       <div id="driver-list" class="card-list"></div>
       <div id="driver-empty" class="empty-card" hidden>
         <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <p>কোনো ড্রাইভার পাওয়া যায়নি।</p>
+        <p data-i18n="empty_driver">No driver found.</p>
       </div>
     </div>
   </section>
 
   <!-- ================= OFFICERS ================= -->
-  <section id="view-officers" class="view" aria-label="সিনিয়র অফিসার ডিকশনারি">
+  <section id="view-officers" class="view" aria-label="Senior Officers" data-i18n-aria="sub_officers">
     <div class="hero">
       <div class="search-box dark">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <input id="officer-search" type="search" placeholder="নাম বা পদবি দিয়ে সার্চ করুন..." autocomplete="off">
-        <button id="officer-search-clear" class="search-clear" type="button" aria-label="সার্চ মুছুন" hidden>✕</button>
+        <input id="officer-search" type="search" data-i18n-ph="officer_search_placeholder" placeholder="Search by name or designation..." autocomplete="off">
+        <button id="officer-search-clear" class="search-clear" type="button" aria-label="Clear search" data-i18n-aria="aria_clear_search" hidden>✕</button>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
@@ -310,68 +317,68 @@
       <div id="officer-list" class="card-list"></div>
       <div id="officer-empty" class="empty-card" hidden>
         <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <p>কোনো অফিসার পাওয়া যায়নি।</p>
+        <p data-i18n="empty_officer">No officer found.</p>
       </div>
     </div>
   </section>
 
   <!-- ================= ABEDON (application letters) ================= -->
-  <section id="view-abedon" class="view" aria-label="আবেদন">
+  <section id="view-abedon" class="view" aria-label="Applications" data-i18n-aria="sub_abedon">
     <div class="hero">
       <div class="hero-title-block">
-        <h2 data-text-key="abedon_list_title">আবেদনপত্র</h2>
-        <p data-text-key="abedon_list_sub">আবেদন বেছে নিন, তথ্য পূরণ করুন, PDF/JPG ডাউনলোড করে প্রিন্ট করুন</p>
+        <h2 data-text-key="abedon_list_title">Application Letters</h2>
+        <p data-text-key="abedon_list_sub">Choose an application, fill in your details, download the PDF/JPG and print it</p>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
       <div id="abedon-list" class="card-list"></div>
       <div class="info-card ab-note-card">
-        <p>তথ্য এই ফোনেই থাকে, কোথাও পাঠানো হয় না।</p>
+        <p data-i18n="abedon_note">Your information stays on this phone and is not sent anywhere.</p>
       </div>
     </div>
   </section>
 
   <!-- ================= ABEDON FORM ================= -->
-  <section id="view-abedon-form" class="view" aria-label="আবেদনপত্র তৈরি">
+  <section id="view-abedon-form" class="view" aria-label="Application Letter" data-i18n-aria="sub_abedon_form">
     <div class="hero">
       <div class="hero-title-block">
-        <h2 id="abedon-form-title">আবেদনপত্র</h2>
-        <p>তথ্য পূরণ করুন — নিচে আবেদনপত্র তৈরি হচ্ছে</p>
+        <h2 id="abedon-form-title">Application Letter</h2>
+        <p data-i18n="abedon_form_sub">Fill in your details — the application is being prepared below</p>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body" data-no-swipe>
       <div id="abedon-fields"></div>
-      <p class="ab-note-line">তথ্য এই ফোনেই থাকে, কোথাও পাঠানো হয় না।</p>
+      <p class="ab-note-line" data-i18n="abedon_note">Your information stays on this phone and is not sent anywhere.</p>
       <div class="ab-card">
-        <h3 class="ab-card-title">বিষয়</h3>
+        <h3 class="ab-card-title" data-i18n="subject_label">Subject</h3>
         <input id="abedon-subject" class="ab-input" type="text" autocomplete="off">
-        <h3 class="ab-card-title ab-card-title-gap">আবেদনের লেখা — চাইলে বদলে নিন</h3>
+        <h3 class="ab-card-title ab-card-title-gap" data-i18n="body_label">Application text — edit if you wish</h3>
         <textarea id="abedon-body" class="ab-textarea" rows="9"></textarea>
-        <button id="abedon-reset" class="ab-reset-btn" type="button" hidden>মূল লেখায় ফিরুন</button>
+        <button id="abedon-reset" class="ab-reset-btn" type="button" hidden data-i18n="reset_btn">Restore original text</button>
       </div>
       <div class="ab-card">
-        <h3 class="ab-card-title">প্রিভিউ</h3>
+        <h3 class="ab-card-title" data-i18n="preview_label">Preview</h3>
         <div class="ab-preview" data-no-swipe>
           <canvas id="abedon-canvas" width="1654" height="2339"></canvas>
         </div>
       </div>
       <div class="ab-actions">
-        <button id="abedon-pdf" class="gradient-btn grad-indigo" type="button">PDF ডাউনলোড</button>
-        <button id="abedon-jpg" class="gradient-btn grad-emerald" type="button">JPG ডাউনলোড</button>
-        <button id="abedon-print" class="gradient-btn grad-amber" type="button">প্রিন্ট</button>
+        <button id="abedon-pdf" class="gradient-btn grad-indigo" type="button" data-i18n="pdf_btn">Download PDF</button>
+        <button id="abedon-jpg" class="gradient-btn grad-emerald" type="button" data-i18n="jpg_btn">Download JPG</button>
+        <button id="abedon-print" class="gradient-btn grad-amber" type="button" data-i18n="print_btn">Print</button>
       </div>
     </div>
   </section>
 
   <!-- ================= EMERGENCY NUMBERS ================= -->
-  <section id="view-emergency" class="view" aria-label="জরুরি নম্বর">
+  <section id="view-emergency" class="view" aria-label="Emergency Numbers" data-i18n-aria="sub_emergency">
     <div class="hero">
       <div class="search-box dark">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <input id="emergency-search" type="search" placeholder="নাম বা নম্বর খুঁজুন" data-text-ph="emergency_search_placeholder" autocomplete="off">
-        <button id="emergency-search-clear" class="search-clear" type="button" aria-label="সার্চ মুছুন" hidden>✕</button>
+        <input id="emergency-search" type="search" placeholder="Search by name or number" data-text-ph="emergency_search_placeholder" autocomplete="off">
+        <button id="emergency-search-clear" class="search-clear" type="button" aria-label="Clear search" data-i18n-aria="aria_clear_search" hidden>✕</button>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
@@ -380,17 +387,17 @@
       <div id="emergency-list" class="card-list"></div>
       <div id="emergency-empty" class="empty-card" hidden>
         <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <p data-text-key="emergency_empty">কোনো নম্বর পাওয়া যায়নি।</p>
+        <p data-text-key="emergency_empty">No number found</p>
       </div>
     </div>
   </section>
 
   <!-- ================= GALLERY ================= -->
-  <section id="view-gallery" class="view" aria-label="গ্যালারি">
+  <section id="view-gallery" class="view" aria-label="Gallery" data-i18n-aria="sub_gallery">
     <div class="hero">
       <div class="hero-title-block">
         <h2 data-text-key="gallery_title">Police Gallery</h2>
-        <p data-text-key="gallery_subtitle">স্মরণীয় গল্প ও ছবি — বিভাগ অনুযায়ী সাজানো</p>
+        <p data-text-key="gallery_subtitle">Memorable stories and photos — arranged by category</p>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
@@ -400,7 +407,7 @@
   </section>
 
   <!-- ================= MANAGE / UPDATE ================= -->
-  <section id="view-manage" class="view" aria-label="তথ্য যোগ ও আপডেট">
+  <section id="view-manage" class="view" aria-label="Data &amp; Updates" data-i18n-aria="sub_manage">
     <div class="hero">
       <div class="sync-card">
         <div class="sync-card-head">
@@ -408,92 +415,117 @@
             <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg>
           </span>
           <div class="sync-card-text">
-            <h2>ডাটা সিঙ্ক</h2>
-            <p><span id="net-indicator" class="net-indicator"><span class="net-dot"></span><span id="net-label">অনলাইন</span></span></p>
+            <h2 data-i18n="data_sync">Data Sync</h2>
+            <p><span id="net-indicator" class="net-indicator"><span class="net-dot"></span><span id="net-label">Online</span></span></p>
           </div>
           <button id="sync-btn" class="gradient-btn grad-indigo sync-now-btn" type="button">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg>
-            সিঙ্ক করুন
+            <span data-i18n="sync_now">Sync now</span>
           </button>
         </div>
-        <p class="sync-meta-line"><span id="last-sync">সর্বশেষ সিঙ্ক: —</span> <span id="sync-status" role="status"></span></p>
+        <p class="sync-meta-line"><span id="last-sync">Last sync: —</span> <span id="sync-status" role="status"></span></p>
         <p id="sync-version-line" class="sync-meta-line"></p>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
       <div id="session-card" class="info-card session-card" hidden>
-        <h3>লগইন তথ্য</h3>
+        <h3 data-i18n="login_info_title">Login information</h3>
         <p id="session-info" class="session-info"></p>
-        <button id="logout-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-text-key="logout_button">লগআউট</button>
+        <button id="logout-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-text-key="logout_button">Logout</button>
       </div>
       <div id="admin-logins" class="info-card admin-logins" hidden>
-        <h3 data-text-key="login_list_title">লগইন তালিকা</h3>
+        <h3 data-text-key="login_list_title">Login List</h3>
         <p id="admin-logins-meta" class="info-muted"></p>
         <div id="admin-logins-list"></div>
-        <button id="admin-logins-refresh" class="gradient-btn grad-indigo logout-btn" type="button">রিফ্রেশ</button>
+        <button id="admin-logins-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
       </div>
       <div id="manage-notice" class="info-card notice-info" hidden>
-        <h3>নোটিশ</h3>
+        <h3 data-i18n="notice_title">Notice</h3>
         <p id="manage-notice-text"></p>
       </div>
       <div id="manage-update" class="info-card update-info" hidden>
-        <h3>নতুন সংস্করণ এসেছে</h3>
-        <p id="manage-update-text">সর্বশেষ ডাটা ও সুবিধা পেতে অ্যাপটি আপডেট করুন।</p>
-        <a id="manage-update-link" class="gradient-btn grad-indigo" href="#" target="_blank" rel="noopener" hidden>আপডেট করুন</a>
+        <h3 data-i18n="update_available_title">A new version is available</h3>
+        <p id="manage-update-text">Please update the app to get the latest data and features.</p>
+        <a id="manage-update-link" class="gradient-btn grad-indigo" href="#" target="_blank" rel="noopener" hidden data-i18n="update_now_btn">Update</a>
+        <button id="manage-guide-btn" class="gradient-btn grad-amber" type="button" data-i18n="guide_banner_btn">Having trouble installing? See how</button>
       </div>
+      <div class="info-card settings-card">
+        <div class="settings-row">
+          <span class="settings-label" data-i18n="settings_language">Language / ভাষা</span>
+          <span class="seg-control" role="group" aria-label="Language / ভাষা">
+            <button type="button" data-lang-choice="en">English</button>
+            <button type="button" data-lang-choice="bn">বাংলা</button>
+          </span>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label" data-i18n="settings_theme">Theme / থিম</span>
+          <span class="seg-control" role="group" aria-label="Theme / থিম">
+            <button type="button" data-theme-choice="dark" data-i18n="theme_dark">Dark</button>
+            <button type="button" data-theme-choice="light" data-i18n="theme_light">Light</button>
+          </span>
+        </div>
+      </div>
+      <button id="install-guide-card" class="info-card guide-card" type="button">
+        <span class="tile-icon grad-amber"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
+        <span class="guide-card-text">
+          <span class="guide-card-title" data-i18n="guide_card_title">Install guide</span>
+          <span class="guide-card-sub" data-i18n="guide_card_sub">What to do if a Play Protect warning appears</span>
+        </span>
+        <svg class="guide-card-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+      </button>
       <div class="manage-grid">
         <button class="manage-tile" type="button" id="tile-sync">
           <span class="tile-icon grad-emerald"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg></span>
-          <span class="tile-title">ডাটা সিঙ্ক</span><span class="tile-sub">সর্বশেষ তথ্য আনুন</span>
+          <span class="tile-title" data-i18n="data_sync">Data Sync</span><span class="tile-sub" data-i18n="tile_sync_sub">Get the latest information</span>
         </button>
         <button class="manage-tile" type="button" id="tile-guide">
           <span class="tile-icon grad-gold"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg></span>
-          <span class="tile-title">নির্দেশিকা</span><span class="tile-sub">ব্যবহারের নিয়ম</span>
+          <span class="tile-title" data-i18n="guide_tile">Guide</span><span class="tile-sub" data-i18n="guide_tile_sub">How to use</span>
         </button>
         <button class="manage-tile" type="button" id="tile-developer">
           <span class="tile-icon grad-indigo"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></svg></span>
-          <span class="tile-title">ডেভেলপার</span><span class="tile-sub">Anowar Hossain</span>
+          <span class="tile-title" data-i18n="developer_tile">Developer</span><span class="tile-sub">Anowar Hossain</span>
         </button>
         <button class="manage-tile" type="button" id="tile-share">
           <span class="tile-icon grad-cyan"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M18 16.08a2.92 2.92 0 0 0-1.96.77L8.91 12.7a3.27 3.27 0 0 0 0-1.39l7.12-4.11A2.99 2.99 0 1 0 15 5c0 .24.04.48.1.69l-7.1 4.11a2.99 2.99 0 1 0 0 4.4l7.12 4.16c-.05.21-.08.43-.08.66a2.92 2.92 0 1 0 2.96-2.94z"/></svg></span>
-          <span class="tile-title">অ্যাপ শেয়ার করুন</span><span class="tile-sub">লিংক পাঠান</span>
+          <span class="tile-title" data-i18n="share_tile">Share the app</span><span class="tile-sub" data-i18n="share_tile_sub">Send the link</span>
         </button>
         <button class="manage-tile" type="button" id="install-btn">
           <span class="tile-icon grad-purple"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
-          <span class="tile-title">অ্যাপ ইনস্টল করুন</span><span class="tile-sub">হোম স্ক্রিনে যোগ করুন</span>
+          <span class="tile-title" data-i18n="install_tile">Install the app</span><span class="tile-sub" data-i18n="install_tile_sub">Add to Home screen</span>
         </button>
         <button class="manage-tile" type="button" id="tile-welcome">
           <span class="tile-icon grad-amber"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2zm2.07-7.75-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26a1.99 1.99 0 1 0-2.83-2.83l-.91.9A3.99 3.99 0 1 1 15.07 11.25z"/></svg></span>
-          <span class="tile-title">স্বাগতম গাইড</span><span class="tile-sub">শুরুর নির্দেশনা</span>
+          <span class="tile-title" data-i18n="welcome_guide_tile">Welcome guide</span><span class="tile-sub" data-i18n="welcome_guide_sub">Getting started</span>
         </button>
       </div>
       <div class="info-card">
-        <h3>ডাটা তথ্য</h3>
+        <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted">সংস্করণ ১.০ · অফলাইনেও সেভ করা ডাটা চলবে</p>
+        <p class="info-muted"><span id="app-version">Web v35</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>
 </main>
 
-<nav class="pill-nav" aria-label="প্রধান নেভিগেশন">
+<nav class="pill-nav" aria-label="Main navigation" data-i18n-aria="aria_nav">
   <span id="nav-indicator" class="nav-indicator"></span>
   <button type="button" class="nav-tab active" data-view="home">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
-    <span>হোম</span>
+    <span data-i18n="nav_home">Home</span>
   </button>
   <button type="button" class="nav-tab" data-view="dialer">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="1.7"/><circle cx="12" cy="6.5" r="1.7"/><circle cx="17.5" cy="6.5" r="1.7"/><circle cx="6.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="17.5" cy="12" r="1.7"/><circle cx="6.5" cy="17.5" r="1.7"/><circle cx="12" cy="17.5" r="1.7"/><circle cx="17.5" cy="17.5" r="1.7"/></svg>
-    <span>ডায়ালার</span>
+    <span data-i18n="nav_dialer">Dialer</span>
   </button>
   <button type="button" class="nav-tab" data-view="gallery">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
-    <span>গ্যালারি</span>
+    <span data-i18n="nav_gallery">Gallery</span>
   </button>
   <button type="button" class="nav-tab" data-view="manage">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M10.5 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-5.6 9.5c.8-2.6 2.9-4 5.6-4 1.2 0 2.3.3 3.2.8.3-.9.8-1.7 1.5-2.3-1.3-1-3-1.5-4.7-1.5-2.7 0-8 1.3-8 4v2.5h2.4z"/><path d="M19.4 12.9a3.6 3.6 0 0 0 .1-.9 3.6 3.6 0 0 0-.1-.9l1.6-1.2-1.5-2.6-1.9.8a3.7 3.7 0 0 0-1.5-.9L15.8 5h-3l-.3 2.2a3.7 3.7 0 0 0-1.5.9l-1.9-.8L7.6 9.9l1.6 1.2a3.6 3.6 0 0 0-.1.9c0 .3 0 .6.1.9l-1.6 1.2 1.5 2.6 1.9-.8c.4.4.9.7 1.5.9l.3 2.2h3l.3-2.2c.6-.2 1.1-.5 1.5-.9l1.9.8 1.5-2.6-1.6-1.2zM14.3 14.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" transform="translate(2.5 3) scale(.82)"/></svg>
-    <span>আপডেট</span>
+    <span data-i18n="nav_manage">Update</span>
   </button>
 </nav>
 
@@ -510,9 +542,9 @@
       </div>
     </div>
     <div class="info-grid">
-      <div class="info-cell"><span class="info-label">নাম</span><span id="officer-modal-name2" class="info-value"></span></div>
-      <div class="info-cell"><span class="info-label">বিসিএস ব্যাচ</span><span id="officer-modal-batch" class="info-value"></span></div>
-      <div class="info-cell wide"><span class="info-label">পদবী ও বর্তমান কর্মস্থল</span><span id="officer-modal-post" class="info-value"></span></div>
+      <div class="info-cell"><span class="info-label" data-i18n="name_label">Name</span><span id="officer-modal-name2" class="info-value"></span></div>
+      <div class="info-cell"><span class="info-label" data-i18n="bcs_batch_label">BCS Batch</span><span id="officer-modal-batch" class="info-value"></span></div>
+      <div class="info-cell wide"><span class="info-label" data-i18n="post_label">Designation &amp; current posting</span><span id="officer-modal-post" class="info-value"></span></div>
     </div>
   </div>
 </div>
@@ -520,23 +552,23 @@
 <!-- FAQ dialog -->
 <div id="faq-overlay" class="overlay" hidden>
   <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="faq-title">
-    <h2 id="faq-title">অ্যাপ ব্যবহারবিধি</h2>
-    <p class="dialog-sub">প্রশ্নে ক্লিক করলে উত্তর দেখতে পাবেন</p>
+    <h2 id="faq-title" data-text-key="help_title">How to use the app</h2>
+    <p class="dialog-sub" data-i18n="faq_sub">Tap a question to see the answer</p>
     <div class="faq-item">
-      <button class="faq-q" type="button" data-faq="standby">Q- কিভাবে Standby পার্টির লিস্ট তৈরী করবেন?<span class="faq-chev">▾</span></button>
+      <button class="faq-q" type="button" data-faq="standby"><span data-i18n="faq_q1">Q- How do I create a Standby party list?</span><span class="faq-chev">▾</span></button>
       <div class="faq-a" id="faq-a-standby" hidden>
-        <p>স্ট্যান্ডবাই পার্টির প্রত্যেকের ব্রাশ নম্বরগুলো সিরিয়াল অনুযায়ী কমা (,) দিয়ে লিখুন, Day/Night ও নম্বর নির্বাচন করে জেনারেট বাটনে চাপ দিন। নিচের ছবিতে উদাহরণ দেখানো হলো:</p>
-        <img src="images/img_welcome_example.jpg" alt="স্ট্যান্ডবাই লিস্টের উদাহরণ" class="faq-img">
+        <p data-i18n="faq_a1">Write each standby member's brush number in serial order, separated by commas (,), choose Day/Night and the number, then tap Generate. See the example below:</p>
+        <img src="images/img_welcome_example.jpg" alt="Standby list example" data-i18n-alt="aria_standby_img" class="faq-img">
       </div>
     </div>
     <div class="faq-item">
-      <button class="faq-q" type="button" data-faq="features">Q- Apps টি দিয়ে কি কি করা যাবে?<span class="faq-chev">▾</span></button>
+      <button class="faq-q" type="button" data-faq="features"><span data-i18n="faq_q2">Q- What can I do with this app?</span><span class="faq-chev">▾</span></button>
       <div class="faq-a" id="faq-a-features" hidden>
         <ul class="faq-list">
-          <li>যেকোনো Force-এর নাম্বার খুঁজতে পারবেন।</li>
-          <li>যেকোনো ড্রাইভারের নাম্বার খুঁজতে পারবেন।</li>
-          <li>ডেমরা পুলিশ লাইনে কর্মরত যেকোনো পুলিশ সদস্যের BP নাম্বার খুঁজতে পারবেন।</li>
-          <li>যেকোনো ব্যক্তির রক্তের গ্রুপ খুঁজতে পারবেন।</li>
+          <li data-i18n="faq_a2_1">Find any force member's number.</li>
+          <li data-i18n="faq_a2_2">Find any driver's number.</li>
+          <li data-i18n="faq_a2_3">Find the BP number of any police member serving at Demra Police Lines.</li>
+          <li data-i18n="faq_a2_4">Find anyone's blood group.</li>
         </ul>
       </div>
     </div>
@@ -561,12 +593,12 @@
         <p id="dev-blood" class="dev-info-blood"></p>
       </div>
       <div class="dev-mobile-card">
-        <p class="dev-mobile-label">মোবাইল</p>
+        <p class="dev-mobile-label" data-i18n="mobile_label">Mobile</p>
         <div class="dev-mobile-row">
           <span id="dev-phone" class="dev-phone-num"></span>
           <div class="dev-mobile-btns">
-            <button id="dev-copy" class="dev-copy-btn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg>কপি</button>
-            <a id="dev-call" class="dev-call-btn" href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>কল</a>
+            <button id="dev-copy" class="dev-copy-btn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg><span data-i18n="copy">Copy</span></button>
+            <a id="dev-call" class="dev-call-btn" href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg><span data-i18n="call">Call</span></a>
           </div>
         </div>
       </div>
@@ -581,25 +613,25 @@
 <!-- Welcome guide dialog -->
 <div id="welcome-overlay" class="overlay" hidden>
   <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
-    <h2 id="welcome-title">স্বাগতম! POM</h2>
-    <p class="dialog-body">এই অ্যাপটি ডিএমপি, পিওএম-পূর্ব বিভাগ (ডেমরা), ঢাকা-এর দাপ্তরিক কাজের সুবিধার্থে তৈরি করা হয়েছে।</p>
-    <h3 class="dialog-h3">অ্যাপটির প্রধান সুবিধাসমূহ:</h3>
+    <h2 id="welcome-title" data-i18n="welcome_dialog_title">Welcome! POM</h2>
+    <p class="dialog-body" data-i18n="welcome_dialog_body">This app was made for the official work of DMP, POM-East Division (Demra), Dhaka.</p>
+    <h3 class="dialog-h3" data-i18n="welcome_dialog_h1">Main benefits of the app:</h3>
     <ul class="faq-list">
-      <li>যেকোনো ফোর্সের মোবাইল নম্বর ও তথ্য দ্রুত খুঁজে বের করা।</li>
-      <li>প্রয়োজনীয় ড্রাইভারদের মোবাইল নম্বর সহজেই সংগ্রহ করা।</li>
-      <li>মুহূর্তের মধ্যেই নির্ভুলভাবে স্ট্যান্ডবাই পার্টির সিরিয়াল লিস্ট তৈরি করা।</li>
+      <li data-i18n="welcome_dialog_li1">Quickly find any force member's mobile number and information.</li>
+      <li data-i18n="welcome_dialog_li2">Easily get the mobile numbers of drivers you need.</li>
+      <li data-i18n="welcome_dialog_li3">Create an accurate standby party serial list in moments.</li>
     </ul>
-    <h3 class="dialog-h3">লিস্ট জেনারেট করার নিয়ম:</h3>
-    <p class="dialog-body">স্ট্যান্ডবাই পার্টির প্রত্যেকের ব্রাশ নম্বরগুলো সিরিয়াল অনুযায়ী কমা (,) দিয়ে লিখুন, Day/Night ও নম্বর নির্বাচন করে জেনারেট বাটনে চাপ দিন। নিচের ছবিতে উদাহরণ দেখানো হলো:</p>
-    <img src="images/img_welcome_example.jpg" alt="উদাহরণ: কমা দিয়ে ব্রাশ নম্বর লিখে জেনারেট করুন" class="faq-img">
-    <p class="dialog-caption">উদাহরণ: কমা দিয়ে ব্রাশ নম্বর লিখে জেনারেট করুন</p>
-    <button id="welcome-close" class="gradient-btn grad-indigo dialog-main-btn" type="button">ঠিক আছে / শুরু করুন</button>
+    <h3 class="dialog-h3" data-i18n="welcome_dialog_h2">How to generate a list:</h3>
+    <p class="dialog-body" data-i18n="faq_a1">Write each standby member's brush number in serial order, separated by commas (,), choose Day/Night and the number, then tap Generate. See the example below:</p>
+    <img src="images/img_welcome_example.jpg" alt="Example: write brush numbers separated by commas, then generate" data-i18n-alt="aria_welcome_img" class="faq-img">
+    <p class="dialog-caption" data-i18n="welcome_dialog_caption">Example: write brush numbers separated by commas, then generate</p>
+    <button id="welcome-close" class="gradient-btn grad-indigo dialog-main-btn" type="button" data-i18n="welcome_dialog_btn">OK / Get started</button>
   </div>
 </div>
 
 <!-- Gallery zoom -->
 <div id="lightbox" class="lightbox" hidden>
-  <button id="lightbox-close" class="lightbox-close" type="button" aria-label="বন্ধ করুন">✕</button>
+  <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close" data-i18n-aria="aria_close">✕</button>
   <figure>
     <img id="lightbox-img" src="" alt="">
     <figcaption id="lightbox-cap"></figcaption>
@@ -610,21 +642,31 @@
 <div id="maintenance-overlay" class="maintenance" hidden>
   <div class="maintenance-card">
     <img src="icons/icon-192.png" alt="" width="56" height="56">
-    <h2>রক্ষণাবেক্ষণ চলছে</h2>
-    <p id="maintenance-text">অ্যাপটি সাময়িকভাবে রক্ষণাবেক্ষণে আছে। কিছুক্ষণ পর আবার চেষ্টা করুন।</p>
-    <button id="maintenance-retry" class="gradient-btn grad-indigo" type="button">আবার চেষ্টা করুন</button>
+    <h2 data-i18n="maintenance_title">Maintenance in progress</h2>
+    <p id="maintenance-text">The app is temporarily under maintenance. Please try again in a little while.</p>
+    <button id="maintenance-retry" class="gradient-btn grad-indigo" type="button" data-i18n="retry_btn">Try again</button>
   </div>
 </div>
 
 <!-- Update dialog -->
 <div id="update-dialog" class="overlay" hidden>
   <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="update-title">
-    <h2 id="update-title">নতুন সংস্করণ এসেছে</h2>
-    <p id="update-dialog-text" class="dialog-body">সর্বশেষ ডাটা ও সুবিধা পেতে অ্যাপটি আপডেট করুন।</p>
+    <h2 id="update-title" data-i18n="update_available_title">A new version is available</h2>
+    <p id="update-dialog-text" class="dialog-body">Please update the app to get the latest data and features.</p>
+    <button id="update-dialog-guide" class="gradient-btn grad-amber dialog-guide-btn" type="button" data-i18n="guide_banner_btn">Having trouble installing? See how</button>
     <div class="dialog-actions">
-      <button id="update-later" class="ghost-btn" type="button">পরে</button>
-      <a id="update-now" class="gradient-btn grad-indigo" href="#" target="_blank" rel="noopener" hidden>আপডেট করুন</a>
+      <button id="update-later" class="ghost-btn" type="button" data-i18n="later_btn">Later</button>
+      <a id="update-now" class="gradient-btn grad-indigo" href="#" target="_blank" rel="noopener" hidden data-i18n="update_now_btn">Update</a>
     </div>
+  </div>
+</div>
+
+<!-- Install guide (Play Protect) -->
+<div id="install-guide-overlay" class="overlay" hidden>
+  <div class="dialog-card guide-dialog" role="dialog" aria-modal="true" aria-labelledby="install-guide-title">
+    <h2 id="install-guide-title" data-i18n="guide_title">How to install?</h2>
+    <div id="install-guide-steps"></div>
+    <button id="install-guide-close" class="gradient-btn grad-indigo dialog-main-btn" type="button" data-i18n="guide_close">Got it</button>
   </div>
 </div>
 

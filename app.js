@@ -18,7 +18,7 @@ const SheetConfig = {
    with the deployed /exec URL to enable login pings + the admin list. */
 const LOGINS_URL = 'https://script.google.com/macros/s/AKfycbyX-W1q8LFGJRB4iYAB4f_3q-qGETEttoaD6Qt-PuUa8HvtxHoe2ZvBmwVxTrHtrJZW/exec';
 const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
-const WEB_VERSION = 1;
+const WEB_VERSION = 35; /* kept in sync with sw.js CACHE_NAME 'pomeast-v35' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -27,8 +27,26 @@ const APPLICANT_KEY = 'pomeast_applicant_v1';
 const APP_EDITS_KEY = 'pomeast_app_edits_v1';
 const APPLICATIONS_CACHE_KEY = 'pomeast_applications_v1';
 const EMERGENCY_CACHE_KEY = 'pomeast_emergency_v1';
-const MIN_MEMBERS_FLOOR = 100;
-const MIN_OFFICERS_FLOOR = 5;
+const MIN_MEMBERS_FLOOR = 800;
+const MIN_OFFICERS_FLOOR = 20;
+const LANG_KEY = 'pomeast_lang_v1';
+const THEME_KEY = 'pomeast_theme_v1';
+/* Sync safety: a fresh Sheet list must clear an absolute floor AND keep at
+   least 80% of the on-device count, so an accidental mass deletion in the
+   Sheet can never wipe the app's cache. */
+function passesSyncFloor(newCount, prevCount, floor) {
+  if (!(newCount >= floor)) return false;
+  if (prevCount > 0 && newCount < Math.ceil(prevCount * 0.8)) return false;
+  return true;
+}
+/* Web updates come from the service worker only. The Sheet `latest_version`
+   is the Android versionCode and must never drive a web banner; only
+   `min_version` (force update) is honoured on the web. */
+function evaluateWebUpdate(control) {
+  const minVersion = control && Number(control.min_version) ? Number(control.min_version) : 0;
+  const forced = minVersion > WEB_VERSION;
+  return { forced, needsUpdate: forced };
+}
 
 /* ---------------- Pure helpers (unit-tested) ---------------- */
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
@@ -37,6 +55,14 @@ function normalizeDigits(s) {
 }
 function toBnDigits(s) {
   return String(s == null ? '' : s).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]);
+}
+function normalizeLang(v) { return v === 'bn' ? 'bn' : 'en'; } /* English is the default */
+function normalizeTheme(v) { return v === 'light' ? 'light' : 'dark'; } /* navy Dark is the default */
+function fmtDigits(v, lang) {
+  return normalizeLang(lang) === 'bn' ? toBnDigits(v) : normalizeDigits(v);
+}
+function versionLabel(lang) {
+  return normalizeLang(lang) === 'bn' ? 'ওয়েব সংস্করণ ' + toBnDigits(WEB_VERSION) : 'Web v' + WEB_VERSION;
 }
 function digitsOnly(s) {
   return normalizeDigits(s).replace(/[^0-9]/g, '');
@@ -140,9 +166,15 @@ function mapOfficers(objects) {
 }
 /* Home welcome-card body text: Sheet control `welcome_text` wins when
    non-blank; blank/missing keeps this built-in text (never blanks the card). */
-const WELCOME_FALLBACK_TEXT = 'অ্যাপটি ব্যবহারের জন্য ধন্যবাদ, অ্যাপস-এর এখনো সম্পূর্ণ কাজ সম্পন্ন হয়নি। যেকোনো সমস্যা হলে App Developer-কে জানান।';
-function resolveWelcomeText(control) {
+const WELCOME_FALLBACK_TEXT = 'অ্যাপটি ব্যবহারের জন্য ধন্যবাদ। যেকোনো সমস্যা হলে ডেভেলপারকে জানান।';
+const WELCOME_TEXT_EN = 'Thank you for using the app. If you face any problem, please let the developer know.';
+function resolveWelcomeText(control, lang) {
   const t = control && control.welcome_text != null ? String(control.welcome_text).trim() : '';
+  if (lang != null && normalizeLang(lang) === 'en') {
+    /* English mode: the standard welcome line is translated; a custom
+       Sheet welcome_text is the owner's announcement and stays as written. */
+    return (t === '' || t === WELCOME_FALLBACK_TEXT) ? WELCOME_TEXT_EN : t;
+  }
   return t !== '' ? t : WELCOME_FALLBACK_TEXT;
 }
 /* News items live in one Sheet cell separated by " | ". */
@@ -150,8 +182,8 @@ function parseNewsItems(text) {
   return String(text == null ? '' : text).split('|').map((s) => s.trim()).filter((s) => s !== '');
 }
 /* Rotation order: welcome text first, then each news item, then loop. */
-function buildWelcomeItems(control) {
-  return [resolveWelcomeText(control), ...parseNewsItems(control && control.news_text)];
+function buildWelcomeItems(control, lang) {
+  return [resolveWelcomeText(control, lang), ...parseNewsItems(control && control.news_text)];
 }
 function nextWelcomeIndex(index, length) {
   return length > 0 ? (index + 1) % length : 0;
@@ -200,23 +232,45 @@ function memberMatchesDialer(member, digits) {
   if (digits.length >= 5 && digitsOnly(member.bp).includes(digits)) return true;
   return false;
 }
+/* Bengali spelling-variant folding for search matching only (stored data
+   is never changed): য়/য, ি/ী, ু/ূ, ঈ/ই, ণ/ন and ছ/স fold together so a
+   name typed in one spelling still finds the other. Applied to both the
+   query and the haystack; normalized hits score below exact hits. */
+function normalizeSearchText(s) {
+  return String(s == null ? '' : s)
+    .toLowerCase()
+    .replace(/[\u200c\u200d]/g, '')
+    .replace(/\u09af\u09bc/g, '\u09af') /* য় (য + ়) -> য */
+    .replace(/\u09df/g, '\u09af') /* য় -> য */
+    .replace(/\u09c0/g, '\u09bf') /* ী -> ি */
+    .replace(/\u09c2/g, '\u09c1') /* ূ -> ু */
+    .replace(/\u0988/g, '\u0987') /* ঈ -> ই */
+    .replace(/\u09a3/g, '\u09a8') /* ণ -> ন */
+    .replace(/\u099b/g, '\u09b8'); /* ছ -> স */
+}
 function searchMembers(members, rawQuery) {
   const q = String(rawQuery || '').trim().toLowerCase();
   if (!q) return members.slice();
   const qDigits = digitsOnly(q);
+  const nq = normalizeSearchText(q);
   const scored = [];
   for (const m of members) {
     const name = m.fullName.toLowerCase();
     const hay = [m.fullName, m.rank, m.comp, m.batchTag, m.joinDate, m.blood].join(' ').toLowerCase();
+    const nName = normalizeSearchText(m.fullName);
+    const nHay = normalizeSearchText(hay);
     let score = -1;
     if (name.startsWith(q)) score = 100;
-    else if (name.includes(q)) score = 80;
     else if (qDigits && digitsOnly(m.brush) === qDigits) score = 90;
+    else if (nq && nName.startsWith(nq)) score = 85;
+    else if (name.includes(q)) score = 80;
     else if (qDigits && digitsOnly(m.brush).includes(qDigits)) score = 70;
+    else if (nq && nName.includes(nq)) score = 65;
     else if (qDigits.length >= 3 && m.phones.some((p) => digitsOnly(p).includes(qDigits))) score = 60;
     else if (qDigits.length >= 5 && digitsOnly(m.bp).includes(qDigits)) score = 55;
     else if (m.blood && m.blood.toUpperCase() === q.toUpperCase()) score = 50;
     else if (hay.includes(q)) score = 40;
+    else if (nq && nHay.includes(nq)) score = 35;
     if (score >= 0) scored.push({ m, score });
   }
   scored.sort((a, b) => b.score - a.score);
@@ -337,6 +391,13 @@ const APPLICATIONS_FALLBACK = [
     extra: 'ছুটিকালীন ঠিকানা: {leaveAddress}\nছুটিকালীন মোবাইল: {leaveMobile}'
   }
 ];
+const APPLICATION_SUBTITLES_EN = {
+  'ration-uttolon': 'Permission to draw arrears ration',
+  'strir-ration': 'Family ration including wife',
+  'dari-onumoti': 'Permission to keep a beard',
+  'noimittik-chuti': 'Casual leave & leaving station',
+  'orjito-chuti': 'Earned leave approval'
+};
 const APPLICATION_SUBTITLES = {
   'ration-uttolon': 'বকেয়া মাসের রেশন তোলার অনুমতি',
   'strir-ration': 'স্ত্রীসহ পারিবারিক রেশন বরাদ্দ',
@@ -347,36 +408,36 @@ const APPLICATION_SUBTITLES = {
 /* Per-application extra form fields (common applicant + বরাবর fields are shared). */
 const APPLICATION_FIELDS = {
   'ration-uttolon': [
-    { key: 'arrearsMonth', label: 'বকেয়া মাস', type: 'text', def: '', placeholder: 'যেমন: সেপ্টেম্বর ২০২৬' },
-    { key: 'reason', label: 'কারণ (কীসে ব্যস্ত ছিলেন)', type: 'text', def: 'ডিউটিতে', wide: true }
+    { key: 'arrearsMonth', label: 'বকেয়া মাস', labelEn: 'Arrears month', type: 'text', def: '', placeholder: 'যেমন: সেপ্টেম্বর ২০২৬', placeholderEn: 'e.g. September 2026' },
+    { key: 'reason', label: 'কারণ (কীসে ব্যস্ত ছিলেন)', labelEn: 'Reason (what kept you busy)', type: 'text', def: 'ডিউটিতে', wide: true }
   ],
   'strir-ration': [
-    { key: 'wifeName', label: 'স্ত্রীর নাম', type: 'text', def: '', wide: true },
-    { key: 'marriageDate', label: 'বিয়ের তারিখ', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
-    { key: 'members', label: 'সদস্য সংখ্যা', type: 'number', def: '2' }
+    { key: 'wifeName', label: 'স্ত্রীর নাম', labelEn: "Wife's name", type: 'text', def: '', wide: true },
+    { key: 'marriageDate', label: 'বিয়ের তারিখ', labelEn: 'Date of marriage', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'members', label: 'সদস্য সংখ্যা', labelEn: 'Number of members', type: 'number', def: '2' }
   ],
   'dari-onumoti': [
-    { key: 'reason', label: 'কারণ', type: 'text', def: 'ধর্মীয় অনুশাসন পালনের নিমিত্তে', wide: true }
+    { key: 'reason', label: 'কারণ', labelEn: 'Reason', type: 'text', def: 'ধর্মীয় অনুশাসন পালনের নিমিত্তে', wide: true }
   ],
   'noimittik-chuti': [
-    { key: 'days', label: 'কত দিন', type: 'number', def: '3' },
-    { key: 'fromDate', label: 'তারিখ থেকে', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
-    { key: 'toDate', label: 'তারিখ পর্যন্ত', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
-    { key: 'reason', label: 'কারণ', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
-    { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', type: 'text', def: '', wide: true },
-    { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', type: 'tel', def: '' },
-    { key: 'usedCL', label: 'ইতোপূর্বে ভোগকৃত নৈমিত্তিক ছুটি (দিন)', type: 'number', def: '' },
-    { key: 'dueCL', label: 'প্রাপ্য ছুটি (দিন)', type: 'number', def: '' },
-    { key: 'dutyName', label: 'দায়িত্ব পালনকারীর নাম ও পদবী', type: 'text', def: '', wide: true }
+    { key: 'days', label: 'কত দিন', labelEn: 'Number of days', type: 'number', def: '3' },
+    { key: 'fromDate', label: 'তারিখ থেকে', labelEn: 'From date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'toDate', label: 'তারিখ পর্যন্ত', labelEn: 'To date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'reason', label: 'কারণ', labelEn: 'Reason', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
+    { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', labelEn: 'Address during leave', type: 'text', def: '', wide: true },
+    { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', labelEn: 'Mobile during leave', type: 'tel', def: '' },
+    { key: 'usedCL', label: 'ইতোপূর্বে ভোগকৃত নৈমিত্তিক ছুটি (দিন)', labelEn: 'Casual leave already taken (days)', type: 'number', def: '' },
+    { key: 'dueCL', label: 'প্রাপ্য ছুটি (দিন)', labelEn: 'Leave due (days)', type: 'number', def: '' },
+    { key: 'dutyName', label: 'দায়িত্ব পালনকারীর নাম ও পদবী', labelEn: 'Name & designation of duty substitute', type: 'text', def: '', wide: true }
   ],
   'orjito-chuti': [
-    { key: 'days', label: 'কত দিন', type: 'number', def: '10' },
-    { key: 'fromDate', label: 'তারিখ থেকে', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
-    { key: 'toDate', label: 'তারিখ পর্যন্ত', type: 'text', def: '', placeholder: 'দিন/মাস/বছর' },
-    { key: 'reason', label: 'কারণ', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
-    { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', type: 'text', def: '', wide: true },
-    { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', type: 'tel', def: '' },
-    { key: 'dueEL', label: 'প্রাপ্য অর্জিত ছুটির পরিমাণ (দিন)', type: 'number', def: '' }
+    { key: 'days', label: 'কত দিন', labelEn: 'Number of days', type: 'number', def: '10' },
+    { key: 'fromDate', label: 'তারিখ থেকে', labelEn: 'From date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'toDate', label: 'তারিখ পর্যন্ত', labelEn: 'To date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'reason', label: 'কারণ', labelEn: 'Reason', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
+    { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', labelEn: 'Address during leave', type: 'text', def: '', wide: true },
+    { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', labelEn: 'Mobile during leave', type: 'tel', def: '' },
+    { key: 'dueEL', label: 'প্রাপ্য অর্জিত ছুটির পরিমাণ (দিন)', labelEn: 'Earned leave due (days)', type: 'number', def: '' }
   ]
 };
 const BN_MONTH_NAMES = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
@@ -436,12 +497,28 @@ function buildTemplateValues(fields) {
     dutyName: get('dutyName'), dueEL: bnNum(get('dueEL'))
   };
 }
+/* Blank BP / company must never leave broken fragments in a letter:
+   "বিপি নং-," and ", -তে কর্মরত" are removed gracefully. */
+function cleanupLetterText(text, values) {
+  const v = values || {};
+  let out = String(text == null ? '' : text);
+  if (!String(v.bp == null ? '' : v.bp).trim()) {
+    out = out.replace(/বিপি নং-\s*,\s*/g, '');
+    out = out.replace(/,?\s*বিপি নং-\s*/g, '');
+  }
+  if (!String(v.company == null ? '' : v.company).trim()) {
+    out = out.replace(/,\s*-তে\s+/g, ' ');
+    out = out.replace(/-তে\s+/g, '');
+  }
+  return out.replace(/\s+,/g, ',').replace(/,\s*,/g, ',').replace(/ {2,}/g, ' ').replace(/\s+।/g, '।');
+}
 function substituteTemplate(text, values) {
   const v = values || {};
-  return String(text == null ? '' : text).replace(/\{([A-Za-z]+)\}/g, (m, key) => {
+  const filled = String(text == null ? '' : text).replace(/\{([A-Za-z]+)\}/g, (m, key) => {
     if (TEMPLATE_KEYS.includes(key)) return v[key] == null ? '' : String(v[key]);
     return m; /* unknown placeholder: leave as-is, never crash */
   });
+  return cleanupLetterText(filled, v);
 }
 function splitParagraphs(text) {
   return String(text == null ? '' : text)
@@ -671,9 +748,11 @@ function searchEmergency(list, rawQuery) {
   const q = String(rawQuery || '').trim().toLowerCase();
   if (!q) return (list || []).slice();
   const qDigits = digitsOnly(q);
+  const nq = normalizeSearchText(q);
   return (list || []).filter((e) => {
-    const hay = [e.title, e.category, e.note].join(' ').toLowerCase();
+    const hay = [e.title, e.category, e.note, e.unit || ''].join(' ').toLowerCase();
     if (hay.includes(q)) return true;
+    if (nq && normalizeSearchText(hay).includes(nq)) return true;
     if (qDigits && digitsOnly(e.number).includes(qDigits)) return true;
     return false;
   });
@@ -692,7 +771,7 @@ const TEXTS_FALLBACK = {
   tile_drivers_title: 'ড্রাইভার',
   tile_drivers_sub: 'নম্বর ও কল',
   tile_officers_title: 'সিনিয়র অফিসার',
-  tile_officers_sub: 'ডিকশনারি',
+  tile_officers_sub: 'পদবী ও কর্মস্থল',
   tile_abedon_title: 'আবেদন',
   tile_abedon_sub: 'আবেদনপত্র তৈরি',
   emergency_button_title: 'জরুরি নম্বর',
@@ -731,9 +810,330 @@ function mapTexts(objects) {
   }
   return out;
 }
-function resolveText(texts, key) {
+/* Built-in English for every Sheet-texts key. Bengali mode keeps the Sheet
+   (owner-editable) wording; English mode uses these strings. Letter-address
+   keys (borabor*) stay Bengali in both modes because the generated letter
+   itself is Bengali. */
+const TEXTS_EN = {
+  app_tagline: 'Public Order Management',
+  welcome_title: 'Welcome',
+  home_search_placeholder: 'Search (name, brush, BP, batch, blood)...',
+  home_search_card_title: 'Search members & all information',
+  home_search_card_sub: 'Search by name, brush, BP, mobile, batch and blood group together',
+  tile_standby_title: 'Standby',
+  tile_standby_sub: 'Serial list',
+  tile_drivers_title: 'Drivers',
+  tile_drivers_sub: 'Numbers & calls',
+  tile_officers_title: 'Senior Officers',
+  tile_officers_sub: 'Designation & posting',
+  tile_abedon_title: 'Applications',
+  tile_abedon_sub: 'Create application letters',
+  emergency_button_title: 'Emergency Numbers',
+  emergency_button_sub: 'Tap to call',
+  emergency_search_placeholder: 'Search by name or number',
+  emergency_empty: 'No number found',
+  gallery_title: 'Police Gallery',
+  gallery_subtitle: 'Memorable stories and photos — arranged by category',
+  abedon_list_title: 'Application Letters',
+  abedon_list_sub: 'Choose an application, fill in your details, download the PDF/JPG and print it',
+  borabor1: 'উপ-পুলিশ কমিশনার',
+  borabor2: 'পিওএম পূর্ব',
+  borabor3: 'ঢাকা মেট্রোপলিটন পুলিশ (ডিএমপি), ঢাকা।',
+  dev_name: 'Anowar Hossain',
+  dev_phone: '01847808803',
+  help_title: 'How to use the app',
+  help_body: 'From Home, search members by name, brush or BP number. In the Dialer, typing a number shows matching members. Emergency numbers can be called with one tap. From Applications, create application letters as PDF/JPG and print them. Data can be synced from the Update page.',
+  login_title: 'Bangladesh Police',
+  login_subtitle: 'Use your correct number',
+  login_mobile_placeholder: 'Mobile number',
+  login_brush_placeholder: 'Constable/brush number',
+  login_brush_hint: 'Use your constable/brush number as your password',
+  login_button: 'Login',
+  login_footer: 'For Bangladesh Police members only',
+  login_error: 'No Bangladesh Police information found for this. Please use the correct number.',
+  login_error_mobile: 'Please use a correct 11-digit mobile number.',
+  logout_button: 'Logout',
+  login_list_title: 'Login List'
+};
+function resolveText(texts, key, lang) {
+  if (lang != null && normalizeLang(lang) === 'en' && TEXTS_EN[key] != null) return TEXTS_EN[key];
   const v = texts && texts[key];
   return (typeof v === 'string' && v.trim()) ? v : (TEXTS_FALLBACK[key] || '');
+}
+/* Hardcoded UI chrome strings (everything outside the Sheet texts system).
+   Sheet data (names, ranks, companies, letter text, gallery write-ups,
+   emergency unit names) is never translated. */
+const UI_TEXTS = {
+  bn: {
+    sub_home: 'হোম', sub_dialer: 'ডায়ালার', sub_standby: 'স্ট্যান্ডবাই লিস্ট', sub_search: 'সার্চ',
+    sub_drivers: 'ড্রাইভার', sub_officers: 'সিনিয়র অফিসার', sub_gallery: 'গ্যালারি', sub_manage: 'তথ্য যোগ ও আপডেট',
+    sub_abedon: 'আবেদন', sub_abedon_form: 'আবেদনপত্র', sub_emergency: 'জরুরি নম্বর',
+    nav_home: 'হোম', nav_dialer: 'ডায়ালার', nav_gallery: 'গ্যালারি', nav_manage: 'আপডেট',
+    filter_all: 'সব', filter_officers: 'অফিসার', filter_si: 'এসআই', filter_asi: 'এএসআই', filter_nayek: 'নায়েক', filter_constable: 'কং',
+    mobile_label: 'মোবাইল', no_number: 'নম্বর নেই', copy: 'কপি', call: 'কল',
+    batch_prefix: 'ব্যাচ {b}', no_name: '(নাম নেই)', bp_label: 'বিপি নম্বর', blood_label: 'রক্তের গ্রুপ',
+    company_label: 'কোম্পানী', joined_label: 'যোগদান', driver_badge: 'ড্রাইঃ', code_label: 'কোড {c}',
+    members_drivers_counts: 'সদস্য {m} জন · ড্রাইভার {d} জন',
+    found_count: '{n} জন পাওয়া গেছে', show_more: 'আরও দেখান ({n})', officers_count: '{n} জন অফিসার',
+    numbers_count: '{n}টি নম্বর',
+    bcs_badge: 'বিসিএস {b} তম', officer_details: 'বিস্তারিত দেখুন', officer_kicker: 'অফিসার #{n}',
+    officer_bcs_suffix: ' · বিসিএস {b}', officer_batch_value: '{b} তম বিসিএস',
+    view_large: 'বড় করে দেখুন', all_categories: '← সব বিভাগ', gallery_fallback_cat: 'গ্যালারি',
+    dialer_placeholder: 'ব্রাশ, গাড়ির বা মোবাইল নম্বর চাপুন', call_now: 'কল করুন', call_now_num: 'কল করুন ({d})',
+    matched: 'মিলেছে', call_with_num: 'কল করুন · {n}', copy_number: 'নম্বর কপি করুন',
+    no_mobile_member: 'এই সদস্যের কোনো মোবাইল নম্বর সংরক্ষিত নেই', no_mobile_driver: 'এই ড্রাইভারের কোনো মোবাইল নম্বর সংরক্ষিত নেই',
+    blood_prefix: 'রক্ত: {b}', driver_sub: 'ড্রাইভার · গাড়ির নম্বর {c}', compact_driver_sub: 'ড্রাইঃ · গাড়ি {c}',
+    dialer_idle_title: 'স্মার্ট ব্রাশ ও গাড়ি ডায়ালার',
+    dialer_idle_body: 'নিচের ডায়ালপ্যাডে ব্রাশ নম্বর, গাড়ির নম্বর (কোড) বা মোবাইল নম্বর চাপলে সদস্য বা ড্রাইভারের নাম ও নম্বর দেখাবে এবং এক ট্যাপে কল করা যাবে।',
+    no_match_badge: 'মিল পাওয়া যায়নি', no_match_body: 'এই নম্বরে কোনো সদস্য বা গাড়ি পাওয়া যায়নি',
+    other_matches: 'অন্যান্য মিল ({n})', aria_call: 'কল করুন',
+    generate_btn: 'Generate ({n})', standby_people: '{n} জন', copy_list: 'কপি করুন · {h} ({n})',
+    list_copied: 'পুরো লিস্ট কপি হয়েছে', add_missing: 'যোগ করুন', standby_empty: 'কোনো নম্বর পাওয়া যায়নি',
+    add_missing_toast: 'ওয়েবে নতুন সদস্য যোগ করা যায় না — অ্যাডমিন Sheet থেকে আপডেট করুন',
+    data_sync: 'ডাটা সিঙ্ক', sync_now: 'সিঙ্ক করুন', online: 'অনলাইন', offline: 'অফলাইন',
+    last_sync: 'সর্বশেষ সিঙ্ক: {t}', never_synced: 'এখনো হয়নি',
+    data_version_line: 'ডাটা সংস্করণ: {v}', updated_suffix: ' · হালনাগাদ: {d}',
+    sync_not_configured: 'Sync লিংক বসানো হয়নি — সেভ করা ডাটা চলছে',
+    syncing: 'সিঙ্ক হচ্ছে…', data_updated: 'ডাটা আপডেট হয়েছে', data_current: 'ডাটা ইতিমধ্যে হালনাগাদ আছে',
+    sync_failed: 'সিঙ্ক হয়নি — সেভ করা ডাটা দেখানো হচ্ছে',
+    sync_link_missing: 'Sync লিংক এখনো বসানো হয়নি — সেভ করা ডাটা দেখানো হচ্ছে',
+    offline_saved_shown: 'ইন্টারনেট নেই — সেভ করা ডাটা দেখানো হচ্ছে',
+    data_info_title: 'ডাটা তথ্য', data_counts: 'সদস্য {m} জন · ড্রাইভার {d} জন · সিনিয়র অফিসার {o} জন',
+    offline_saved_line: 'অফলাইনেও সেভ করা ডাটা চলবে',
+    notice_title: 'নোটিশ', update_available_title: 'নতুন সংস্করণ এসেছে',
+    update_available_msg: 'সর্বশেষ ডাটা ও সুবিধা পেতে অ্যাপটি আপডেট করুন।',
+    update_now_btn: 'আপডেট করুন', later_btn: 'পরে', refresh_btn: 'রিফ্রেশ করুন',
+    sw_banner_text: 'নতুন সংস্করণ এসেছে — রিফ্রেশ করে আপডেট করুন।', sw_toast: 'নতুন সংস্করণ এসেছে',
+    tile_sync_sub: 'সর্বশেষ তথ্য আনুন', guide_tile: 'নির্দেশিকা', guide_tile_sub: 'ব্যবহারের নিয়ম',
+    developer_tile: 'ডেভেলপার', share_tile: 'অ্যাপ শেয়ার করুন', share_tile_sub: 'লিংক পাঠান',
+    install_tile: 'অ্যাপ ইনস্টল করুন', install_tile_sub: 'হোম স্ক্রিনে যোগ করুন',
+    welcome_guide_tile: 'স্বাগতম গাইড', welcome_guide_sub: 'শুরুর নির্দেশনা',
+    login_info_title: 'লগইন তথ্য', session_rank_brush: 'কং/{brush}',
+    admin_not_connected: 'লগইন তালিকার সার্ভার এখনো যুক্ত হয়নি।', admin_loading: 'তালিকা লোড হচ্ছে…',
+    admin_meta: 'মোট {r}টি লগইন রেকর্ড · মোট লগইন {t} বার', admin_login_times: 'লগইন {n} বার',
+    admin_empty: 'এখনো কেউ লগইন করেনি।', admin_failed: 'তালিকা আনা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+    refresh: 'রিফ্রেশ',
+    verifying: 'যাচাই হচ্ছে…', welcome_toast: 'স্বাগতম, {name}', logged_out: 'লগআউট হয়েছে',
+    login_wait: 'অনেকবার ভুল চেষ্টা হয়েছে। {s} সেকেন্ড পর আবার চেষ্টা করুন।',
+    login_welcome_title: 'ওয়েলকাম',
+    login_welcome_text: 'এই অ্যাপটি বাংলাদেশ পুলিশের পিওএম-এর বিভিন্ন কাজের সুবিধার জন্য তৈরি করা হয়েছে।',
+    login_dev_help: 'যেকোনো সমস্যার জন্য ডেভেলপারকে জানান', welcome_dev_btn: 'ডেভেলপারকে জানান',
+    abedon_note: 'তথ্য এই ফোনেই থাকে, কোথাও পাঠানো হয় না।',
+    abedon_form_sub: 'তথ্য পূরণ করুন — নিচে আবেদনপত্র তৈরি হচ্ছে',
+    subject_label: 'বিষয়', body_label: 'আবেদনের লেখা — চাইলে বদলে নিন',
+    reset_btn: 'মূল লেখায় ফিরুন', preview_label: 'প্রিভিউ',
+    pdf_btn: 'PDF ডাউনলোড', jpg_btn: 'JPG ডাউনলোড', print_btn: 'প্রিন্ট',
+    applicant_info: 'আবেদনকারীর তথ্য', borabor_title: 'বরাবর', application_info: 'আবেদনের তথ্য',
+    line_label: 'লাইন {n}', member_found: 'সদস্য পাওয়া গেছে: {name}',
+    required_toast: 'আগে "{label}" ঘরটি পূরণ করুন',
+    image_failed: 'ছবি তৈরি করা যায়নি', pdf_failed: 'PDF তৈরি করা যায়নি', print_failed: 'প্রিন্ট করা যায়নি',
+    restored_toast: 'মূল লেখায় ফিরে গেছে', abedon_default_sub: 'আবেদনপত্র তৈরি করুন',
+    field_brush: 'ব্রাশ নং', field_name: 'আবেদনকারীর নাম', field_rank: 'পদবী', field_bp: 'বিপি নং',
+    field_company: 'কোম্পানি', field_mobile: 'মোবাইল নং', field_date: 'তারিখ', date_placeholder: 'দিন/মাস/বছর',
+    em_back: '← সব ইউনিট', em_call_aria: '{title} নম্বরে কল করুন',
+    faq_sub: 'প্রশ্নে ক্লিক করলে উত্তর দেখতে পাবেন',
+    faq_q1: 'Q- কিভাবে Standby পার্টির লিস্ট তৈরী করবেন?',
+    faq_a1: 'স্ট্যান্ডবাই পার্টির প্রত্যেকের ব্রাশ নম্বরগুলো সিরিয়াল অনুযায়ী কমা (,) দিয়ে লিখুন, Day/Night ও নম্বর নির্বাচন করে জেনারেট বাটনে চাপ দিন। নিচের ছবিতে উদাহরণ দেখানো হলো:',
+    faq_q2: 'Q- Apps টি দিয়ে কি কি করা যাবে?',
+    faq_a2_1: 'যেকোনো Force-এর নাম্বার খুঁজতে পারবেন।',
+    faq_a2_2: 'যেকোনো ড্রাইভারের নাম্বার খুঁজতে পারবেন।',
+    faq_a2_3: 'ডেমরা পুলিশ লাইনে কর্মরত যেকোনো পুলিশ সদস্যের BP নাম্বার খুঁজতে পারবেন।',
+    faq_a2_4: 'যেকোনো ব্যক্তির রক্তের গ্রুপ খুঁজতে পারবেন।',
+    welcome_dialog_title: 'স্বাগতম! POM',
+    welcome_dialog_body: 'এই অ্যাপটি ডিএমপি, পিওএম-পূর্ব বিভাগ (ডেমরা), ঢাকা-এর দাপ্তরিক কাজের সুবিধার্থে তৈরি করা হয়েছে।',
+    welcome_dialog_h1: 'অ্যাপটির প্রধান সুবিধাসমূহ:',
+    welcome_dialog_li1: 'যেকোনো ফোর্সের মোবাইল নম্বর ও তথ্য দ্রুত খুঁজে বের করা।',
+    welcome_dialog_li2: 'প্রয়োজনীয় ড্রাইভারদের মোবাইল নম্বর সহজেই সংগ্রহ করা।',
+    welcome_dialog_li3: 'মুহূর্তের মধ্যেই নির্ভুলভাবে স্ট্যান্ডবাই পার্টির সিরিয়াল লিস্ট তৈরি করা।',
+    welcome_dialog_h2: 'লিস্ট জেনারেট করার নিয়ম:',
+    welcome_dialog_caption: 'উদাহরণ: কমা দিয়ে ব্রাশ নম্বর লিখে জেনারেট করুন',
+    welcome_dialog_btn: 'ঠিক আছে / শুরু করুন',
+    name_label: 'নাম', bcs_batch_label: 'বিসিএস ব্যাচ', post_label: 'পদবী ও বর্তমান কর্মস্থল',
+    dev_line1: 'কং/{brush} - মোবাঃ {phone}', dev_line2: '{comp}, BP- {bp}', dev_blood: 'Blood. {b}',
+    maintenance_title: 'রক্ষণাবেক্ষণ চলছে',
+    maintenance_default: 'অ্যাপটি সাময়িকভাবে রক্ষণাবেক্ষণে আছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+    retry_btn: 'আবার চেষ্টা করুন',
+    share_title: 'POM ডিরেক্টরি', share_text: 'POM ডিরেক্টরি অ্যাপ',
+    link_copied: 'অ্যাপের লিংক কপি হয়েছে', copy_failed: 'কপি করা যায়নি', number_copied: 'নম্বর কপি হয়েছে',
+    install_hint: 'ব্রাউজারের মেনু থেকে "Add to Home screen" / "Install app" বেছে নিন',
+    data_load_failed: 'ডাটা লোড করা যায়নি। ইন্টারনেট সংযোগ দিয়ে আবার খুলুন।',
+    faq_card_title: 'অ্যাপটি কিভাবে ব্যবহার করবেন?', faq_card_sub: 'প্রশ্ন ও উত্তর দেখতে এখানে ক্লিক করুন',
+    member_search_placeholder: 'নাম, ব্রাশ/বিপি, ব্যাচ (23A/25/26), মোবাইল, রক্ত',
+    driver_search_placeholder: 'নাম, কোড বা মোবাইল খুঁজুন',
+    officer_search_placeholder: 'নাম বা পদবি দিয়ে সার্চ করুন...',
+    standby_placeholder: 'ব্রাশ নম্বর লিখুন বা পেস্ট করুন\nযেমন: 38382, 37966, 9561',
+    dialpad_hint: 'ব্রাশ, গাড়ির বা মোবাইল নম্বর ডায়াল করুন', key_clear: 'মুছুন',
+    empty_member: 'কোনো সদস্য পাওয়া যায়নি।', empty_driver: 'কোনো ড্রাইভার পাওয়া যায়নি।', empty_officer: 'কোনো অফিসার পাওয়া যায়নি।',
+    aria_back_home: 'হোমে ফিরুন', aria_share: 'অ্যাপ শেয়ার করুন', aria_dev: 'ডেভেলপার পরিচিতি',
+    aria_help: 'অ্যাপ ব্যবহারবিধি', aria_close: 'বন্ধ করুন', aria_clear_number: 'নম্বর মুছুন',
+    aria_clear_search: 'সার্চ মুছুন', aria_backspace: 'একটি অক্ষর মুছুন', aria_shift: 'শিফট নির্বাচন',
+    aria_standby_number: 'স্ট্যান্ডবাই নম্বর', aria_minus: 'নম্বর কমান', aria_plus: 'নম্বর বাড়ান',
+    aria_eye: 'নম্বর দেখুন বা লুকান', aria_nav: 'প্রধান নেভিগেশন', aria_filter: 'পদবি ফিল্টার',
+    aria_developer_img: 'ডেভেলপার', aria_standby_img: 'স্ট্যান্ডবাই লিস্টের উদাহরণ', aria_mobile: 'মোবাইল নম্বর', aria_brush: 'কনস্টেবল/ব্রাশ নম্বর', aria_police_logo: 'বাংলাদেশ পুলিশ',
+    aria_welcome_img: 'উদাহরণ: কমা দিয়ে ব্রাশ নম্বর লিখে জেনারেট করুন',
+    settings_language: 'Language / ভাষা', settings_theme: 'Theme / থিম',
+    theme_dark: 'ডার্ক', theme_light: 'লাইট',
+    guide_title: 'কীভাবে ইনস্টল করবেন?',
+    guide_banner_btn: 'ইনস্টল করতে সমস্যা হলে এখানে দেখুন',
+    guide_card_title: 'ইনস্টল গাইড', guide_card_sub: 'Play Protect সতর্কবার্তা এলে কী করবেন',
+    guide_close: 'ঠিক আছে',
+    guide_step1: 'আপডেট বাটনে চাপ দিয়ে নতুন সংস্করণ ডাউনলোড করুন।',
+    guide_step2: 'ইনস্টলের সময় Play Protect-এর সতর্কবার্তা আসতে পারে — ভয় পাবেন না, এটা Google-এর সাধারণ যাচাই।',
+    guide_step3: '"আরও বিবরণ" (More details) লেখাটিতে চাপ দিন।',
+    guide_step4: '"তবুও ইনস্টল করুন" (Install anyway) বাটনে চাপ দিন।',
+    guide_step5: 'ইনস্টল শেষ হলে অ্যাপ খুলুন — আগের ডাটা ঠিক থাকবে।',
+    guide_svg_update: 'আপডেট', guide_svg_more: 'আরও বিবরণ', guide_svg_install: 'তবুও ইনস্টল করুন',
+    guide_svg_open: 'খুলুন', guide_svg_cancel: 'বাতিল'
+  },
+  en: {
+    sub_home: 'Home', sub_dialer: 'Dialer', sub_standby: 'Standby List', sub_search: 'Search',
+    sub_drivers: 'Drivers', sub_officers: 'Senior Officers', sub_gallery: 'Gallery', sub_manage: 'Data & Updates',
+    sub_abedon: 'Applications', sub_abedon_form: 'Application Letter', sub_emergency: 'Emergency Numbers',
+    nav_home: 'Home', nav_dialer: 'Dialer', nav_gallery: 'Gallery', nav_manage: 'Update',
+    filter_all: 'All', filter_officers: 'Officers', filter_si: 'SI', filter_asi: 'ASI', filter_nayek: 'Nayek', filter_constable: 'Constable',
+    mobile_label: 'Mobile', no_number: 'No number', copy: 'Copy', call: 'Call',
+    batch_prefix: 'Batch {b}', no_name: '(No name)', bp_label: 'BP Number', blood_label: 'Blood Group',
+    company_label: 'Company', joined_label: 'Joined', driver_badge: 'Driver', code_label: 'Code {c}',
+    members_drivers_counts: '{m} members · {d} drivers',
+    found_count: '{n} found', show_more: 'Show more ({n})', officers_count: '{n} officers',
+    numbers_count: '{n} numbers',
+    bcs_badge: '{b}th BCS', officer_details: 'View details', officer_kicker: 'Officer #{n}',
+    officer_bcs_suffix: ' · {b}th BCS', officer_batch_value: '{b}th BCS',
+    view_large: 'View larger', all_categories: '← All categories', gallery_fallback_cat: 'Gallery',
+    dialer_placeholder: 'Dial a brush, vehicle or mobile number', call_now: 'Call', call_now_num: 'Call ({d})',
+    matched: 'Matched', call_with_num: 'Call · {n}', copy_number: 'Copy number',
+    no_mobile_member: 'No mobile number is saved for this member', no_mobile_driver: 'No mobile number is saved for this driver',
+    blood_prefix: 'Blood: {b}', driver_sub: 'Driver · Vehicle no. {c}', compact_driver_sub: 'Driver · Vehicle {c}',
+    dialer_idle_title: 'Smart Brush & Vehicle Dialer',
+    dialer_idle_body: 'Dial a brush number, vehicle number (code) or mobile number on the keypad below to see the member or driver and call with one tap.',
+    no_match_badge: 'No match', no_match_body: 'No member or vehicle was found for this number',
+    other_matches: 'Other matches ({n})', aria_call: 'Call',
+    generate_btn: 'Generate ({n})', standby_people: '{n} people', copy_list: 'Copy · {h} ({n})',
+    list_copied: 'Full list copied', add_missing: 'Add', standby_empty: 'No numbers found',
+    add_missing_toast: 'New members cannot be added on the web — please update from the admin Sheet',
+    data_sync: 'Data Sync', sync_now: 'Sync now', online: 'Online', offline: 'Offline',
+    last_sync: 'Last sync: {t}', never_synced: 'Not yet',
+    data_version_line: 'Data version: {v}', updated_suffix: ' · Updated: {d}',
+    sync_not_configured: 'Sync link is not set — showing saved data',
+    syncing: 'Syncing…', data_updated: 'Data updated', data_current: 'Data is already up to date',
+    sync_failed: 'Sync failed — showing saved data',
+    sync_link_missing: 'Sync link is not set yet — showing saved data',
+    offline_saved_shown: 'No internet — showing saved data',
+    data_info_title: 'Data information', data_counts: '{m} members · {d} drivers · {o} senior officers',
+    offline_saved_line: 'Saved data also works offline',
+    notice_title: 'Notice', update_available_title: 'A new version is available',
+    update_available_msg: 'Please update the app to get the latest data and features.',
+    update_now_btn: 'Update', later_btn: 'Later', refresh_btn: 'Refresh',
+    sw_banner_text: 'A new version is available — refresh to update.', sw_toast: 'A new version is available',
+    tile_sync_sub: 'Get the latest information', guide_tile: 'Guide', guide_tile_sub: 'How to use',
+    developer_tile: 'Developer', share_tile: 'Share the app', share_tile_sub: 'Send the link',
+    install_tile: 'Install the app', install_tile_sub: 'Add to Home screen',
+    welcome_guide_tile: 'Welcome guide', welcome_guide_sub: 'Getting started',
+    login_info_title: 'Login information', session_rank_brush: 'Constable/{brush}',
+    admin_not_connected: 'The login-list server is not connected yet.', admin_loading: 'Loading list…',
+    admin_meta: '{r} login records · {t} logins in total', admin_login_times: '{n} logins',
+    admin_empty: 'Nobody has logged in yet.', admin_failed: 'Could not load the list. Check your internet connection and try again.',
+    refresh: 'Refresh',
+    verifying: 'Verifying…', welcome_toast: 'Welcome, {name}', logged_out: 'Logged out',
+    login_wait: 'Too many failed attempts. Please try again in {s} seconds.',
+    login_welcome_title: 'Welcome',
+    login_welcome_text: 'This app is made for the convenience of Bangladesh Police POM work.',
+    login_dev_help: 'For any problem, contact the developer', welcome_dev_btn: 'Contact the developer',
+    abedon_note: 'Your information stays on this phone and is not sent anywhere.',
+    abedon_form_sub: 'Fill in your details — the application is being prepared below',
+    subject_label: 'Subject', body_label: 'Application text — edit if you wish',
+    reset_btn: 'Restore original text', preview_label: 'Preview',
+    pdf_btn: 'Download PDF', jpg_btn: 'Download JPG', print_btn: 'Print',
+    applicant_info: 'Applicant information', borabor_title: 'To', application_info: 'Application details',
+    line_label: 'Line {n}', member_found: 'Member found: {name}',
+    required_toast: 'Please fill in the "{label}" field first',
+    image_failed: 'Could not create the image', pdf_failed: 'Could not create the PDF', print_failed: 'Could not print',
+    restored_toast: 'Restored to the original text', abedon_default_sub: 'Create an application letter',
+    field_brush: 'Brush No.', field_name: 'Applicant name', field_rank: 'Designation', field_bp: 'BP No.',
+    field_company: 'Company', field_mobile: 'Mobile No.', field_date: 'Date', date_placeholder: 'DD/MM/YYYY',
+    em_back: '← All units', em_call_aria: 'Call {title}',
+    faq_sub: 'Tap a question to see the answer',
+    faq_q1: 'Q- How do I create a Standby party list?',
+    faq_a1: 'Write each standby member\'s brush number in serial order, separated by commas (,), choose Day/Night and the number, then tap Generate. See the example below:',
+    faq_q2: 'Q- What can I do with this app?',
+    faq_a2_1: 'Find any force member\'s number.',
+    faq_a2_2: 'Find any driver\'s number.',
+    faq_a2_3: 'Find the BP number of any police member serving at Demra Police Lines.',
+    faq_a2_4: 'Find anyone\'s blood group.',
+    welcome_dialog_title: 'Welcome! POM',
+    welcome_dialog_body: 'This app was made for the official work of DMP, POM-East Division (Demra), Dhaka.',
+    welcome_dialog_h1: 'Main benefits of the app:',
+    welcome_dialog_li1: 'Quickly find any force member\'s mobile number and information.',
+    welcome_dialog_li2: 'Easily get the mobile numbers of drivers you need.',
+    welcome_dialog_li3: 'Create an accurate standby party serial list in moments.',
+    welcome_dialog_h2: 'How to generate a list:',
+    welcome_dialog_caption: 'Example: write brush numbers separated by commas, then generate',
+    welcome_dialog_btn: 'OK / Get started',
+    name_label: 'Name', bcs_batch_label: 'BCS Batch', post_label: 'Designation & current posting',
+    dev_line1: 'Constable/{brush} · Mobile: {phone}', dev_line2: '{comp}, BP- {bp}', dev_blood: 'Blood. {b}',
+    maintenance_title: 'Maintenance in progress',
+    maintenance_default: 'The app is temporarily under maintenance. Please try again in a little while.',
+    retry_btn: 'Try again',
+    share_title: 'POM Directory', share_text: 'POM Directory app',
+    link_copied: 'App link copied', copy_failed: 'Could not copy', number_copied: 'Number copied',
+    install_hint: 'Choose "Add to Home screen" / "Install app" from your browser menu',
+    data_load_failed: 'Could not load data. Please open again with an internet connection.',
+    faq_card_title: 'How do you use the app?', faq_card_sub: 'Tap here to see questions & answers',
+    member_search_placeholder: 'Name, brush/BP, batch (23A/25/26), mobile, blood',
+    driver_search_placeholder: 'Search by name, code or mobile',
+    officer_search_placeholder: 'Search by name or designation...',
+    standby_placeholder: 'Write or paste brush numbers\ne.g. 38382, 37966, 9561',
+    dialpad_hint: 'Dial a brush, vehicle or mobile number', key_clear: 'Clear',
+    empty_member: 'No member found.', empty_driver: 'No driver found.', empty_officer: 'No officer found.',
+    aria_back_home: 'Back to home', aria_share: 'Share the app', aria_dev: 'Developer profile',
+    aria_help: 'How to use the app', aria_close: 'Close', aria_clear_number: 'Clear number',
+    aria_clear_search: 'Clear search', aria_backspace: 'Delete one character', aria_shift: 'Choose shift',
+    aria_standby_number: 'Standby number', aria_minus: 'Decrease number', aria_plus: 'Increase number',
+    aria_eye: 'Show or hide the number', aria_nav: 'Main navigation', aria_filter: 'Designation filter',
+    aria_developer_img: 'Developer', aria_standby_img: 'Standby list example', aria_mobile: 'Mobile number', aria_brush: 'Constable/brush number', aria_police_logo: 'Bangladesh Police',
+    aria_welcome_img: 'Example: write brush numbers separated by commas, then generate',
+    settings_language: 'Language / ভাষা', settings_theme: 'Theme / থিম',
+    theme_dark: 'Dark', theme_light: 'Light',
+    guide_title: 'How to install?',
+    guide_banner_btn: 'Having trouble installing? See how',
+    guide_card_title: 'Install guide', guide_card_sub: 'What to do if a Play Protect warning appears',
+    guide_close: 'Got it',
+    guide_step1: 'Tap the Update button to download the new version.',
+    guide_step2: 'During installation, a Play Protect warning may appear — do not worry, it is a normal Google check.',
+    guide_step3: 'Tap "More details".',
+    guide_step4: 'Tap the "Install anyway" button.',
+    guide_step5: 'When installation finishes, open the app — your previous data will remain intact.',
+    guide_svg_update: 'Update', guide_svg_more: 'More details', guide_svg_install: 'Install anyway',
+    guide_svg_open: 'Open', guide_svg_cancel: 'Cancel'
+  }
+};
+const EMERGENCY_CATEGORY_EN = {
+  'জরুরি সেবা': 'Emergency Services', 'স্বাস্থ্য': 'Health', 'সরকারি সেবা': 'Government Services',
+  'পুলিশ কন্ট্রোল রুম': 'Police Control Rooms', 'ডিএমপি কন্ট্রোল রুম': 'DMP Control Room',
+  'ডেমরা থানা': 'Demra Police Station', 'POM': 'POM', 'থানার ওসি (ডিএমপি)': 'Police Station OCs (DMP)',
+  'পুলিশ হাসপাতাল': 'Police Hospital', 'পুলিশ ইউনিট': 'Police Units', 'অন্যান্য': 'Other'
+};
+const GALLERY_CATEGORY_SUB_EN = {
+  'DMP': 'Dhaka Metropolitan Police, Dhaka', 'POM EAST': 'Dhaka Metropolitan Police',
+  'PHQ': 'Police Headquarters, Dhaka', 'SRB': 'Special Response Battalion',
+  'CID': 'Criminal Investigation Department, Bangladesh Police', 'SB': 'Special Branch, Bangladesh Police',
+  'APBn': 'Armed Police Battalion, Bangladesh Police', 'PBI': 'Police Bureau of Investigation',
+  'ATU': 'Anti Terrorism Unit', 'Tourist Police': 'Tourist Police',
+  'Highway Police': 'Highway Police — Bangladesh Police', 'River Police': 'River Police — Bangladesh Police',
+  'Railway Police': 'Railway Police — Bangladesh Police', 'BPA': 'Bangladesh Police Academy, Sardah',
+  'RAJARBAG': 'Rajarbag Police Lines, Dhaka'
+};
+function uiText(lang, key, vars) {
+  const l = lang == null ? 'bn' : normalizeLang(lang);
+  let s = (UI_TEXTS[l] && UI_TEXTS[l][key]) || UI_TEXTS.bn[key] || key;
+  if (vars) {
+    for (const k of Object.keys(vars)) s = s.split('{' + k + '}').join(String(vars[k]));
+  }
+  return s;
+}
+function emergencyCategoryLabel(category, lang) {
+  if (lang != null && normalizeLang(lang) === 'en' && EMERGENCY_CATEGORY_EN[category]) return EMERGENCY_CATEGORY_EN[category];
+  return category;
 }
 /* ---------------- Member login (pure helpers, unit-tested) ---------------- */
 function normalizeMobileInput(raw) {
@@ -791,8 +1191,30 @@ function sortLoginRows(rows) {
     return tb - ta;
   });
 }
+/* Soft login attempt limiting: 5 consecutive failures -> 30-second wait.
+   The record ({fails, lockUntil}) is persisted on-device; a successful
+   login resets it. The either-field login rule itself is unchanged. */
+const LOGIN_MAX_FAILURES = 5;
+const LOGIN_LOCK_MS = 30000;
+function loginLockRemainingMs(record, now) {
+  const lockUntil = record && Number(record.lockUntil) ? Number(record.lockUntil) : 0;
+  return Math.max(0, lockUntil - (now == null ? Date.now() : now));
+}
+function recordLoginFailure(record, now) {
+  const t = now == null ? Date.now() : now;
+  const fails = ((record && Number(record.fails)) || 0) + 1;
+  return {
+    fails,
+    lockUntil: fails >= LOGIN_MAX_FAILURES ? t + LOGIN_LOCK_MS : ((record && Number(record.lockUntil)) || 0)
+  };
+}
+function recordLoginSuccess() { return { fails: 0, lockUntil: 0 }; }
+function loginWaitMessage(lang, remainingMs) {
+  const s = Math.max(1, Math.ceil((remainingMs || 0) / 1000));
+  return uiText(lang, 'login_wait', { s: fmtDigits(s, lang) });
+}
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -811,17 +1233,67 @@ if (typeof document !== 'undefined') {
     gallery: { openCategory: null },
     session: null
   };
-  const SUBTITLES = {
-    home: 'হোম', dialer: 'ডায়ালার', standby: 'স্ট্যান্ডবাই লিস্ট', search: 'সার্চ',
-    drivers: 'ড্রাইভার', officers: 'সিনিয়র অফিসার ডিকশনারি', gallery: 'গ্যালারি', manage: 'তথ্য যোগ ও আপডেট',
-    abedon: 'আবেদন', 'abedon-form': 'আবেদনপত্র', emergency: 'জরুরি নম্বর'
-  };
+  function readPref(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
+  state.lang = normalizeLang(readPref(LANG_KEY)); /* English default on first open */
+  state.theme = normalizeTheme(readPref(THEME_KEY)); /* navy Dark default */
+  function L(key, vars) { return uiText(state.lang, key, vars); }
+  function D(v) { return fmtDigits(v, state.lang); }
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    document.querySelectorAll('[data-theme-choice]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-theme-choice') === state.theme);
+      b.setAttribute('aria-pressed', b.getAttribute('data-theme-choice') === state.theme ? 'true' : 'false');
+    });
+    const mc = document.querySelector('meta[name="theme-color"]');
+    if (mc) mc.setAttribute('content', state.theme === 'light' ? '#F7F9FF' : '#151730');
+  }
+  function setTheme(th) {
+    state.theme = normalizeTheme(th);
+    try { localStorage.setItem(THEME_KEY, state.theme); } catch (e) {}
+    applyTheme();
+  }
+  function subtitleFor(view) { return L('sub_' + String(view || 'home').replace('-', '_')); }
+  function applyLanguage() {
+    document.documentElement.lang = state.lang;
+    document.title = L('share_title');
+    document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = L(el.getAttribute('data-i18n')); });
+    document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = L(el.getAttribute('data-i18n-ph')); });
+    document.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', L(el.getAttribute('data-i18n-aria'))); });
+    document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.setAttribute('title', L(el.getAttribute('data-i18n-title'))); });
+    document.querySelectorAll('[data-i18n-alt]').forEach((el) => { el.setAttribute('alt', L(el.getAttribute('data-i18n-alt'))); });
+    document.querySelectorAll('[data-lang-choice]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-lang-choice') === state.lang);
+      b.setAttribute('aria-pressed', b.getAttribute('data-lang-choice') === state.lang ? 'true' : 'false');
+    });
+    const netLabel = $('net-label');
+    if (netLabel) netLabel.textContent = (typeof navigator === 'undefined' || navigator.onLine !== false) ? L('online') : L('offline');
+    applyTexts();
+    renderFilters();
+    renderAll();
+    renderEmergency();
+    renderSessionArea();
+    applyControl();
+    renderInstallGuide();
+    const sub = $('top-subtitle'); if (sub) sub.textContent = subtitleFor(state.view);
+    if (state.abedon.currentId && $('abedon-fields') && $('abedon-fields').children.length) {
+      state.abedon.fieldValues[state.abedon.currentId] = collectAbedonFields();
+      buildAbedonForm();
+    }
+    refreshLoginLockUi();
+  }
+  function setLang(l) {
+    state.lang = normalizeLang(l);
+    try { localStorage.setItem(LANG_KEY, state.lang); } catch (e) {}
+    applyLanguage();
+  }
   const PRIMARY_TABS = ['home', 'dialer', 'gallery', 'manage'];
   const VIEWS = ['home', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'abedon', 'abedon-form', 'emergency'];
-  const MEMBER_FILTERS = [
-    { key: 'ALL', label: 'সব' }, { key: 'OFFICERS', label: 'অফিসার' }, { key: 'SI', label: 'এসআই' },
-    { key: 'ASI', label: 'এএসআই' }, { key: 'NAYEK', label: 'নায়েক' }, { key: 'CONSTABLE', label: 'কং' }
-  ];
+  function memberFilters() {
+    return [
+      { key: 'ALL', label: L('filter_all') }, { key: 'OFFICERS', label: L('filter_officers') }, { key: 'SI', label: L('filter_si') },
+      { key: 'ASI', label: L('filter_asi') }, { key: 'NAYEK', label: L('filter_nayek') }, { key: 'CONSTABLE', label: L('filter_constable') }
+    ];
+  }
   /* Gallery order: DC sir, Saidul, Demra campus. The developer profile is
      intentionally not a gallery entry; it remains available via its dialog. */
   const GALLERY = [
@@ -1508,12 +1980,12 @@ if (typeof document !== 'undefined') {
   }
   function fmtTime(ts) {
     if (!ts) return '—';
-    try { return new Date(ts).toLocaleString('bn-BD', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
+    try { return new Date(ts).toLocaleString(state.lang === 'bn' ? 'bn-BD' : 'en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
     catch (e) { return new Date(ts).toLocaleString(); }
   }
   async function copyText(text, okMsg) {
-    try { await navigator.clipboard.writeText(text); toast(okMsg || 'নম্বর কপি হয়েছে'); }
-    catch (e) { toast('কপি করা যায়নি'); }
+    try { await navigator.clipboard.writeText(text); toast(okMsg || L('number_copied')); }
+    catch (e) { toast(L('copy_failed')); }
   }
   function initials(name) {
     const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
@@ -1573,18 +2045,18 @@ if (typeof document !== 'undefined') {
   /* ----- shared card pieces ----- */
   function phoneBox(phones) {
     if (!phones || phones.length === 0) {
-      return '<div class="phone-box"><div class="phone-box-label">মোবাইল</div><span class="no-phone">নম্বর নেই</span></div>';
+      return '<div class="phone-box"><div class="phone-box-label">' + L('mobile_label') + '</div><span class="no-phone">' + L('no_number') + '</span></div>';
     }
     const rows = phones.map((p) =>
       `<div class="phone-row"><span class="phone-num">${esc(p)}</span>` +
-      `<button type="button" class="mini-chip" data-copy="${esc(p)}">${copySvg}কপি</button>` +
-      `<a class="mini-chip call" href="tel:${esc(p)}">${callSvg}কল</a></div>`
+      `<button type="button" class="mini-chip" data-copy="${esc(p)}">${copySvg}${L('copy')}</button>` +
+      `<a class="mini-chip call" href="tel:${esc(p)}">${callSvg}${L('call')}</a></div>`
     ).join('');
-    return `<div class="phone-box"><div class="phone-box-label">মোবাইল</div>${rows}</div>`;
+    return `<div class="phone-box"><div class="phone-box-label">${L('mobile_label')}</div>${rows}</div>`;
   }
   function bindCopyButtons(root) {
     root.querySelectorAll('[data-copy]').forEach((b) => {
-      b.addEventListener('click', () => copyText(b.getAttribute('data-copy'), 'নম্বর কপি হয়েছে'));
+      b.addEventListener('click', () => copyText(b.getAttribute('data-copy'), L('number_copied')));
     });
   }
   function infoCell(label, value, isBlood) {
@@ -1592,21 +2064,21 @@ if (typeof document !== 'undefined') {
   }
   function rankBrushLabel(m) {
     // The constable number IS the brush number — always shown combined, e.g. কং/৯৪৫২.
-    if (m.brush) return m.rank ? m.rank + '/' + toBnDigits(m.brush) : toBnDigits(m.brush);
+    if (m.brush) return m.rank ? m.rank + '/' + D(m.brush) : D(m.brush);
     return m.rank || '—';
   }
   function memberCard(m) {
     const pair = rankAccentPair(m.rank);
     const badge = `<span class="rank-badge" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(rankBrushLabel(m))}</span>`;
-    const batch = m.batchTag ? `ব্যাচ ${esc(m.batchTag)}` : '';
+    const batch = m.batchTag ? L('batch_prefix', { b: D(m.batchTag) }) : '';
     return `<article class="card">
       <div class="card-top">${badge}<span class="card-brush">${esc(batch)}</span></div>
-      <h3 class="card-name">${esc(m.fullName || '(নাম নেই)')}</h3>
+      <h3 class="card-name">${esc(m.fullName || L('no_name'))}</h3>
       <div class="info-grid">
-        ${infoCell('বিপি নম্বর', m.bp ? toBnDigits(m.bp) : '')}
-        ${infoCell('রক্তের গ্রুপ', m.blood, Boolean(m.blood))}
-        ${infoCell('কোম্পানী', m.comp)}
-        ${infoCell('যোগদান', m.joinDate)}
+        ${infoCell(L('bp_label'), m.bp ? D(m.bp) : '')}
+        ${infoCell(L('blood_label'), m.blood, Boolean(m.blood))}
+        ${infoCell(L('company_label'), m.comp)}
+        ${infoCell(L('joined_label'), m.joinDate ? D(m.joinDate) : '')}
       </div>
       ${phoneBox(m.phones)}
     </article>`;
@@ -1614,14 +2086,14 @@ if (typeof document !== 'undefined') {
   function driverCard(dr) {
     const type = dr.type ? `<p class="card-type">${esc(dr.type)}</p>` : '';
     return `<article class="card">
-      <div class="card-top"><span class="rank-badge grad-purple">ড্রাইঃ</span><span class="card-brush">কোড ${esc(toBnDigits(dr.code))}</span></div>
-      <h3 class="card-name">${esc(dr.name || '(নাম নেই)')}</h3>${type}
+      <div class="card-top"><span class="rank-badge grad-purple">${L('driver_badge')}</span><span class="card-brush">${esc(L('code_label', { c: D(dr.code) }))}</span></div>
+      <h3 class="card-name">${esc(dr.name || L('no_name'))}</h3>${type}
       ${phoneBox(dr.phones)}
     </article>`;
   }
   /* ----- home ----- */
   function renderHome() {
-    $('welcome-counts').textContent = `সদস্য ${toBnDigits(state.data.members.length)} জন · ড্রাইভার ${toBnDigits(state.data.drivers.length)} জন`;
+    $('welcome-counts').textContent = L('members_drivers_counts', { m: D(state.data.members.length), d: D(state.data.drivers.length) });
     setupWelcomeRotation();
   }
   /* ----- welcome card rotation: welcome text <-> news items -----
@@ -1642,7 +2114,7 @@ if (typeof document !== 'undefined') {
     if (document.hidden) return true;
     const home = $('view-home');
     if (!home || !home.classList.contains('active')) return true;
-    return ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay', 'maintenance-overlay']
+    return ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay', 'maintenance-overlay', 'install-guide-overlay']
       .some((id) => { const el = $(id); return el && !el.hidden; });
   }
   function scheduleWelcome(ms) {
@@ -1695,7 +2167,7 @@ if (typeof document !== 'undefined') {
   function setupWelcomeRotation() {
     const vp = $('welcome-rotator');
     if (!vp) return;
-    const items = buildWelcomeItems(state.control);
+    const items = buildWelcomeItems(state.control, state.lang);
     const key = items.join('\u0001');
     if (key === welcomeRot.key) return;
     welcomeRot.key = key; welcomeRot.items = items; welcomeRot.index = 0; welcomeRot.animating = false;
@@ -1735,7 +2207,7 @@ if (typeof document !== 'undefined') {
   }
   /* ----- search (members) ----- */
   function renderFilters() {
-    $('member-filters').innerHTML = MEMBER_FILTERS.map((f) =>
+    $('member-filters').innerHTML = memberFilters().map((f) =>
       `<button type="button" class="filter-chip${state.memberFilter === f.key ? ' active' : ''}" data-filter="${f.key}">${esc(f.label)}</button>`
     ).join('');
     $('member-filters').querySelectorAll('[data-filter]').forEach((el) => {
@@ -1751,60 +2223,64 @@ if (typeof document !== 'undefined') {
     const shown = results.slice(0, state.memberShown);
     $('member-list').innerHTML = shown.map(memberCard).join('');
     bindCopyButtons($('member-list'));
-    $('member-count').textContent = `${toBnDigits(results.length)} জন পাওয়া গেছে`;
+    $('member-count').textContent = L('found_count', { n: D(results.length) });
     const more = $('member-more');
     more.hidden = results.length <= state.memberShown;
-    if (!more.hidden) more.textContent = `আরও দেখান (${toBnDigits(results.length - state.memberShown)})`;
+    if (!more.hidden) more.textContent = L('show_more', { n: D(results.length - state.memberShown) });
     $('member-empty').hidden = results.length !== 0;
   }
   /* ----- drivers ----- */
   function renderDrivers() {
     const q = state.driverQuery.trim().toLowerCase();
     const qd = digitsOnly(q);
+    const nq = normalizeSearchText(q);
     const list = state.data.drivers.filter((dr) => {
       if (!q) return true;
       return dr.name.toLowerCase().includes(q) || dr.type.toLowerCase().includes(q) ||
+        (nq && (normalizeSearchText(dr.name).includes(nq) || normalizeSearchText(dr.type).includes(nq))) ||
         (qd && (digitsOnly(dr.code).includes(qd) || dr.phones.some((p) => digitsOnly(p).includes(qd))));
     });
     $('driver-list').innerHTML = list.map(driverCard).join('');
     bindCopyButtons($('driver-list'));
-    $('driver-count').textContent = `${toBnDigits(list.length)} জন পাওয়া গেছে`;
+    $('driver-count').textContent = L('found_count', { n: D(list.length) });
     $('driver-empty').hidden = list.length !== 0;
   }
   /* ----- officers ----- */
   function renderOfficers() {
     const q = state.officerQuery.trim().toLowerCase();
     const qd = digitsOnly(q);
+    const nq = normalizeSearchText(q);
     const list = state.data.officers.filter((o) => {
       if (!q) return true;
       return o.name.toLowerCase().includes(q) || o.designationAndPosting.toLowerCase().includes(q) ||
+        (nq && (normalizeSearchText(o.name).includes(nq) || normalizeSearchText(o.designationAndPosting).includes(nq))) ||
         o.bcsBatch.includes(q) || (qd && normalizeDigits(o.bcsBatch).includes(qd));
     });
     $('officer-list').innerHTML = list.map((o) =>
       `<button type="button" class="card officer-card" data-officer="${esc(o.id)}">
-        <span class="officer-serial">${esc(toBnDigits(o.serial))}</span>
+        <span class="officer-serial">${esc(D(o.serial))}</span>
         <span class="officer-main">
           <span class="officer-name">${esc(o.name)}</span><br>
-          ${o.bcsBatch ? `<span class="officer-badge">বিসিএস ${esc(o.bcsBatch)} তম</span>` : ''}
+          ${o.bcsBatch ? `<span class="officer-badge">${esc(L('bcs_badge', { b: D(o.bcsBatch) }))}</span>` : ''}
           <span class="officer-post">${esc(o.designationAndPosting)}</span>
-          <span class="officer-details-link">বিস্তারিত দেখুন</span>
+          <span class="officer-details-link">${L('officer_details')}</span>
         </span>
       </button>`
     ).join('');
     $('officer-list').querySelectorAll('[data-officer]').forEach((el) => {
       el.addEventListener('click', () => openOfficer(el.getAttribute('data-officer')));
     });
-    $('officer-count').textContent = `${toBnDigits(list.length)} জন অফিসার`;
+    $('officer-count').textContent = L('officers_count', { n: D(list.length) });
     $('officer-empty').hidden = list.length !== 0;
   }
   function openOfficer(id) {
     const o = state.data.officers.find((x) => x.id === id);
     if (!o) return;
-    $('officer-modal-serial').textContent = toBnDigits(o.serial);
-    $('officer-modal-kicker').textContent = `অফিসার #${toBnDigits(o.serial)}${o.bcsBatch ? ' · বিসিএস ' + o.bcsBatch : ''}`;
+    $('officer-modal-serial').textContent = D(o.serial);
+    $('officer-modal-kicker').textContent = L('officer_kicker', { n: D(o.serial) }) + (o.bcsBatch ? L('officer_bcs_suffix', { b: D(o.bcsBatch) }) : '');
     $('officer-modal-name').textContent = o.name;
     $('officer-modal-name2').textContent = o.name;
-    $('officer-modal-batch').textContent = o.bcsBatch ? `${o.bcsBatch} তম বিসিএস` : '—';
+    $('officer-modal-batch').textContent = o.bcsBatch ? L('officer_batch_value', { b: D(o.bcsBatch) }) : '—';
     $('officer-modal-post').textContent = o.designationAndPosting || '—';
     openDialog('officer-overlay');
   }
@@ -1846,17 +2322,18 @@ if (typeof document !== 'undefined') {
         <p class="mag-lead">${esc(g.lead)}</p>
         <div class="mag-body">${g.body.map((p) => `<p>${esc(p)}</p>`).join('')}</div>
         ${g.quote ? `<div class="mag-quote">${esc(g.quote)}</div>` : ''}
-        <button type="button" class="mag-zoom-btn" data-gal="${i}">${zoomSvg}বড় করে দেখুন</button>
+        <button type="button" class="mag-zoom-btn" data-gal="${i}">${zoomSvg}${L('view_large')}</button>
       </article>`;
     const open = state.gallery.openCategory;
     if (open && galleryCategories().includes(open)) {
       $('gallery-list').innerHTML =
-        `<button type="button" class="em-back-chip" data-gal-back="1">← সব বিভাগ</button>` +
+        `<button type="button" class="em-back-chip" data-gal-back="1">${L('all_categories')}</button>` +
         `<h3 class="gallery-cat-title">${esc(open)}</h3>` +
         GALLERY.map((g, i) => ((g.category || 'গ্যালারি') === open ? card(g, i) : '')).join('');
     } else {
       state.gallery.openCategory = null;
-      const CAT_SUB = { "DMP": "ঢাকা মেট্রোপলিটন পুলিশ, ঢাকা", "POM EAST": "ঢাকা মেট্রোপলিটন পুলিশ", "PHQ": "পুলিশ হেডকোয়ার্টার্স, ঢাকা", "SRB": "স্পেশাল রেসপন্স ব্যাটালিয়ন", "CID": "অপরাধ তদন্ত বিভাগ, বাংলাদেশ পুলিশ", "SB": "স্পেশাল ব্রাঞ্চ, বাংলাদেশ পুলিশ", "APBn": "আর্মড পুলিশ ব্যাটালিয়ন, বাংলাদেশ পুলিশ", "PBI": "পুলিশ ব্যুরো অব ইনভেস্টিগেশন", "ATU": "অ্যান্টি টেররিজম ইউনিট (সন্ত্রাসবিরোধী ইউনিট)", "Tourist Police": "ট্যুরিস্ট পুলিশ", "Highway Police": "হাইওয়ে পুলিশ — বাংলাদেশ পুলিশ", "River Police": "নৌ পুলিশ — বাংলাদেশ পুলিশ", "Railway Police": "রেলওয়ে পুলিশ — বাংলাদেশ পুলিশ", "BPA": "বাংলাদেশ পুলিশ একাডেমি, সারদা", "RAJARBAG": "রাজারবাগ পুলিশ লাইন্স, ঢাকা" };
+      const CAT_SUB_BN = { "DMP": "ঢাকা মেট্রোপলিটন পুলিশ, ঢাকা", "POM EAST": "ঢাকা মেট্রোপলিটন পুলিশ", "PHQ": "পুলিশ হেডকোয়ার্টার্স, ঢাকা", "SRB": "স্পেশাল রেসপন্স ব্যাটালিয়ন", "CID": "অপরাধ তদন্ত বিভাগ, বাংলাদেশ পুলিশ", "SB": "স্পেশাল ব্রাঞ্চ, বাংলাদেশ পুলিশ", "APBn": "আর্মড পুলিশ ব্যাটালিয়ন, বাংলাদেশ পুলিশ", "PBI": "পুলিশ ব্যুরো অব ইনভেস্টিগেশন", "ATU": "অ্যান্টি টেররিজম ইউনিট (সন্ত্রাসবিরোধী ইউনিট)", "Tourist Police": "ট্যুরিস্ট পুলিশ", "Highway Police": "হাইওয়ে পুলিশ — বাংলাদেশ পুলিশ", "River Police": "নৌ পুলিশ — বাংলাদেশ পুলিশ", "Railway Police": "রেলওয়ে পুলিশ — বাংলাদেশ পুলিশ", "BPA": "বাংলাদেশ পুলিশ একাডেমি, সারদা", "RAJARBAG": "রাজারবাগ পুলিশ লাইন্স, ঢাকা" };
+      const CAT_SUB = state.lang === 'en' ? GALLERY_CATEGORY_SUB_EN : CAT_SUB_BN;
       $('gallery-list').innerHTML = '<div class="gal-cat-list">' + galleryCategories().map((cat) => {
         const items = GALLERY.filter((g) => (g.category || 'গ্যালারি') === cat);
         const cover = items[0];
@@ -1907,25 +2384,25 @@ if (typeof document !== 'undefined') {
     if (match.kind === 'member') {
       const m = match.member;
       const pair = rankAccentPair(m.rank);
-      const sub = [rankBrushLabel(m), m.blood ? 'রক্ত: ' + m.blood : '', m.comp].filter(Boolean).join(' · ');
+      const sub = [rankBrushLabel(m), m.blood ? L('blood_prefix', { b: m.blood }) : '', m.comp].filter(Boolean).join(' · ');
       const callRow = m.phones.length
-        ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(m.phones[0])}">${callSvg}কল করুন · ${esc(m.phones[0])}</a><button type="button" class="match-copy-btn" data-copy="${esc(m.phones[0])}">${copySvg}নম্বর কপি করুন</button></div>`
-        : '<p class="no-phone-note">এই সদস্যের কোনো মোবাইল নম্বর সংরক্ষিত নেই</p>';
+        ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(m.phones[0])}">${callSvg}${L('call_with_num', { n: esc(m.phones[0]) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(m.phones[0])}">${copySvg}${L('copy_number')}</button></div>`
+        : '<p class="no-phone-note">' + L('no_mobile_member') + '</p>';
       return `<article class="card match-hero">
-        <span class="match-badge">${starSvg}মিলেছে</span>
-        <h3 class="card-name">${esc(m.fullName || '(নাম নেই)')}</h3>
+        <span class="match-badge">${starSvg}${L('matched')}</span>
+        <h3 class="card-name">${esc(m.fullName || L('no_name'))}</h3>
         <p class="match-sub">${esc(sub)}</p>
         ${phoneBox(m.phones)}${callRow}
       </article>`;
     }
     const dr = match.driver;
     const callRow = dr.phones.length
-      ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(dr.phones[0])}">${callSvg}কল করুন · ${esc(dr.phones[0])}</a><button type="button" class="match-copy-btn" data-copy="${esc(dr.phones[0])}">${copySvg}নম্বর কপি করুন</button></div>`
-      : '<p class="no-phone-note">এই ড্রাইভারের কোনো মোবাইল নম্বর সংরক্ষিত নেই</p>';
+      ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(dr.phones[0])}">${callSvg}${L('call_with_num', { n: esc(dr.phones[0]) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(dr.phones[0])}">${copySvg}${L('copy_number')}</button></div>`
+      : '<p class="no-phone-note">' + L('no_mobile_driver') + '</p>';
     return `<article class="card match-hero">
-      <span class="match-badge">${starSvg}মিলেছে</span>
-      <h3 class="card-name">${esc(dr.name || '(নাম নেই)')}</h3>
-      <p class="match-sub">ড্রাইভার · গাড়ির নম্বর ${esc(toBnDigits(dr.code))}${dr.type ? ' · ' + esc(dr.type) : ''}</p>
+      <span class="match-badge">${starSvg}${L('matched')}</span>
+      <h3 class="card-name">${esc(dr.name || L('no_name'))}</h3>
+      <p class="match-sub">${esc(L('driver_sub', { c: D(dr.code) }))}${dr.type ? ' · ' + esc(dr.type) : ''}</p>
       ${phoneBox(dr.phones)}${callRow}
     </article>`;
   }
@@ -1934,37 +2411,37 @@ if (typeof document !== 'undefined') {
       const m = match.member;
       const pair = rankAccentPair(m.rank);
       const sub = [rankBrushLabel(m), m.comp].filter(Boolean).join(' · ');
-      const call = m.phones.length ? `<a class="call-circle" href="tel:${esc(m.phones[0])}" aria-label="কল করুন">${callSvg}</a>` : '';
-      return `<div class="compact-row"><span class="avatar-squircle" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(initials(m.fullName))}</span><span class="compact-main"><span class="compact-name">${esc(m.fullName || '(নাম নেই)')}</span><span class="compact-sub">${esc(sub)}</span></span>${call}</div>`;
+      const call = m.phones.length ? `<a class="call-circle" href="tel:${esc(m.phones[0])}" aria-label="${L('aria_call')}">${callSvg}</a>` : '';
+      return `<div class="compact-row"><span class="avatar-squircle" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(initials(m.fullName))}</span><span class="compact-main"><span class="compact-name">${esc(m.fullName || L('no_name'))}</span><span class="compact-sub">${esc(sub)}</span></span>${call}</div>`;
     }
     const dr = match.driver;
-    const call = dr.phones.length ? `<a class="call-circle" href="tel:${esc(dr.phones[0])}" aria-label="কল করুন">${callSvg}</a>` : '';
-    return `<div class="compact-row"><span class="avatar-squircle grad-purple">${esc(initials(dr.name))}</span><span class="compact-main"><span class="compact-name">${esc(dr.name || '(নাম নেই)')}</span><span class="compact-sub">ড্রাইঃ · গাড়ি ${esc(toBnDigits(dr.code))}</span></span>${call}</div>`;
+    const call = dr.phones.length ? `<a class="call-circle" href="tel:${esc(dr.phones[0])}" aria-label="${L('aria_call')}">${callSvg}</a>` : '';
+    return `<div class="compact-row"><span class="avatar-squircle grad-purple">${esc(initials(dr.name))}</span><span class="compact-main"><span class="compact-name">${esc(dr.name || L('no_name'))}</span><span class="compact-sub">${esc(L('compact_driver_sub', { c: D(dr.code) }))}</span></span>${call}</div>`;
   }
   function renderDialer() {
     const d = state.dialerDigits;
     const disp = $('dialer-digits');
-    disp.textContent = d || 'ব্রাশ, গাড়ির বা মোবাইল নম্বর চাপুন';
+    disp.textContent = d || L('dialer_placeholder');
     disp.classList.toggle('placeholder', !d);
     $('dialer-clear').hidden = !d;
     const callBtn = $('dialer-call');
     if (d) {
       callBtn.classList.remove('disabled'); callBtn.removeAttribute('aria-disabled');
       callBtn.href = 'tel:' + d;
-      $('dialer-call-label').textContent = `কল করুন (${d})`;
+      $('dialer-call-label').textContent = L('call_now_num', { d });
     } else {
       callBtn.classList.add('disabled'); callBtn.setAttribute('aria-disabled', 'true');
-      callBtn.href = '#'; $('dialer-call-label').textContent = 'কল করুন';
+      callBtn.href = '#'; $('dialer-call-label').textContent = L('call_now');
     }
     const box = $('dialer-results');
     if (!d) {
-      box.innerHTML = `<article class="card idle-card"><h3>স্মার্ট ব্রাশ ও গাড়ি ডায়ালার</h3><p>নিচের ডায়ালপ্যাডে ব্রাশ নম্বর, গাড়ির নম্বর (কোড) বা মোবাইল নম্বর চাপলে সদস্য বা ড্রাইভারের নাম ও নম্বর দেখাবে এবং এক ট্যাপে কল করা যাবে।</p></article>`;
+      box.innerHTML = `<article class="card idle-card"><h3>${L('dialer_idle_title')}</h3><p>${L('dialer_idle_body')}</p></article>`;
       box.scrollTop = 0;
       return;
     }
     const matches = dialerMatches(d);
     if (matches.length === 0) {
-      box.innerHTML = `<article class="card raw-card"><span class="match-badge" style="background:linear-gradient(135deg,var(--amber),var(--orange))">মিল পাওয়া যায়নি</span><p class="match-sub" style="margin-top:10px">এই নম্বরে কোনো সদস্য বা গাড়ি পাওয়া যায়নি</p><p class="raw-digits">${esc(d)}</p><div class="match-call-row"><a class="match-call-btn" href="tel:${esc(d)}">${callSvg}কল করুন · ${esc(d)}</a><button type="button" class="match-copy-btn" data-copy="${esc(d)}">${copySvg}নম্বর কপি করুন</button></div></article>`;
+      box.innerHTML = `<article class="card raw-card"><span class="match-badge" style="background:linear-gradient(135deg,var(--amber),var(--orange))">${L('no_match_badge')}</span><p class="match-sub" style="margin-top:10px">${L('no_match_body')}</p><p class="raw-digits">${esc(d)}</p><div class="match-call-row"><a class="match-call-btn" href="tel:${esc(d)}">${callSvg}${L('call_with_num', { n: esc(d) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(d)}">${copySvg}${L('copy_number')}</button></div></article>`;
       box.scrollTop = 0;
       bindCopyButtons(box);
       return;
@@ -1972,7 +2449,7 @@ if (typeof document !== 'undefined') {
     const [top, ...rest] = matches;
     let html = matchHeroCard(top, d);
     if (rest.length) {
-      html += `<p class="other-matches-head">অন্যান্য মিল (${toBnDigits(rest.length)})</p><div class="card-list">${rest.slice(0, 24).map(compactRow).join('')}</div>`;
+      html += `<p class="other-matches-head">${L('other_matches', { n: D(rest.length) })}</p><div class="card-list">${rest.slice(0, 24).map(compactRow).join('')}</div>`;
     }
     box.innerHTML = html;
     box.scrollTop = 0;
@@ -1986,26 +2463,26 @@ if (typeof document !== 'undefined') {
   function renderStandby() {
     const input = $('standby-input').value;
     const codes = extractBrushCodes(input);
-    $('standby-generate').textContent = `Generate (${toBnDigits(codes.length)})`;
-    $('standby-number').textContent = toBnDigits(state.standbyNumber);
+    $('standby-generate').textContent = L('generate_btn', { n: D(codes.length) });
+    $('standby-number').textContent = D(state.standbyNumber);
     document.querySelectorAll('.shift-chip').forEach((c) => c.classList.toggle('active', c.getAttribute('data-shift') === state.standbyShift));
     const box = $('standby-results');
     if (state.standbyResults == null) { box.innerHTML = ''; return; }
     if (state.standbyResults.length === 0) {
-      box.innerHTML = '<div class="empty-card standby-empty"><p>কোনো নম্বর পাওয়া যায়নি</p></div>';
+      box.innerHTML = '<div class="empty-card standby-empty"><p>' + L('standby_empty') + '</p></div>';
       return;
     }
     const pairs = [['#38BDF8', '#3B6EFF'], ['#FFA93B', '#FF6B4A'], ['#33D185', '#11A886'], ['#5D6BFF', '#8B6BFF']];
     const rows = state.standbyResults.map((r, i) => {
       const pair = pairs[i % pairs.length];
       const missing = !r.member;
-      const addBtn = missing ? `<button type="button" class="add-missing-btn" data-missing="${esc(r.brushDigits)}">যোগ করুন</button>` : '';
-      return `<div class="standby-row${missing ? ' missing' : ''}"><span class="standby-serial" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(toBnDigits(r.orderOneBased))}</span><span class="standby-line">${esc(r.formattedLineWithoutNumber)}</span>${addBtn}</div>`;
+      const addBtn = missing ? `<button type="button" class="add-missing-btn" data-missing="${esc(r.brushDigits)}">${L('add_missing')}</button>` : '';
+      return `<div class="standby-row${missing ? ' missing' : ''}"><span class="standby-serial" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(D(r.orderOneBased))}</span><span class="standby-line">${esc(r.formattedLineWithoutNumber)}</span>${addBtn}</div>`;
     }).join('');
-    box.innerHTML = `<div class="standby-header-card"><div class="standby-header-text"><h3>${esc(standbyHeaderText())}</h3><p>${toBnDigits(state.standbyResults.length)} জন</p></div><button type="button" class="copy-all-btn" id="standby-copy-all">${copySvg}কপি করুন · ${esc(standbyHeaderText())} (${toBnDigits(state.standbyResults.length)})</button></div>${rows}`;
+    box.innerHTML = `<div class="standby-header-card"><div class="standby-header-text"><h3>${esc(standbyHeaderText())}</h3><p>${L('standby_people', { n: D(state.standbyResults.length) })}</p></div><button type="button" class="copy-all-btn" id="standby-copy-all">${copySvg}${esc(L('copy_list', { h: standbyHeaderText(), n: D(state.standbyResults.length) }))}</button></div>${rows}`;
     $('standby-copy-all').addEventListener('click', () => {
       const text = standbyHeaderText() + '\n' + state.standbyResults.map((r) => r.fullCopyLine).join('\n');
-      copyText(text, 'পুরো লিস্ট কপি হয়েছে');
+      copyText(text, L('list_copied'));
     });
     box.querySelectorAll('[data-missing]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -2014,18 +2491,19 @@ if (typeof document !== 'undefined') {
         $('member-search-clear').hidden = false;
         location.hash = '/search';
         renderMembers();
-        toast('ওয়েবে নতুন সদস্য যোগ করা যায় না — অ্যাডমিন Sheet থেকে আপডেট করুন');
+        toast(L('add_missing_toast'));
       });
     });
   }
   /* ----- manage / counts ----- */
   function renderCounts() {
-    $('data-counts').textContent = `সদস্য ${toBnDigits(state.data.members.length)} জন · ড্রাইভার ${toBnDigits(state.data.drivers.length)} জন · সিনিয়র অফিসার ${toBnDigits(state.data.officers.length)} জন`;
-    $('last-sync').textContent = 'সর্বশেষ সিঙ্ক: ' + (state.lastSyncAt ? fmtTime(state.lastSyncAt) : 'এখনো হয়নি');
+    $('data-counts').textContent = L('data_counts', { m: D(state.data.members.length), d: D(state.data.drivers.length), o: D(state.data.officers.length) });
+    $('last-sync').textContent = L('last_sync', { t: state.lastSyncAt ? fmtTime(state.lastSyncAt) : L('never_synced') });
     const c = state.control;
     $('sync-version-line').textContent = syncConfigured()
-      ? `ডাটা সংস্করণ: ${toBnDigits(c.data_version || 0)}${c.updated_at ? ' · হালনাগাদ: ' + c.updated_at : ''}`
-      : 'Sync লিংক বসানো হয়নি — সেভ করা ডাটা চলছে';
+      ? L('data_version_line', { v: D(c.data_version || 0) }) + (c.updated_at ? L('updated_suffix', { d: D(c.updated_at) }) : '')
+      : L('sync_not_configured');
+    const ver = $('app-version'); if (ver) ver.textContent = versionLabel(state.lang);
     renderHome();
   }
   function renderAll() {
@@ -2078,7 +2556,7 @@ if (typeof document !== 'undefined') {
         <span class="tile-icon ${ABEDON_GRADS[i % ABEDON_GRADS.length]}">${ABEDON_DOC_ICON}</span>
         <span class="ab-list-text">
           <span class="ab-list-title">${esc(t.title)}</span>
-          <span class="ab-list-sub">${esc(APPLICATION_SUBTITLES[t.id] || 'আবেদনপত্র তৈরি করুন')}</span>
+          <span class="ab-list-sub">${esc((state.lang === 'en' ? APPLICATION_SUBTITLES_EN[t.id] : APPLICATION_SUBTITLES[t.id]) || L('abedon_default_sub'))}</span>
         </span>
         ${ABEDON_ARROW}
       </button>`).join('');
@@ -2110,7 +2588,7 @@ if (typeof document !== 'undefined') {
     catch (e) { return {}; }
   }
   state.texts = loadTextsCache();
-  function t(key) { return resolveText(state.texts, key); }
+  function t(key) { return resolveText(state.texts, key, state.lang); }
   function applyTexts() {
     document.querySelectorAll('[data-text-key]').forEach((el) => { el.textContent = t(el.getAttribute('data-text-key')); });
     document.querySelectorAll('[data-text-ph]').forEach((el) => { el.placeholder = t(el.getAttribute('data-text-ph')); });
@@ -2194,6 +2672,38 @@ if (typeof document !== 'undefined') {
     void card.offsetWidth;
     card.classList.add('shake');
   }
+  const LOGIN_ATTEMPTS_KEY = 'pomeast_login_attempts_v1';
+  function readLoginAttempts() {
+    try {
+      const v = JSON.parse(localStorage.getItem(LOGIN_ATTEMPTS_KEY) || 'null');
+      if (v && typeof v === 'object') return { fails: Number(v.fails) || 0, lockUntil: Number(v.lockUntil) || 0 };
+    } catch (e) {}
+    return { fails: 0, lockUntil: 0 };
+  }
+  function saveLoginAttempts(rec) {
+    try { localStorage.setItem(LOGIN_ATTEMPTS_KEY, JSON.stringify(rec)); } catch (e) {}
+  }
+  let loginLockTimer = null;
+  function refreshLoginLockUi() {
+    const btn = $('login-submit'); if (!btn) return;
+    const remaining = loginLockRemainingMs(readLoginAttempts());
+    if (loginLockTimer) { clearTimeout(loginLockTimer); loginLockTimer = null; }
+    if (remaining > 0) {
+      btn.disabled = true;
+      const err = $('login-error');
+      if (err) { err.textContent = loginWaitMessage(state.lang, remaining); err.hidden = false; }
+      loginLockTimer = setTimeout(refreshLoginLockUi, Math.min(1000, remaining));
+    } else if (!state.session) {
+      btn.disabled = false;
+      btn.textContent = t('login_button');
+    }
+  }
+  function noteLoginFailure() {
+    const rec = recordLoginFailure(readLoginAttempts());
+    saveLoginAttempts(rec);
+    if (loginLockRemainingMs(rec) > 0) refreshLoginLockUi();
+    return rec;
+  }
   function applyLoginGate() {
     $('login-screen').hidden = Boolean(state.session);
     if (!state.session) {
@@ -2225,15 +2735,16 @@ if (typeof document !== 'undefined') {
   async function submitLogin(ev) {
     ev.preventDefault();
     const btn = $('login-submit');
+    if (loginLockRemainingMs(readLoginAttempts()) > 0) { refreshLoginLockUi(); return; }
     if (btn.disabled) return;
     btn.disabled = true;
-    const btnLabel = btn.textContent;
-    btn.textContent = 'যাচাই হচ্ছে…';
+    btn.textContent = L('verifying');
     try {
       await ensureLocalMembers();
-      if (!isValidBdMobile(normalizeMobileInput($('login-mobile').value))) { showLoginError(true); return; }
+      if (!isValidBdMobile(normalizeMobileInput($('login-mobile').value))) { showLoginError(true); noteLoginFailure(); return; }
       const member = findLoginMember(state.data.members, $('login-mobile').value, $('login-brush').value);
-      if (!member) { showLoginError(false); return; }
+      if (!member) { showLoginError(false); noteLoginFailure(); return; }
+      saveLoginAttempts(recordLoginSuccess());
       const sess = {
         number: normalizeMobileInput($('login-mobile').value),
         name: member.fullName || '',
@@ -2246,13 +2757,13 @@ if (typeof document !== 'undefined') {
       $('login-brush').value = '';
       applyLoginGate();
       pingLogin(sess);
-      toast('স্বাগতম, ' + sess.name);
+      toast(L('welcome_toast', { name: sess.name }));
       let welcomed = '';
       try { welcomed = localStorage.getItem(WELCOME_KEY) || ''; } catch (e) {}
       if (!welcomed) openDialog('welcome-overlay');
     } finally {
-      btn.disabled = false;
-      btn.textContent = btnLabel;
+      if (loginLockRemainingMs(readLoginAttempts()) > 0) refreshLoginLockUi();
+      else { btn.disabled = false; btn.textContent = t('login_button'); }
     }
   }
   function doLogout() {
@@ -2260,7 +2771,8 @@ if (typeof document !== 'undefined') {
     $('login-mobile').value = '';
     $('login-brush').value = '';
     applyLoginGate();
-    toast('লগআউট হয়েছে');
+    refreshLoginLockUi();
+    toast(L('logged_out'));
   }
   function renderSessionArea() {
     const card = $('session-card');
@@ -2271,7 +2783,7 @@ if (typeof document !== 'undefined') {
     if (!sess) { if (admin) admin.hidden = true; return; }
     $('session-info').innerHTML =
       '<span class="session-name">' + esc(sess.name) + '</span>' +
-      '<span class="session-sub">কং/' + esc(toBnDigits(sess.brush)) + ' · ' + esc(toBnDigits(sess.number)) + '</span>';
+      '<span class="session-sub">' + esc(L('session_rank_brush', { brush: D(sess.brush) })) + ' · ' + esc(sess.number) + '</span>';
     const isAdmin = isAdminNumber(sess.number);
     admin.hidden = !isAdmin;
     if (isAdmin) loadAdminLogins();
@@ -2281,19 +2793,19 @@ if (typeof document !== 'undefined') {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return '—';
     try {
-      return d.toLocaleString('bn-BD', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-    } catch (e) { return toBnDigits(d.toLocaleString('en-GB')); }
+      return d.toLocaleString(state.lang === 'bn' ? 'bn-BD' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+    } catch (e) { return D(d.toLocaleString('en-GB')); }
   }
   async function loadAdminLogins() {
     const meta = $('admin-logins-meta');
     const list = $('admin-logins-list');
     if (!meta || !list || !state.session) return;
     if (!loginsBackendReady()) {
-      meta.textContent = 'লগইন তালিকার সার্ভার এখনো যুক্ত হয়নি।';
+      meta.textContent = L('admin_not_connected');
       list.innerHTML = '';
       return;
     }
-    meta.textContent = 'তালিকা লোড হচ্ছে…';
+    meta.textContent = L('admin_loading');
     try {
       const url = LOGINS_URL + '?a=list&n=' + encodeURIComponent(state.session.number) + '&k=2310476fe565434da93fd0767dbd972b';
       const res = await fetch(url, { cache: 'no-store' });
@@ -2301,16 +2813,16 @@ if (typeof document !== 'undefined') {
       if (!data || !data.ok || !Array.isArray(data.rows)) throw new Error('bad list');
       const rows = sortLoginRows(data.rows);
       const totalLogins = rows.reduce((sum, r) => sum + (Number(r.logins) || 0), 0);
-      meta.textContent = 'মোট ' + toBnDigits(rows.length) + 'টি লগইন রেকর্ড · মোট লগইন ' + toBnDigits(totalLogins) + ' বার';
+      meta.textContent = L('admin_meta', { r: D(rows.length), t: D(totalLogins) });
       list.innerHTML = rows.length ? rows.map((r) =>
         '<div class="admin-login-row">' +
           '<span class="admin-login-main"><span class="admin-login-name">' + esc(r.name || '—') + '</span>' +
-          '<span class="admin-login-sub">কং/' + esc(toBnDigits(r.brush || '—')) + ' · ' + esc(toBnDigits(r.number || '')) + '</span></span>' +
-          '<span class="admin-login-meta">' + esc(r.platform || '') + ' · ' + esc(fmtLoginTime(r.last_seen)) + ' · লগইন ' + esc(toBnDigits(r.logins || 0)) + ' বার</span>' +
+          '<span class="admin-login-sub">' + esc(L('session_rank_brush', { brush: D(r.brush || '—') })) + ' · ' + esc(r.number || '') + '</span></span>' +
+          '<span class="admin-login-meta">' + esc(r.platform || '') + ' · ' + esc(fmtLoginTime(r.last_seen)) + ' · ' + esc(L('admin_login_times', { n: D(r.logins || 0) })) + '</span>' +
         '</div>').join('')
-        : '<p class="info-muted">এখনো কেউ লগইন করেনি।</p>';
+        : '<p class="info-muted">' + L('admin_empty') + '</p>';
     } catch (e) {
-      meta.textContent = 'তালিকা আনা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।';
+      meta.textContent = L('admin_failed');
       list.innerHTML = '';
     }
   }
@@ -2347,11 +2859,11 @@ if (typeof document !== 'undefined') {
       <span class="em-text">
         ${label ? `<span class="em-title">${esc(label)}</span>` : ''}
         ${note}
-        <span class="em-number">${esc(toBnDigits(e.number))}</span>
+        <span class="em-number">${esc(D(e.number))}</span>
       </span>
       <span class="em-actions">
-        <a class="em-call-btn" href="tel:${esc(e.number)}" aria-label="${esc(e.title)} নম্বরে কল করুন">${callSvg}কল</a>
-        <button type="button" class="mini-chip" data-copy="${esc(e.number)}">${copySvg}কপি</button>
+        <a class="em-call-btn" href="tel:${esc(e.number)}" aria-label="${esc(L('em_call_aria', { title: e.title }))}">${callSvg}${L('call')}</a>
+        <button type="button" class="mini-chip" data-copy="${esc(e.number)}">${copySvg}${L('copy')}</button>
       </span>
     </div>`;
   }
@@ -2368,7 +2880,7 @@ if (typeof document !== 'undefined') {
       <span class="em-icon grad-red">${callSvg}</span>
       <span class="em-unit-btn-text">
         <span class="em-unit-name">${esc(u.unit)}</span>
-        <span class="em-unit-count">${esc(toBnDigits(u.items.length))}টি নম্বর</span>
+        <span class="em-unit-count">${esc(L('numbers_count', { n: D(u.items.length) }))}</span>
       </span>
     </button>`;
   }
@@ -2381,9 +2893,9 @@ if (typeof document !== 'undefined') {
       const group = groupEmergency(all).find((g) => g.category === open.category);
       const unit = group && group.units.find((u) => u.unit === open.unit);
       if (unit) {
-        $('emergency-count').textContent = `${toBnDigits(unit.items.length)}টি নম্বর`;
-        box.innerHTML = `<button type="button" class="em-back-chip" data-em-back="1">← সব ইউনিট</button>` +
-          `<h3 class="em-cat-title">${esc(open.category)}</h3>` + emergencyUnitCard(unit);
+        $('emergency-count').textContent = L('numbers_count', { n: D(unit.items.length) });
+        box.innerHTML = `<button type="button" class="em-back-chip" data-em-back="1">${L('em_back')}</button>` +
+          `<h3 class="em-cat-title">${esc(emergencyCategoryLabel(open.category, state.lang))}</h3>` + emergencyUnitCard(unit);
         $('emergency-empty').hidden = true;
         bindCopyButtons(box);
         return;
@@ -2391,14 +2903,14 @@ if (typeof document !== 'undefined') {
       state.emergency.openUnit = null;
     }
     const list = searchEmergency(all, query);
-    $('emergency-count').textContent = list.length ? `${toBnDigits(list.length)}টি নম্বর` : '';
+    $('emergency-count').textContent = list.length ? L('numbers_count', { n: D(list.length) }) : '';
     if (query) {
       box.innerHTML = groupEmergency(list).map((g) =>
-        `<h3 class="em-cat-title">${esc(g.category)}</h3><div class="em-grid">` + g.units.map(emergencyUnitCard).join('') + '</div>'
+        `<h3 class="em-cat-title">${esc(emergencyCategoryLabel(g.category, state.lang))}</h3><div class="em-grid">` + g.units.map(emergencyUnitCard).join('') + '</div>'
       ).join('');
     } else {
       box.innerHTML = groupEmergency(list).map((g) =>
-        `<h3 class="em-cat-title">${esc(g.category)}</h3><div class="em-grid">` + g.units.map((u) =>
+        `<h3 class="em-cat-title">${esc(emergencyCategoryLabel(g.category, state.lang))}</h3><div class="em-grid">` + g.units.map((u) =>
           u.items.some((e) => digitsOnly(e.number) === '999') ? emergencyUnitCard(u) : emergencyUnitButton(u)
         ).join('') + '</div>'
       ).join('');
@@ -2429,10 +2941,12 @@ if (typeof document !== 'undefined') {
     delete edits[id];
     try { localStorage.setItem(APP_EDITS_KEY, JSON.stringify(edits)); } catch (e) {}
   }
+  function fieldLabel(f) { return state.lang === 'en' && f.labelEn ? f.labelEn : f.label; }
   function abFieldHtml(f, value) {
-    const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '';
+    const phText = state.lang === 'en' && f.placeholderEn ? f.placeholderEn : f.placeholder;
+    const ph = phText ? ` placeholder="${esc(phText)}"` : '';
     const mode = f.type === 'number' || f.type === 'tel' ? ' inputmode="numeric"' : '';
-    return `<div class="ab-field${f.wide ? ' wide' : ''}"><label for="ab-f-${f.key}">${esc(f.label)}</label><input id="ab-f-${f.key}" class="ab-input" type="${f.type || 'text'}" data-ab-field="${f.key}" value="${esc(value == null ? '' : value)}"${ph}${mode} autocomplete="off"></div>`;
+    return `<div class="ab-field${f.wide ? ' wide' : ''}"><label for="ab-f-${f.key}">${esc(fieldLabel(f))}</label><input id="ab-f-${f.key}" class="ab-input" type="${f.type || 'text'}" data-ab-field="${f.key}" value="${esc(value == null ? '' : value)}"${ph}${mode} autocomplete="off"></div>`;
   }
   function buildAbedonForm() {
     const tpl = currentTemplate(); if (!tpl) return;
@@ -2441,13 +2955,13 @@ if (typeof document !== 'undefined') {
     const defaults = defaultApplicationFields(tpl.id, new Date());
     const val = (k, d) => (saved[k] != null ? saved[k] : (applicant[k] != null && applicant[k] !== '' ? applicant[k] : (d == null ? '' : d)));
     const common = [
-      { key: 'brush', label: 'ব্রাশ নং', type: 'text' },
-      { key: 'name', label: 'আবেদনকারীর নাম', type: 'text' },
-      { key: 'rank', label: 'পদবী', type: 'text' },
-      { key: 'bp', label: 'বিপি নং', type: 'text' },
-      { key: 'company', label: 'কোম্পানি', type: 'text' },
-      { key: 'mobile', label: 'মোবাইল নং', type: 'tel' },
-      { key: 'date', label: 'তারিখ', type: 'text', placeholder: 'দিন/মাস/বছর' }
+      { key: 'brush', label: L('field_brush'), type: 'text' },
+      { key: 'name', label: L('field_name'), type: 'text' },
+      { key: 'rank', label: L('field_rank'), type: 'text' },
+      { key: 'bp', label: L('field_bp'), type: 'text' },
+      { key: 'company', label: L('field_company'), type: 'text' },
+      { key: 'mobile', label: L('field_mobile'), type: 'tel' },
+      { key: 'date', label: L('field_date'), type: 'text', placeholder: L('date_placeholder') }
     ];
     const commonVals = {
       brush: val('brush', ''), name: val('name', ''), rank: val('rank', 'কং'),
@@ -2463,19 +2977,19 @@ if (typeof document !== 'undefined') {
     const extraHtml = extraFields.map((f) => abFieldHtml(f, saved[f.key] != null ? saved[f.key] : defaults[f.key])).join('');
     $('abedon-fields').innerHTML = `
       <div class="ab-card">
-        <h3 class="ab-card-title">আবেদনকারীর তথ্য</h3>
+        <h3 class="ab-card-title">${L('applicant_info')}</h3>
         <div class="ab-grid">${common.map((f) => abFieldHtml(f, commonVals[f.key])).join('')}</div>
         <p id="abedon-hint" class="ab-hint"></p>
       </div>
       <div class="ab-card">
-        <h3 class="ab-card-title">বরাবর</h3>
+        <h3 class="ab-card-title">${L('borabor_title')}</h3>
         <div class="ab-grid">
-          ${abFieldHtml({ key: 'borabor1', label: 'লাইন ১', type: 'text', wide: true }, boraborVals.borabor1)}
-          ${abFieldHtml({ key: 'borabor2', label: 'লাইন ২', type: 'text', wide: true }, boraborVals.borabor2)}
-          ${abFieldHtml({ key: 'borabor3', label: 'লাইন ৩', type: 'text', wide: true }, boraborVals.borabor3)}
+          ${abFieldHtml({ key: 'borabor1', label: L('line_label', { n: D(1) }), type: 'text', wide: true }, boraborVals.borabor1)}
+          ${abFieldHtml({ key: 'borabor2', label: L('line_label', { n: D(2) }), type: 'text', wide: true }, boraborVals.borabor2)}
+          ${abFieldHtml({ key: 'borabor3', label: L('line_label', { n: D(3) }), type: 'text', wide: true }, boraborVals.borabor3)}
         </div>
       </div>
-      ${extraFields.length ? `<div class="ab-card"><h3 class="ab-card-title">আবেদনের তথ্য</h3><div class="ab-grid">${extraHtml}</div></div>` : ''}`;
+      ${extraFields.length ? `<div class="ab-card"><h3 class="ab-card-title">${L('application_info')}</h3><div class="ab-grid">${extraHtml}</div></div>` : ''}`;
     $('abedon-form-title').textContent = tpl.title;
     state.abedon.lastAutoBrush = '';
     const edit = readAppEdits()[tpl.id];
@@ -2537,7 +3051,7 @@ if (typeof document !== 'undefined') {
       if (digits.length >= 3) {
         const m = findMemberByBrush(state.data.members, digits);
         if (m) {
-          if (hint) hint.textContent = 'সদস্য পাওয়া গেছে: ' + m.fullName;
+          if (hint) hint.textContent = L('member_found', { name: m.fullName });
           if (state.abedon.lastAutoBrush !== digits) {
             state.abedon.lastAutoBrush = digits;
             const set = (k, v) => { const el = $('ab-f-' + k); if (el && v) el.value = v; };
@@ -2759,10 +3273,10 @@ if (typeof document !== 'undefined') {
   }
   function abedonCanvasBlob(cb) {
     const canvas = $('abedon-canvas');
-    if (!canvas || typeof canvas.toBlob !== 'function') { toast('ছবি তৈরি করা যায়নি'); return; }
+    if (!canvas || typeof canvas.toBlob !== 'function') { toast(L('image_failed')); return; }
     renderLetterPreview();
     canvas.toBlob((blob) => {
-      if (!blob) { toast('ছবি তৈরি করা যায়নি'); return; }
+      if (!blob) { toast(L('image_failed')); return; }
       cb(blob, canvas);
     }, 'image/jpeg', 0.92);
   }
@@ -2780,7 +3294,7 @@ if (typeof document !== 'undefined') {
     for (const key of required) {
       if (!String(fields[key] || '').trim()) {
         const def = defs.find((f) => f.key === key);
-        return { key, label: def ? def.label : key };
+        return { key, label: def ? fieldLabel(def) : key };
       }
     }
     return '';
@@ -2788,7 +3302,7 @@ if (typeof document !== 'undefined') {
   function abedonGuard() {
     const missing = abedonRequiredMissing();
     if (!missing) return true;
-    toast('আগে "' + missing.label + '" ঘরটি পূরণ করুন');
+    toast(L('required_toast', { label: missing.label }));
     const el = $('ab-f-' + missing.key);
     if (el) { try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} try { el.focus(); } catch (e) {} }
     return false;
@@ -2808,17 +3322,17 @@ if (typeof document !== 'undefined') {
         const buf = await blob.arrayBuffer();
         const pdf = buildPdfFromJpeg(new Uint8Array(buf), canvas.width, canvas.height);
         saveBlob(new Blob([pdf], { type: 'application/pdf' }), applicationFileName(tpl.id, brush, 'pdf'));
-      } catch (e) { toast('PDF তৈরি করা যায়নি'); }
+      } catch (e) { toast(L('pdf_failed')); }
     });
   }
   function printAbedon() {
     if (!abedonGuard()) return;
     const canvas = $('abedon-canvas');
-    if (!canvas || typeof canvas.toDataURL !== 'function') { toast('প্রিন্ট করা যায়নি'); return; }
+    if (!canvas || typeof canvas.toDataURL !== 'function') { toast(L('print_failed')); return; }
     renderLetterPreview();
     try {
       $('abedon-print-img').src = canvas.toDataURL('image/jpeg', 0.92);
-    } catch (e) { toast('প্রিন্ট করা যায়নি'); return; }
+    } catch (e) { toast(L('print_failed')); return; }
     setTimeout(() => window.print(), 60);
   }
   /* ----- admin controls ----- */
@@ -2827,7 +3341,7 @@ if (typeof document !== 'undefined') {
     const maintenance = c.app_status === 'maintenance';
     $('maintenance-overlay').hidden = !maintenance;
     if (maintenance) {
-      $('maintenance-text').textContent = c.notice_text || 'অ্যাপটি সাময়িকভাবে রক্ষণাবেক্ষণে আছে। কিছুক্ষণ পর আবার চেষ্টা করুন।';
+      $('maintenance-text').textContent = c.notice_text || L('maintenance_default');
     }
     const notice = c.notice_text || '';
     let dismissed = '';
@@ -2837,10 +3351,11 @@ if (typeof document !== 'undefined') {
     if (showNotice) $('notice-text').textContent = notice;
     $('manage-notice').hidden = notice === '';
     if (notice !== '') $('manage-notice-text').textContent = notice;
-    const forcedUpdate = c.min_version > WEB_VERSION;
-    const softUpdate = (c.latest_version || 0) > WEB_VERSION;
-    const needsUpdate = forcedUpdate || softUpdate;
-    const updateMsg = c.update_text || 'নতুন সংস্করণ এসেছে। আপডেট করুন।';
+    /* Web: latest_version is the Android versionCode and update_text is
+       stale Android copy — neither may drive a web banner. Only the
+       service-worker flow (soft) and min_version (force) apply here. */
+    const { forced: forcedUpdate, needsUpdate } = evaluateWebUpdate(c);
+    const updateMsg = L('update_available_msg');
     $('update-banner').hidden = !needsUpdate;
     $('manage-update').hidden = !needsUpdate;
     if (needsUpdate) {
@@ -2873,16 +3388,16 @@ if (typeof document !== 'undefined') {
   async function syncNow(manual) {
     if (state.syncing) return;
     if (!syncConfigured()) {
-      if (manual) toast('Sync লিংক এখনো বসানো হয়নি — সেভ করা ডাটা দেখানো হচ্ছে');
+      if (manual) toast(L('sync_link_missing'));
       return;
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      if (manual) toast('ইন্টারনেট নেই — সেভ করা ডাটা দেখানো হচ্ছে');
+      if (manual) toast(L('offline_saved_shown'));
       return;
     }
     state.syncing = true;
     $('sync-btn').classList.add('spinning');
-    $('sync-status').textContent = 'সিঙ্ক হচ্ছে…';
+    $('sync-status').textContent = L('syncing');
     syncApplications(); /* independent: template refresh never blocks data sync */
     syncEmergency(); /* independent: emergency-number refresh never blocks data sync */
     syncTexts(); /* independent: text refresh never blocks data sync */
@@ -2899,21 +3414,21 @@ if (typeof document !== 'undefined') {
         const { headers, objects } = rowsToObjects(parseCSV(membersBody));
         if (!hasHeaders(headers, ['id', 'fullName'])) throw new Error('members headers');
         newMembers = mapMembers(objects);
-        if (newMembers.length < MIN_MEMBERS_FLOOR) throw new Error('members floor');
+        if (!passesSyncFloor(newMembers.length, state.data.members.length, MIN_MEMBERS_FLOOR)) throw new Error('members floor');
       }
       if (SheetConfig.DRIVERS_CSV_URL) {
         driversBody = await fetchText(SheetConfig.DRIVERS_CSV_URL);
         const { headers, objects } = rowsToObjects(parseCSV(driversBody));
         if (!hasHeaders(headers, ['id', 'name'])) throw new Error('drivers headers');
         const parsed = mapDrivers(objects);
-        if (parsed.length > 0) newDrivers = parsed;
+        if (passesSyncFloor(parsed.length, state.data.drivers.length, 1)) newDrivers = parsed;
       }
       if (SheetConfig.SENIOR_OFFICERS_CSV_URL) {
         officersBody = await fetchText(SheetConfig.SENIOR_OFFICERS_CSV_URL);
         const { headers, objects } = rowsToObjects(parseCSV(officersBody));
         if (hasHeaders(headers, ['id', 'name'])) {
           const parsed = mapOfficers(objects);
-          if (parsed.length >= MIN_OFFICERS_FLOOR) newOfficers = parsed;
+          if (passesSyncFloor(parsed.length, state.data.officers.length, MIN_OFFICERS_FLOOR)) newOfficers = parsed;
         }
       }
       const newHash = await sha256Hex(membersBody + '\n' + driversBody + '\n' + officersBody);
@@ -2931,9 +3446,9 @@ if (typeof document !== 'undefined') {
           state.standbyResults = generateStandbyList(extractBrushCodes($('standby-input').value), state.data.members);
         }
         renderAll();
-        if (manual) toast('ডাটা আপডেট হয়েছে');
+        if (manual) toast(L('data_updated'));
       } else if (manual) {
-        toast('ডাটা ইতিমধ্যে হালনাগাদ আছে');
+        toast(L('data_current'));
       }
       saveCache();
       applyControl();
@@ -2941,11 +3456,83 @@ if (typeof document !== 'undefined') {
       $('sync-status').textContent = '';
     } catch (e) {
       $('sync-status').textContent = '';
-      if (manual) toast('সিঙ্ক হয়নি — সেভ করা ডাটা দেখানো হচ্ছে');
+      if (manual) toast(L('sync_failed'));
     } finally {
       state.syncing = false;
       $('sync-btn').classList.remove('spinning');
     }
+  }
+  /* ----- install guide (Play Protect) -----
+     Inline-SVG phone illustrations drawn in code: works fully offline,
+     no external assets. Steps 3-4 highlight the button to tap with a
+     red ring + arrow; button labels follow the current language. */
+  function guideSvg(step) {
+    const ink = '#22304A', muted = '#8494B0', accent = '#2389AC', red = '#E5484D', soft = '#EAF2F8';
+    const phone = (inner) =>
+      '<svg viewBox="0 0 150 250" width="118" height="197" role="img" aria-hidden="true">' +
+      '<rect x="8" y="4" width="134" height="242" rx="18" fill="#FFFFFF" stroke="' + ink + '" stroke-width="3"/>' +
+      '<rect x="58" y="12" width="34" height="5" rx="2.5" fill="' + muted + '"/>' + inner + '</svg>';
+    const dialog = (inner) =>
+      '<rect x="24" y="70" width="102" height="110" rx="10" fill="#FFFFFF" stroke="' + muted + '" stroke-width="1.6"/>' + inner;
+    const lines = (y) =>
+      '<rect x="36" y="' + y + '" width="78" height="7" rx="3.5" fill="' + soft + '"/>' +
+      '<rect x="36" y="' + (y + 13) + '" width="60" height="7" rx="3.5" fill="' + soft + '"/>';
+    const btn = (x, y, w, label, fill, color, fs) =>
+      '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="22" rx="11" fill="' + fill + '"/>' +
+      '<text x="' + (x + w / 2) + '" y="' + (y + 15) + '" text-anchor="middle" font-size="' + (fs || 10.5) + '" font-weight="700" fill="' + color + '">' + esc(label) + '</text>';
+    const ring = (cx, cy, rx, ry) =>
+      '<ellipse cx="' + cx + '" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '" fill="none" stroke="' + red + '" stroke-width="3"/>' +
+      '<path d="M' + (cx + rx + 6) + ' ' + (cy - 16) + ' L' + (cx + rx - 6) + ' ' + (cy - 4) + '" stroke="' + red + '" stroke-width="3" stroke-linecap="round"/>' +
+      '<path d="M' + (cx + rx - 13) + ' ' + (cy - 6) + ' L' + (cx + rx - 6) + ' ' + (cy - 4) + ' L' + (cx + rx - 4) + ' ' + (cy - 12) + '" fill="none" stroke="' + red + '" stroke-width="3" stroke-linecap="round"/>';
+    if (step === 1) {
+      return phone(
+        '<rect x="52" y="42" width="46" height="46" rx="12" fill="' + accent + '"/>' +
+        '<path d="M75 52 v22 M65 65 l10 10 10-10" stroke="#FFFFFF" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' +
+        lines(104) + btn(38, 140, 74, L('guide_svg_update'), accent, '#FFFFFF') +
+        '<rect x="52" y="182" width="46" height="6" rx="3" fill="' + soft + '"/>'
+      );
+    }
+    if (step === 2) {
+      return phone(dialog(
+        '<path d="M75 84 L94 116 H56 Z" fill="#FFC53D" stroke="' + ink + '" stroke-width="1.6" stroke-linejoin="round"/>' +
+        '<text x="75" y="112" text-anchor="middle" font-size="17" font-weight="800" fill="' + ink + '">!</text>' +
+        '<text x="75" y="132" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + ink + '">Play Protect</text>' +
+        lines(140) + btn(46, 196, 58, L('guide_svg_cancel'), soft, ink)
+      ));
+    }
+    if (step === 3) {
+      return phone(dialog(
+        lines(84) +
+        btn(40, 118, 70, L('guide_svg_more'), '#FFFFFF', accent, 9.5) + ring(75, 129, 44, 16) +
+        btn(46, 152, 58, L('guide_svg_cancel'), soft, ink)
+      ));
+    }
+    if (step === 4) {
+      return phone(dialog(
+        lines(84) +
+        btn(34, 118, 82, L('guide_svg_install'), accent, '#FFFFFF', state.lang === 'bn' ? 9 : 9.5) + ring(75, 129, 50, 16) +
+        btn(46, 152, 58, L('guide_svg_cancel'), soft, ink)
+      ));
+    }
+    return phone(
+      '<circle cx="75" cy="78" r="24" fill="#33D185"/>' +
+      '<path d="M64 78 l8 8 15-16" stroke="#FFFFFF" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<rect x="52" y="118" width="46" height="46" rx="12" fill="' + accent + '"/>' +
+      '<text x="75" y="148" text-anchor="middle" font-size="15" font-weight="800" fill="#FFFFFF">POM</text>' +
+      btn(45, 182, 60, L('guide_svg_open'), accent, '#FFFFFF')
+    );
+  }
+  function renderInstallGuide() {
+    const box = $('install-guide-steps'); if (!box) return;
+    box.innerHTML = [1, 2, 3, 4, 5].map((n) =>
+      '<div class="guide-step"><span class="guide-step-num">' + D(n) + '</span>' +
+      '<div class="guide-step-body"><p class="guide-step-text">' + esc(L('guide_step' + n)) + '</p>' +
+      '<div class="guide-step-art">' + guideSvg(n) + '</div></div></div>'
+    ).join('');
+  }
+  function openInstallGuide() {
+    renderInstallGuide();
+    openDialog('install-guide-overlay');
   }
   /* ----- dialogs -----
      Close behavior (user request): no explicit close button needed —
@@ -3024,7 +3611,7 @@ if (typeof document !== 'undefined') {
       const entry = dialogHistoryStack[i];
       if (!entry.closed && !entry.closing && !$(entry.id).hidden) { closeDialog(entry.id); return true; }
     }
-    const ids = ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay'];
+    const ids = ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay', 'install-guide-overlay'];
     for (const id of ids) {
       if (!$(id).hidden) { closeDialog(id); return true; }
     }
@@ -3036,9 +3623,9 @@ if (typeof document !== 'undefined') {
     const bp = dev && dev.bp ? dev.bp : '0726266466';
     const blood = dev && dev.blood ? dev.blood : 'O+';
     const comp = dev && dev.comp ? dev.comp : 'C-company';
-    $('dev-line1').textContent = `কং/৯৫৬১ - মোবাঃ ${phone}`;
-    $('dev-line2').textContent = `${comp}, BP- ${bp}`;
-    $('dev-blood').textContent = `Blood. ${blood}`;
+    $('dev-line1').textContent = L('dev_line1', { brush: D('9561'), phone });
+    $('dev-line2').textContent = L('dev_line2', { comp, bp });
+    $('dev-blood').textContent = L('dev_blood', { b: blood });
     $('dev-phone').textContent = phone;
     $('dev-call').href = 'tel:' + phone;
     $('dev-copy').setAttribute('data-copy', phone);
@@ -3046,11 +3633,11 @@ if (typeof document !== 'undefined') {
   }
   async function shareApp() {
     const url = location.origin + location.pathname;
-    const data = { title: 'POM ডিরেক্টরি', text: 'POM ডিরেক্টরি অ্যাপ', url };
+    const data = { title: L('share_title'), text: L('share_text'), url };
     if (navigator.share) {
       try { await navigator.share(data); return; } catch (e) { if (e && e.name === 'AbortError') return; }
     }
-    copyText(url, 'অ্যাপের লিংক কপি হয়েছে');
+    copyText(url, L('link_copied'));
   }
   /* ----- routing (hash-based, GitHub Pages safe) ----- */
   let pagerTimer = null;
@@ -3127,7 +3714,7 @@ if (typeof document !== 'undefined') {
         pagerTimer = null;
       }, 360);
     }
-    $('top-subtitle').textContent = SUBTITLES[view] || 'হোম';
+    $('top-subtitle').textContent = subtitleFor(view);
     $('back-home-btn').hidden = view === 'home';
     const idx = PRIMARY_TABS.indexOf(view);
     const indicator = $('nav-indicator');
@@ -3161,7 +3748,7 @@ if (typeof document !== 'undefined') {
     return !!t.closest('input, textarea, select, [data-key], .keypad, .dialpad-panel, .filter-row, .chips, .shift-chips, .recent-wrap, [data-no-swipe]');
   }
   function anyOverlayOpen() {
-    return ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog'].some((id) => !$(id).hidden)
+    return ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog', 'install-guide-overlay'].some((id) => !$(id).hidden)
       || !$('lightbox').hidden || !$('maintenance-overlay').hidden;
   }
   function activeViewEl() { return $('view-' + state.view); }
@@ -3372,7 +3959,7 @@ if (typeof document !== 'undefined') {
       regenerateAbedonText();
       updateAbedonResetBtn();
       scheduleLetterRender();
-      toast('মূল লেখায় ফিরে গেছে');
+      toast(L('restored_toast'));
     });
     $('emergency-search').addEventListener('input', debounce((e) => {
       state.emergency.query = e.target.value;
@@ -3446,7 +4033,7 @@ if (typeof document !== 'undefined') {
     });
     /* dialogs: close via backdrop click, back button, or Escape (no close buttons) */
     window.addEventListener('popstate', handleDialogPopState);
-    $('dev-copy').addEventListener('click', () => copyText($('dev-copy').getAttribute('data-copy') || '', 'নম্বর কপি হয়েছে'));
+    $('dev-copy').addEventListener('click', () => copyText($('dev-copy').getAttribute('data-copy') || '', L('number_copied')));
     $('welcome-close').addEventListener('click', () => closeDialog('welcome-overlay'));
     document.querySelectorAll('.faq-q').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3459,7 +4046,7 @@ if (typeof document !== 'undefined') {
         btn.classList.toggle('open', willOpen);
       });
     });
-    ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog'].forEach((id) => {
+    ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog', 'install-guide-overlay'].forEach((id) => {
       $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeDialog(id); });
     });
     $('lightbox-close').addEventListener('click', closeLightbox);
@@ -3501,11 +4088,22 @@ if (typeof document !== 'undefined') {
       $('notice-banner').hidden = true;
     });
     $('update-later').addEventListener('click', () => closeDialog('update-dialog'));
+    ['sw-guide-btn', 'update-guide-btn', 'update-dialog-guide', 'install-guide-card', 'manage-guide-btn'].forEach((id) => {
+      const b = $(id); if (b) b.addEventListener('click', openInstallGuide);
+    });
+    const guideClose = $('install-guide-close');
+    if (guideClose) guideClose.addEventListener('click', () => closeDialog('install-guide-overlay'));
+    document.querySelectorAll('[data-lang-choice]').forEach((b) => {
+      b.addEventListener('click', () => setLang(b.getAttribute('data-lang-choice')));
+    });
+    document.querySelectorAll('[data-theme-choice]').forEach((b) => {
+      b.addEventListener('click', () => setTheme(b.getAttribute('data-theme-choice')));
+    });
     $('update-reload-btn').addEventListener('click', () => location.reload());
     const setNet = () => {
       const on = navigator.onLine !== false;
       $('net-indicator').classList.toggle('offline', !on);
-      $('net-label').textContent = on ? 'অনলাইন' : 'অফলাইন';
+      $('net-label').textContent = on ? L('online') : L('offline');
     };
     window.addEventListener('online', () => { setNet(); syncNow(false); });
     window.addEventListener('offline', setNet);
@@ -3520,7 +4118,7 @@ if (typeof document !== 'undefined') {
         try { await deferredInstall.userChoice; } catch (e) {}
         deferredInstall = null;
       } else {
-        toast('ব্রাউজারের মেনু থেকে "Add to Home screen" / "Install app" বেছে নিন');
+        toast(L('install_hint'));
       }
     });
   }
@@ -3532,7 +4130,10 @@ if (typeof document !== 'undefined') {
   async function init() {
     state.session = readSession();
     bindEvents();
+    applyTheme();
+    applyLanguage();
     applyLoginGate();
+    refreshLoginLockUi();
     renderFilters();
     state.abedon.templates = readApplicationsCache();
     renderAbedonList();
@@ -3553,7 +4154,7 @@ if (typeof document !== 'undefined') {
         state.source = 'fallback';
         renderAll(); applyControl(); saveCache();
       } catch (e) {
-        $('member-list').innerHTML = '<div class="empty-card"><p>ডাটা লোড করা যায়নি। ইন্টারনেট সংযোগ দিয়ে আবার খুলুন।</p></div>';
+        $('member-list').innerHTML = '<div class="empty-card"><p>' + L('data_load_failed') + '</p></div>';
       }
     }
     let welcomed = '';
@@ -3565,7 +4166,7 @@ if (typeof document !== 'undefined') {
         const showSwBanner = (worker) => {
           if (!worker) return;
           $('sw-update-banner').hidden = false;
-          toast('নতুন সংস্করণ এসেছে');
+          toast(L('sw_toast'));
           $('sw-refresh-btn').onclick = () => worker.postMessage({ type: 'SKIP_WAITING' });
         };
         if (reg.waiting && navigator.serviceWorker.controller) showSwBanner(reg.waiting);
