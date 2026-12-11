@@ -531,63 +531,80 @@ const EMERGENCY_FALLBACK = [
   { id: 'em-rab', category: 'পুলিশ কন্ট্রোল রুম', title: 'র‌্যাব কন্ট্রোল রুম', number: '01777720029', note: '' },
   { id: 'em-fire1', category: 'পুলিশ কন্ট্রোল রুম', title: 'ফায়ার সার্ভিস কেন্দ্রীয় কন্ট্রোল রুম', number: '02223355555', note: '' },
   { id: 'em-fire2', category: 'পুলিশ কন্ট্রোল রুম', title: 'ফায়ার সার্ভিস কেন্দ্রীয় কন্ট্রোল রুম', number: '01713038181', note: '' },
-  { id: 'em-demra-oc', category: 'ডেমরা থানা', title: 'ওসি, ডেমরা থানা', number: '01320040537', note: '' },
-  { id: 'em-demra-oc2', category: 'ডেমরা থানা', title: 'ওসি, ডেমরা থানা (সরকারি মোবাইল)', number: '01713373144', note: '' },
-  { id: 'em-demra-duty', category: 'ডেমরা থানা', title: 'ডিউটি অফিসার, ডেমরা থানা', number: '01320040544', note: '' },
-  { id: 'em-demra-inv', category: 'ডেমরা থানা', title: 'পরিদর্শক (তদন্ত), ডেমরা থানা', number: '01320040538', note: '' },
-  { id: 'em-demra-ops', category: 'ডেমরা থানা', title: 'পরিদর্শক (অপারেশন), ডেমরা থানা', number: '01320040539', note: '' },
+  { id: 'em-demra-oc', category: 'ডেমরা থানা', title: 'ওসি, ডেমরা থানা', number: '01320040537', note: '', unit: 'ডেমরা থানা' },
+  { id: 'em-demra-oc2', category: 'ডেমরা থানা', title: 'ওসি, ডেমরা থানা (সরকারি মোবাইল)', number: '01713373144', note: '', unit: 'ডেমরা থানা' },
+  { id: 'em-demra-duty', category: 'ডেমরা থানা', title: 'ডিউটি অফিসার, ডেমরা থানা', number: '01320040544', note: '', unit: 'ডেমরা থানা' },
+  { id: 'em-demra-inv', category: 'ডেমরা থানা', title: 'পরিদর্শক (তদন্ত), ডেমরা থানা', number: '01320040538', note: '', unit: 'ডেমরা থানা' },
+  { id: 'em-demra-ops', category: 'ডেমরা থানা', title: 'পরিদর্শক (অপারেশন), ডেমরা থানা', number: '01320040539', note: '', unit: 'ডেমরা থানা' },
   { id: 'em-pom-east', category: 'POM', title: 'পিওএম পূর্ব কন্ট্রোল রুম', number: '01320047512', note: '' },
-  { id: 'oc-ramna', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রমনা থানা', number: '01320039492', note: '' },
-  { id: 'oc-shahbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহবাগ থানা', number: '01320039520', note: '' },
-  { id: 'oc-dhanmondi', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ধানমন্ডি থানা', number: '01320039548', note: '' },
-  { id: 'oc-newmarket', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, নিউ মার্কেট থানা', number: '01320039576', note: '' },
-  { id: 'oc-hazaribag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, হাজারীবাগ থানা', number: '01320039604', note: '' },
-  { id: 'oc-kalabagan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কলাবাগান থানা', number: '01320039632', note: '' },
-  { id: 'oc-kotwali', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কোতয়ালী থানা', number: '01320039809', note: '' },
-  { id: 'oc-lalbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, লালবাগ থানা', number: '01320039837', note: '' },
-  { id: 'oc-bangshal', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বংশাল থানা', number: '01320039865', note: '' },
-  { id: 'oc-chawkbazar', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, চকবাজার থানা', number: '01320039893', note: '' },
-  { id: 'oc-kamrangirchar', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কামরাঙ্গীরচর থানা', number: '01320039921', note: '' },
-  { id: 'oc-sutrapur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, সূত্রাপুর থানা', number: '01320039949', note: '' },
-  { id: 'oc-paltan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, পল্টন থানা', number: '01320040132', note: '' },
-  { id: 'oc-motijheel', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মতিঝিল থানা', number: '01320040160', note: '' },
-  { id: 'oc-sabujbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, সবুজবাগ থানা', number: '01320040188', note: '' },
-  { id: 'oc-khilgaon', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, খিলগাঁও থানা', number: '01320040216', note: '' },
-  { id: 'oc-rampura', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রামপুরা থানা', number: '01320040244', note: '' },
-  { id: 'oc-mugda', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মুগদা থানা', number: '01320040272', note: '' },
-  { id: 'oc-shahjahanpur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহজাহানপুর থানা', number: '01320040300', note: '' },
-  { id: 'oc-shyampur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শ্যামপুর থানা', number: '01320040481', note: '' },
-  { id: 'oc-jatrabari', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, যাত্রাবাড়ী থানা', number: '01320040509', note: '' },
-  { id: 'oc-kadamtali', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কদমতলী থানা', number: '01320040565', note: '' },
-  { id: 'oc-gendaria', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, গেন্ডারিয়া থানা', number: '01320040593', note: '' },
-  { id: 'oc-wari', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ওয়ারী থানা', number: '01320040621', note: '' },
-  { id: 'oc-tejgaon', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, তেজগাঁও থানা', number: '01320040802', note: '' },
-  { id: 'oc-tejgaonind', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, তেজগাঁও শিল্পাঞ্চল থানা', number: '01320040830', note: '' },
-  { id: 'oc-mohammadpur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মোহাম্মদপুর থানা', number: '01320040858', note: '' },
-  { id: 'oc-adabor', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, আদাবর থানা', number: '01320040886', note: '' },
-  { id: 'oc-sherbangla', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শেরেবাংলা নগর থানা', number: '01320040914', note: '' },
-  { id: 'oc-hatirjheel', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, হাতিরঝিল থানা', number: '01320040942', note: '' },
-  { id: 'oc-mirpur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মিরপুর মডেল থানা', number: '01320041122', note: '' },
-  { id: 'oc-shahali', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহ আলী থানা', number: '01320041150', note: '' },
-  { id: 'oc-pallabi', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, পল্লবী থানা', number: '01320041178', note: '' },
-  { id: 'oc-kafrul', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কাফরুল থানা', number: '01320041206', note: '' },
-  { id: 'oc-rupnagar', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রূপনগর থানা', number: '01320041234', note: '' },
-  { id: 'oc-vashantek', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ভাষানটেক থানা', number: '01320041262', note: '' },
-  { id: 'oc-darussalam', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, দারুস সালাম থানা', number: '01320041290', note: '' },
-  { id: 'oc-gulshan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, গুলশান থানা', number: '01320041472', note: '' },
-  { id: 'oc-badda', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বাড্ডা থানা', number: '01320041500', note: '' },
-  { id: 'oc-khilkhet', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, খিলক্ষেত থানা', number: '01320041528', note: '' },
-  { id: 'oc-cantonment', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ক্যান্টনমেন্ট থানা', number: '01320041556', note: '' },
-  { id: 'oc-vatara', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ভাটারা থানা', number: '01320041584', note: '' },
-  { id: 'oc-banani', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বনানী থানা', number: '01320041612', note: '' },
-  { id: 'oc-uttaraeast', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরা পূর্ব থানা', number: '01320041789', note: '' },
-  { id: 'oc-uttarawest', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরা পশ্চিম থানা', number: '01320041817', note: '' },
-  { id: 'oc-turag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, তুরাগ থানা', number: '01320041845', note: '' },
-  { id: 'oc-airport', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বিমানবন্দর থানা', number: '01320041873', note: '' },
-  { id: 'oc-dakshinkhan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, দক্ষিণখান থানা', number: '01320041901', note: '' },
-  { id: 'oc-uttarkhan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরখান থানা', number: '01320041929', note: '' }
+  { id: 'oc-ramna', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রমনা থানা', number: '01320039492', note: '', unit: 'রমনা থানা' },
+  { id: 'oc-shahbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহবাগ থানা', number: '01320039520', note: '', unit: 'শাহবাগ থানা' },
+  { id: 'oc-dhanmondi', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ধানমন্ডি থানা', number: '01320039548', note: '', unit: 'ধানমন্ডি থানা' },
+  { id: 'oc-newmarket', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, নিউ মার্কেট থানা', number: '01320039576', note: '', unit: 'নিউ মার্কেট থানা' },
+  { id: 'oc-hazaribag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, হাজারীবাগ থানা', number: '01320039604', note: '', unit: 'হাজারীবাগ থানা' },
+  { id: 'oc-kalabagan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কলাবাগান থানা', number: '01320039632', note: '', unit: 'কলাবাগান থানা' },
+  { id: 'oc-kotwali', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কোতয়ালী থানা', number: '01320039809', note: '', unit: 'কোতয়ালী থানা' },
+  { id: 'oc-lalbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, লালবাগ থানা', number: '01320039837', note: '', unit: 'লালবাগ থানা' },
+  { id: 'oc-bangshal', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বংশাল থানা', number: '01320039865', note: '', unit: 'বংশাল থানা' },
+  { id: 'oc-chawkbazar', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, চকবাজার থানা', number: '01320039893', note: '', unit: 'চকবাজার থানা' },
+  { id: 'oc-kamrangirchar', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কামরাঙ্গীরচর থানা', number: '01320039921', note: '', unit: 'কামরাঙ্গীরচর থানা' },
+  { id: 'oc-sutrapur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, সূত্রাপুর থানা', number: '01320039949', note: '', unit: 'সূত্রাপুর থানা' },
+  { id: 'oc-paltan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, পল্টন থানা', number: '01320040132', note: '', unit: 'পল্টন থানা' },
+  { id: 'oc-motijheel', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মতিঝিল থানা', number: '01320040160', note: '', unit: 'মতিঝিল থানা' },
+  { id: 'oc-sabujbag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, সবুজবাগ থানা', number: '01320040188', note: '', unit: 'সবুজবাগ থানা' },
+  { id: 'oc-khilgaon', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, খিলগাঁও থানা', number: '01320040216', note: '', unit: 'খিলগাঁও থানা' },
+  { id: 'oc-rampura', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রামপুরা থানা', number: '01320040244', note: '', unit: 'রামপুরা থানা' },
+  { id: 'oc-mugda', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মুগদা থানা', number: '01320040272', note: '', unit: 'মুগদা থানা' },
+  { id: 'oc-shahjahanpur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহজাহানপুর থানা', number: '01320040300', note: '', unit: 'শাহজাহানপুর থানা' },
+  { id: 'oc-shyampur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শ্যামপুর থানা', number: '01320040481', note: '', unit: 'শ্যামপুর থানা' },
+  { id: 'oc-jatrabari', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, যাত্রাবাড়ী থানা', number: '01320040509', note: '', unit: 'যাত্রাবাড়ী থানা' },
+  { id: 'oc-kadamtali', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কদমতলী থানা', number: '01320040565', note: '', unit: 'কদমতলী থানা' },
+  { id: 'oc-gendaria', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, গেন্ডারিয়া থানা', number: '01320040593', note: '', unit: 'গেন্ডারিয়া থানা' },
+  { id: 'oc-wari', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ওয়ারী থানা', number: '01320040621', note: '', unit: 'ওয়ারী থানা' },
+  { id: 'oc-tejgaon', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, তেজগাঁও থানা', number: '01320040802', note: '', unit: 'তেজগাঁও থানা' },
+  { id: 'oc-tejgaonind', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, তেজগাঁও শিল্পাঞ্চল থানা', number: '01320040830', note: '', unit: 'তেজগাঁও শিল্পাঞ্চল থানা' },
+  { id: 'oc-mohammadpur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মোহাম্মদপুর থানা', number: '01320040858', note: '', unit: 'মোহাম্মদপুর থানা' },
+  { id: 'oc-adabor', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, আদাবর থানা', number: '01320040886', note: '', unit: 'আদাবর থানা' },
+  { id: 'oc-sherbangla', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শেরেবাংলা নগর থানা', number: '01320040914', note: '', unit: 'শেরেবাংলা নগর থানা' },
+  { id: 'oc-hatirjheel', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, হাতিরঝিল থানা', number: '01320040942', note: '', unit: 'হাতিরঝিল থানা' },
+  { id: 'oc-mirpur', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, মিরপুর মডেল থানা', number: '01320041122', note: '', unit: 'মিরপুর মডেল থানা' },
+  { id: 'oc-shahali', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, শাহ আলী থানা', number: '01320041150', note: '', unit: 'শাহ আলী থানা' },
+  { id: 'oc-pallabi', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, পল্লবী থানা', number: '01320041178', note: '', unit: 'পল্লবী থানা' },
+  { id: 'oc-kafrul', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, কাফরুল থানা', number: '01320041206', note: '', unit: 'কাফরুল থানা' },
+  { id: 'oc-rupnagar', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, রূপনগর থানা', number: '01320041234', note: '', unit: 'রূপনগর থানা' },
+  { id: 'oc-vashantek', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ভাষানটেক থানা', number: '01320041262', note: '', unit: 'ভাষানটেক থানা' },
+  { id: 'oc-darussalam', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, দারুস সালাম থানা', number: '01320041290', note: '', unit: 'দারুস সালাম থানা' },
+  { id: 'oc-gulshan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, গুলশান থানা', number: '01320041472', note: '', unit: 'গুলশান থানা' },
+  { id: 'oc-badda', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বাড্ডা থানা', number: '01320041500', note: '', unit: 'বাড্ডা থানা' },
+  { id: 'oc-khilkhet', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, খিলক্ষেত থানা', number: '01320041528', note: '', unit: 'খিলক্ষেত থানা' },
+  { id: 'oc-cantonment', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ক্যান্টনমেন্ট থানা', number: '01320041556', note: '', unit: 'ক্যান্টনমেন্ট থানা' },
+  { id: 'oc-vatara', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, ভাটারা থানা', number: '01320041584', note: '', unit: 'ভাটারা থানা' },
+  { id: 'oc-banani', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বনানী থানা', number: '01320041612', note: '', unit: 'বনানী থানা' },
+  { id: 'oc-uttaraeast', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরা পূর্ব থানা', number: '01320041789', note: '', unit: 'উত্তরা পূর্ব থানা' },
+  { id: 'oc-uttarawest', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরা পশ্চিম থানা', number: '01320041817', note: '', unit: 'উত্তরা পশ্চিম থানা' },
+  { id: 'oc-turag', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, তুরাগ থানা', number: '01320041845', note: '', unit: 'তুরাগ থানা' },
+  { id: 'oc-airport', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, বিমানবন্দর থানা', number: '01320041873', note: '', unit: 'বিমানবন্দর থানা' },
+  { id: 'oc-dakshinkhan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, দক্ষিণখান থানা', number: '01320041901', note: '', unit: 'দক্ষিণখান থানা' },
+  { id: 'oc-uttarkhan', category: 'থানার ওসি (ডিএমপি)', title: 'ওসি, উত্তরখান থানা', number: '01320041929', note: '', unit: 'উত্তরখান থানা' },
+  { id: 'em-cph-emg', category: 'পুলিশ হাসপাতাল', title: 'জরুরি বিভাগ, কেন্দ্রীয় পুলিশ হাসপাতাল (রাজারবাগ)', number: '013200225021', note: '', unit: 'কেন্দ্রীয় পুলিশ হাসপাতাল (রাজারবাগ)' },
+  { id: 'em-cph-serial', category: 'পুলিশ হাসপাতাল', title: 'সিরিয়াল, কেন্দ্রীয় পুলিশ হাসপাতাল (রাজারবাগ)', number: '013200225598', note: '', unit: 'কেন্দ্রীয় পুলিশ হাসপাতাল (রাজারবাগ)' },
+  { id: 'em-cph-blood', category: 'পুলিশ হাসপাতাল', title: 'পুলিশ ব্লাড ব্যাংক, কেন্দ্রীয় পুলিশ হাসপাতাল (রাজারবাগ)', number: '01320037333', note: '', unit: 'কেন্দ্রীয় পুলিশ হাসপাতাল (রাজারবাগ)' },
+  { id: 'em-cid-hotline', category: 'পুলিশ ইউনিট', title: 'CID হটলাইন, CID', number: '13219', note: 'শিশু নিখোঁজ বা অপহরণের তথ্য', unit: 'CID' },
+  { id: 'em-cid-hq', category: 'পুলিশ ইউনিট', title: 'CID সদর দপ্তর, CID', number: '01320019998', note: '', unit: 'CID' },
+  { id: 'em-sb1', category: 'পুলিশ ইউনিট', title: 'SB (স্পেশাল ব্রাঞ্চ), SB', number: '01320009998', note: '', unit: 'SB' },
+  { id: 'em-sb2', category: 'পুলিশ ইউনিট', title: 'SB (স্পেশাল ব্রাঞ্চ), SB', number: '0244070374', note: '', unit: 'SB' },
+  { id: 'em-atu', category: 'পুলিশ ইউনিট', title: 'ATU কন্ট্রোল রুম, ATU', number: '01320026999', note: '', unit: 'ATU' },
+  { id: 'em-pbi', category: 'পুলিশ ইউনিট', title: 'PBI সদর দপ্তর, PBI', number: '01769690333', note: '', unit: 'PBI' },
+  { id: 'em-tourist1', category: 'পুলিশ ইউনিট', title: 'হেল্পলাইন, ট্যুরিস্ট পুলিশ', number: '01320222222', note: '', unit: 'ট্যুরিস্ট পুলিশ' },
+  { id: 'em-tourist2', category: 'পুলিশ ইউনিট', title: 'হেল্পলাইন, ট্যুরিস্ট পুলিশ', number: '01887878787', note: '', unit: 'ট্যুরিস্ট পুলিশ' },
+  { id: 'em-highway', category: 'পুলিশ ইউনিট', title: 'সদর দপ্তর, হাইওয়ে পুলিশ', number: '01320182598', note: '', unit: 'হাইওয়ে পুলিশ' },
+  { id: 'em-railway', category: 'পুলিশ ইউনিট', title: 'সদর দপ্তর, রেলওয়ে পুলিশ', number: '01320177598', note: '', unit: 'রেলওয়ে পুলিশ' },
+  { id: 'em-river', category: 'পুলিশ ইউনিট', title: 'সদর দপ্তর, নৌ পুলিশ', number: '01320169598', note: '', unit: 'নৌ পুলিশ' },
+  { id: 'em-phq3', category: 'পুলিশ কন্ট্রোল রুম', title: 'অপারেশন কন্ট্রোল রুম, পুলিশ হেডকোয়ার্টার্স কন্ট্রোল রুম', number: '01320001223', note: '', unit: 'পুলিশ হেডকোয়ার্টার্স কন্ট্রোল রুম' },
+  { id: 'em-dmp4', category: 'পুলিশ কন্ট্রোল রুম', title: 'ডিএমপি কন্ট্রোল রুম', number: '01320051998', note: '' },
+  { id: 'em-dhaka-dist', category: 'পুলিশ কন্ট্রোল রুম', title: 'জেলা পুলিশ কন্ট্রোল রুম, ঢাকা', number: '01320090298', note: '', unit: 'জেলা পুলিশ কন্ট্রোল রুম, ঢাকা' }
 ];
-const EMERGENCY_CATEGORY_ORDER = ['জরুরি সেবা', 'POM', 'পুলিশ কন্ট্রোল রুম', 'ডেমরা থানা', 'থানার ওসি (ডিএমপি)', 'স্বাস্থ্য', 'সরকারি সেবা'];
+const EMERGENCY_CATEGORY_ORDER = ['জরুরি সেবা', 'POM', 'পুলিশ হাসপাতাল', 'পুলিশ ইউনিট', 'পুলিশ কন্ট্রোল রুম', 'ডেমরা থানা', 'থানার ওসি (ডিএমপি)', 'স্বাস্থ্য', 'সরকারি সেবা'];
 function mapEmergency(objects) {
   const out = [];
   for (const o of objects || []) {
@@ -598,20 +615,42 @@ function mapEmergency(objects) {
     out.push({
       id, title, number,
       category: (o.category || '').trim() || 'অন্যান্য',
-      note: (o.note || '').trim()
+      note: (o.note || '').trim(),
+      unit: (o.unit || '').trim()
     });
   }
   return out;
 }
-/* Group by category: known categories in EMERGENCY_CATEGORY_ORDER first,
-   unknown ones after in Sheet order; rows keep Sheet order within a group. */
+/* A unit's numbers stay together: unit = Sheet unit column, else derived
+   from the title ("ওসি, ডেমরা থানা" -> ডেমরা থানা), else the title itself. */
+function emergencyUnit(e) {
+  if (e.unit) return e.unit;
+  const t = e.title || '';
+  const i = t.lastIndexOf(', ');
+  return i > 0 ? t.slice(i + 2).trim() : t;
+}
+function emergencyLabel(e) {
+  const u = emergencyUnit(e);
+  const t = e.title || '';
+  if (t === u) return '';
+  const suffix = ', ' + u;
+  return t.endsWith(suffix) ? t.slice(0, t.length - suffix.length).trim() : t;
+}
+/* Group by category, then by unit: known categories in
+   EMERGENCY_CATEGORY_ORDER first, unknown ones after in Sheet order;
+   units and rows keep Sheet order within a group. */
 function groupEmergency(list) {
   const groups = [];
   const byCategory = new Map();
   for (const e of list || []) {
     const cat = e.category || 'অন্যান্য';
-    if (!byCategory.has(cat)) { const g = { category: cat, items: [] }; byCategory.set(cat, g); groups.push(g); }
-    byCategory.get(cat).items.push(e);
+    if (!byCategory.has(cat)) { const g = { category: cat, units: [], items: [] }; byCategory.set(cat, g); groups.push(g); }
+    const g = byCategory.get(cat);
+    g.items.push(e);
+    const u = emergencyUnit(e);
+    let unit = g.units.find((x) => x.unit === u);
+    if (!unit) { unit = { unit: u, items: [] }; g.units.push(unit); }
+    unit.items.push(e);
   }
   const rank = (cat) => {
     const i = EMERGENCY_CATEGORY_ORDER.indexOf(cat);
@@ -634,7 +673,7 @@ function searchEmergency(list, rawQuery) {
   });
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency };
+  module.exports = { SheetConfig, WEB_VERSION, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -1304,13 +1343,12 @@ if (typeof document !== 'undefined') {
       if (state.view === 'emergency') renderEmergency();
     } catch (e) { /* keep cache/fallback numbers */ }
   }
-  function emergencyRow(e) {
-    const featured = digitsOnly(e.number) === '999';
+  function emergencyNumberLine(e) {
+    const label = emergencyLabel(e);
     const note = e.note ? `<span class="em-note">${esc(e.note)}</span>` : '';
-    return `<article class="card em-row${featured ? ' em-featured' : ''}">
-      <span class="em-icon grad-red">${callSvg}</span>
+    return `<div class="em-numline">
       <span class="em-text">
-        <span class="em-title">${esc(e.title)}</span>
+        ${label ? `<span class="em-title">${esc(label)}</span>` : ''}
         ${note}
         <span class="em-number">${esc(toBnDigits(e.number))}</span>
       </span>
@@ -1318,6 +1356,13 @@ if (typeof document !== 'undefined') {
         <a class="em-call-btn" href="tel:${esc(e.number)}" aria-label="${esc(e.title)} নম্বরে কল করুন">${callSvg}কল</a>
         <button type="button" class="mini-chip" data-copy="${esc(e.number)}">${copySvg}কপি</button>
       </span>
+    </div>`;
+  }
+  function emergencyUnitCard(u) {
+    const featured = u.items.some((e) => digitsOnly(e.number) === '999');
+    return `<article class="card em-row em-unit${featured ? ' em-featured' : ''}">
+      <div class="em-unit-head"><span class="em-icon grad-red">${callSvg}</span><span class="em-unit-name">${esc(u.unit)}</span></div>
+      ${u.items.map(emergencyNumberLine).join('')}
     </article>`;
   }
   function renderEmergency() {
@@ -1325,7 +1370,7 @@ if (typeof document !== 'undefined') {
     const list = searchEmergency(getEmergencyList(), state.emergency.query);
     $('emergency-count').textContent = list.length ? `${toBnDigits(list.length)}টি নম্বর` : '';
     box.innerHTML = groupEmergency(list).map((g) =>
-      `<h3 class="em-cat-title">${esc(g.category)}</h3>` + g.items.map(emergencyRow).join('')
+      `<h3 class="em-cat-title">${esc(g.category)}</h3>` + g.units.map(emergencyUnitCard).join('')
     ).join('');
     $('emergency-empty').hidden = list.length > 0;
     bindCopyButtons(box);

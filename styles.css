@@ -775,3 +775,11 @@ a{color:var(--indigo)}
 
 .gallery-cat-title{margin:22px 4px 12px;font-size:19px;font-weight:700;color:var(--ink)}
 .gallery-cat-title:first-child{margin-top:6px}
+
+.em-unit{flex-direction:column;align-items:stretch;gap:4px}
+.em-unit-head{display:flex;align-items:center;gap:10px}
+.em-unit-name{font-weight:700;font-size:16px;color:var(--ink)}
+.em-numline{display:flex;align-items:center;gap:10px;padding:7px 0 7px 46px;border-top:1px solid var(--line)}
+.em-numline:first-of-type{border-top:none}
+
+.app-tagline{margin:0;font-size:10.5px;letter-spacing:.4px;color:var(--muted);line-height:1.2}
