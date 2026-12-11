@@ -695,7 +695,7 @@ const TEXTS_FALLBACK = {
   emergency_button_sub: 'এক চাপে কল করুন',
   emergency_search_placeholder: 'নাম বা নম্বর খুঁজুন',
   emergency_empty: 'কোনো নম্বর পাওয়া যায়নি',
-  gallery_title: 'গ্যালারি ও ম্যাগাজিন',
+  gallery_title: 'Police Gallery',
   gallery_subtitle: 'স্মরণীয় গল্প ও ছবি — বিভাগ অনুযায়ী সাজানো',
   abedon_list_title: 'আবেদনপত্র',
   abedon_list_sub: 'আবেদন বেছে নিন, তথ্য পূরণ করুন, PDF/JPG ডাউনলোড করে প্রিন্ট করুন',
