@@ -1152,13 +1152,14 @@ if (typeof document !== 'undefined') {
         GALLERY.map((g, i) => ((g.category || 'গ্যালারি') === open ? card(g, i) : '')).join('');
     } else {
       state.gallery.openCategory = null;
+      const CAT_SUB = { 'POM পূর্ব': 'ঢাকা মেট্রোপলিটন পুলিশ' };
       $('gallery-list').innerHTML = '<div class="gal-cat-list">' + galleryCategories().map((cat) => {
         const items = GALLERY.filter((g) => (g.category || 'গ্যালারি') === cat);
         const cover = items[0];
-        return `<button type="button" class="card gal-cat-card" data-gal-cat="${esc(cat)}">
-          <span class="gal-cat-photo"><img src="${cover.src}" alt="${esc(cover.desc)}" loading="lazy"></span>
-          <span class="gal-cat-name">${esc(cat)}</span>
-          <span class="gal-cat-count">${esc(toBnDigits(items.length))}টি ছবি</span>
+        return `<button type="button" class="gal-cat-card" data-gal-cat="${esc(cat)}">
+          <img src="${cover.src}" alt="${esc(cover.desc)}" loading="lazy">
+          <span class="gal-cat-shade"></span>
+          <span class="gal-cat-text"><span class="gal-cat-name">${esc(cat)}</span>${CAT_SUB[cat] ? `<span class="gal-cat-sub">${esc(CAT_SUB[cat])}</span>` : ''}</span>
         </button>`;
       }).join('') + '</div>';
     }
