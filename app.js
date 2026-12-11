@@ -18,7 +18,7 @@ const SheetConfig = {
    with the deployed /exec URL to enable login pings + the admin list. */
 const LOGINS_URL = 'https://script.google.com/macros/s/AKfycbyX-W1q8LFGJRB4iYAB4f_3q-qGETEttoaD6Qt-PuUa8HvtxHoe2ZvBmwVxTrHtrJZW/exec';
 const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
-const WEB_VERSION = 36; /* kept in sync with sw.js CACHE_NAME 'pomeast-v36' */
+const WEB_VERSION = 37; /* kept in sync with sw.js CACHE_NAME 'pomeast-v37' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -57,7 +57,7 @@ function toBnDigits(s) {
   return String(s == null ? '' : s).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]);
 }
 function normalizeLang(v) { return v === 'en' ? 'en' : 'bn'; } /* Bengali is the default; English only when explicitly chosen */
-function normalizeTheme(v) { return v === 'light' ? 'light' : 'dark'; } /* navy Dark is the default */
+function normalizeTheme(v) { return v === 'dark' ? 'dark' : 'light'; } /* Light is the default; Dark only when explicitly chosen */
 function fmtDigits(v, lang) {
   return normalizeLang(lang) === 'bn' ? toBnDigits(v) : normalizeDigits(v);
 }
@@ -1235,7 +1235,7 @@ if (typeof document !== 'undefined') {
   };
   function readPref(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
   state.lang = normalizeLang(readPref(LANG_KEY)); /* Bengali default on first open; a stored choice wins */
-  state.theme = normalizeTheme(readPref(THEME_KEY)); /* navy Dark default */
+  state.theme = normalizeTheme(readPref(THEME_KEY)); /* Light default on first open; a stored choice wins */
   function L(key, vars) { return uiText(state.lang, key, vars); }
   function D(v) { return fmtDigits(v, state.lang); }
   function applyTheme() {

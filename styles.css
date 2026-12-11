@@ -39,10 +39,11 @@
   --maintenance-bg:linear-gradient(180deg,var(--night-top),var(--night-mid));
   --card-border:rgba(77,85,155,.55);
 }
-/* Light theme: same layout, light surfaces. The Dark theme above is the
-   default: every surface is dark navy. Login is neumorphism in both
-   themes — light by default rules, dark via the html[data-theme="dark"]
-   login overrides at the end of this file. */
+/* Light theme: same layout, light surfaces. Light is the default theme
+   (set via data-theme="light" in index.html / normalizeTheme in app.js);
+   the Dark vars in :root above apply when data-theme="dark" is chosen.
+   Login is neumorphism in both themes — light by default rules, dark via
+   the html[data-theme="dark"] login overrides at the end of this file. */
 html[data-theme="light"]{
   --ink:#191D38;--muted:#46507A;
   --bg-top:#F7F9FF;--bg-bot:#E9EEFA;--card-top:#FFFFFF;--card-bot:#F2F5FD;
