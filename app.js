@@ -333,6 +333,78 @@ function rankAccentPair(rank) {
     default: return ['#5D6BFF', '#8B6BFF'];
   }
 }
+/* ---- Police cartoon avatar + rank-badge overlay (owner request 2026-12-12) ----
+   Same friendly police cartoon for everyone; small Bangladesh Police rank
+   insignia chip at the bottom-right corner. Constables/drivers/unknown: plain.
+   Order matters: longer rank names contain shorter ones (এএসআই contains এসআই,
+   অ্যাডিশনাল এসপি contains এসপি, অতিরিক্ত উপ-পুলিশ কমিশনার contains উপ-...). */
+function rankBadgeKind(rankOrDesignation) {
+  const r = String(rankOrDesignation || '');
+  if (!r) return null;
+  if (r.includes('অতিরিক্ত মহাপরিদর্শক') || r.includes('অ্যাডিশনাল আইজিপি')) return 'addl_igp';
+  if (r.includes('মহাপরিদর্শক') && !r.includes('উপ-মহাপরিদর্শক')) return 'igp';
+  if (r.includes('অ্যাডিশনাল ডিআইজি') || r.includes('অতিরিক্ত উপ-মহাপরিদর্শক')) return 'addl_dig';
+  if (r.includes('ডিআইজি') || r.includes('উপ-মহাপরিদর্শক')) return 'dig';
+  if (r.includes('সিনিয়র এএসপি') || r.includes('সিনিয়র সহকারী পুলিশ কমিশনার')) return 'sr_asp';
+  if (r.includes('অ্যাডিশনাল এসপি') || r.includes('অতিরিক্ত উপ-পুলিশ কমিশনার')) return 'addl_sp';
+  if (r.includes('এএসপি') || r.includes('সহকারী পুলিশ কমিশনার')) return 'asp';
+  if (r.includes('এসপি') || r.includes('উপ-পুলিশ কমিশনার')) return 'sp';
+  if (r.includes('পুলিশ পরিদর্শক')) return 'inspector';
+  if (r.includes('এএসআই')) return 'asi';
+  if (r.includes('এসআই')) return 'si';
+  if (r.includes('নায়েক')) return 'nayek';
+  return null; // কং (constable) and unknown ranks: plain cartoon, no badge
+}
+function insigniaSvg(kind) {
+  const gold = '#FFD35A';
+  const pip = (cx, cy, s) => `<path d="M${cx} ${cy - s} L${cx + s * 0.72} ${cy} L${cx} ${cy + s} L${cx - s * 0.72} ${cy} Z" fill="${gold}"/>`;
+  const star = (cx, cy, s) => `<path d="M${cx} ${cy - s} L${cx + s * 0.26} ${cy - s * 0.26} L${cx + s} ${cy} L${cx + s * 0.26} ${cy + s * 0.26} L${cx} ${cy + s} L${cx - s * 0.26} ${cy + s * 0.26} L${cx - s} ${cy} L${cx - s * 0.26} ${cy - s * 0.26} Z" fill="${gold}"/>`;
+  const lotus = (cx, cy, s) => `<g fill="${gold}"><path d="M${cx} ${cy - s} C${cx + s * 0.42} ${cy - s * 0.3} ${cx + s * 0.42} ${cy + s * 0.35} ${cx} ${cy + s * 0.62} C${cx - s * 0.42} ${cy + s * 0.35} ${cx - s * 0.42} ${cy - s * 0.3} ${cx} ${cy - s} Z"/><path d="M${cx - s} ${cy - s * 0.35} C${cx - s * 0.45} ${cy - s * 0.28} ${cx - s * 0.18} ${cy + s * 0.3} ${cx - s * 0.05} ${cy + s * 0.66} C${cx - s * 0.62} ${cy + s * 0.62} ${cx - s * 0.95} ${cy + s * 0.2} ${cx - s} ${cy - s * 0.35} Z"/><path d="M${cx + s} ${cy - s * 0.35} C${cx + s * 0.45} ${cy - s * 0.28} ${cx + s * 0.18} ${cy + s * 0.3} ${cx + s * 0.05} ${cy + s * 0.66} C${cx + s * 0.62} ${cy + s * 0.62} ${cx + s * 0.95} ${cy + s * 0.2} ${cx + s} ${cy - s * 0.35} Z"/></g>`;
+  const swords = `<g stroke="#F4F6FF" stroke-width="1.7" stroke-linecap="round"><path d="M6.5 18.5 L17.5 7.5"/><path d="M17.5 18.5 L6.5 7.5"/></g>`;
+  const bar = '<rect x="5" y="17.4" width="14" height="2.6" rx="1.3" fill="#38BDF8"/>';
+  let inner = '';
+  switch (kind) {
+    case 'nayek': inner = '<g fill="none" stroke="#FF5A5A" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10.5 L12 5.5 L19 10.5"/><path d="M5 17.5 L12 12.5 L19 17.5"/></g>'; break;
+    case 'asi': inner = star(12, 9.5, 5.6) + bar; break;
+    case 'si': inner = star(7.6, 9.5, 4.6) + star(16.4, 9.5, 4.6) + bar; break;
+    case 'inspector': inner = pip(12, 12, 6.4); break;
+    case 'asp': inner = pip(7.4, 12, 5) + pip(16.6, 12, 5); break;
+    case 'sr_asp': inner = pip(12, 6.8, 4.2) + pip(7.2, 16.4, 4.2) + pip(16.8, 16.4, 4.2); break;
+    case 'addl_sp': inner = lotus(12, 11.4, 6.6); break;
+    case 'sp': inner = lotus(9.2, 11.4, 5.6) + pip(17.6, 12.6, 3.8); break;
+    case 'dig': inner = lotus(8.4, 11.4, 5.2) + pip(16.8, 7.6, 3.4) + pip(16.8, 16.4, 3.4); break;
+    case 'addl_dig': inner = lotus(8.4, 11.4, 5.2) + pip(16.8, 7.6, 3.4) + pip(16.8, 16.4, 3.4); break;
+    case 'addl_igp': inner = swords + lotus(12, 10.6, 5.2); break;
+    case 'igp': inner = swords + lotus(12, 9.4, 4.8) + pip(12, 17.6, 3.2); break;
+    default: return '';
+  }
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${inner}</svg>`;
+}
+const POLICE_CARTOON_SVG = '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">'
+  + '<path d="M7 64 C9 50.5 19.5 45 32 45 C44.5 45 55 50.5 57 64 Z" fill="#1E2A5A"/>'
+  + '<path d="M25.5 45.8 L32 54 L38.5 45.8 L35.8 44.6 L32 49.4 L28.2 44.6 Z" fill="#E8EEF9"/>'
+  + '<path d="M25.5 45.8 L32 54 L29.4 56.4 L22.8 47.4 Z M38.5 45.8 L32 54 L34.6 56.4 L41.2 47.4 Z" fill="#11A886"/>'
+  + '<circle cx="32" cy="58.6" r="1.5" fill="#FFD35A"/>'
+  + '<rect x="27.5" y="40" width="9" height="7" rx="3" fill="#E8A97E"/>'
+  + '<circle cx="18.6" cy="31.5" r="3.1" fill="#F4C48D"/><circle cx="45.4" cy="31.5" r="3.1" fill="#F4C48D"/>'
+  + '<ellipse cx="32" cy="31" rx="13.4" ry="14.2" fill="#F4C48D"/>'
+  + '<path d="M18.8 27 C18.4 34 19.4 38.5 21 41.5 L23.4 40.6 C21.8 36.8 21.4 32 21.8 27.6 Z M45.2 27 C45.6 34 44.6 38.5 43 41.5 L40.6 40.6 C42.2 36.8 42.6 32 42.2 27.6 Z" fill="#3A2A20"/>'
+  + '<path d="M17.5 24.5 C17.5 13.5 23.5 7.5 32 7.5 C40.5 7.5 46.5 13.5 46.5 24.5 Z" fill="#16225C"/>'
+  + '<path d="M17.5 21.8 L46.5 21.8 L46.5 24.5 L17.5 24.5 Z" fill="#11A886"/>'
+  + '<ellipse cx="32" cy="26.4" rx="17.5" ry="3.4" fill="#101A45"/>'
+  + '<circle cx="32" cy="15.4" r="3.6" fill="#FFD35A"/>'
+  + '<path d="M32 12.9 L32.75 14.65 L34.5 15.4 L32.75 16.15 L32 17.9 L31.25 16.15 L29.5 15.4 L31.25 14.65 Z" fill="#16225C"/>'
+  + '<path d="M24.2 30.2 Q27 28.9 29.8 30.2 M34.2 30.2 Q37 28.9 39.8 30.2" fill="none" stroke="#3A2A20" stroke-width="1.5" stroke-linecap="round"/>'
+  + '<circle cx="27" cy="33" r="1.7" fill="#26303B"/><circle cx="37" cy="33" r="1.7" fill="#26303B"/>'
+  + '<path d="M32 34.2 L31.2 37 Q32 37.8 32.9 37.2" fill="none" stroke="#D98F5F" stroke-width="1.4" stroke-linecap="round"/>'
+  + '<path d="M27.2 39.6 Q32 43.2 36.8 39.6" fill="none" stroke="#8A4B2A" stroke-width="1.8" stroke-linecap="round"/>'
+  + '<circle cx="23.4" cy="37.6" r="2.5" fill="#F49B8A" opacity=".55"/><circle cx="40.6" cy="37.6" r="2.5" fill="#F49B8A" opacity=".55"/>'
+  + '</svg>';
+function policeAvatarHtml(rankOrDesignation, sizeClass) {
+  const kind = rankBadgeKind(rankOrDesignation);
+  const chip = kind ? `<span class="rank-insignia" data-rank-badge="${kind}">${insigniaSvg(kind)}</span>` : '';
+  return `<span class="police-avatar${sizeClass ? ' ' + sizeClass : ''}" aria-hidden="true">${POLICE_CARTOON_SVG}${chip}</span>`;
+}
 function filterMembersByRank(members, filterKey) {
   if (!filterKey || filterKey === 'ALL') return members.slice();
   return members.filter((m) => {
@@ -1214,7 +1286,7 @@ function loginWaitMessage(lang, remainingMs) {
   return uiText(lang, 'login_wait', { s: fmtDigits(s, lang) });
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -2072,7 +2144,7 @@ if (typeof document !== 'undefined') {
     const badge = `<span class="rank-badge" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(rankBrushLabel(m))}</span>`;
     const batch = m.batchTag ? L('batch_prefix', { b: D(m.batchTag) }) : '';
     return `<article class="card">
-      <div class="card-top">${badge}<span class="card-brush">${esc(batch)}</span></div>
+      <div class="card-top">${policeAvatarHtml(m.rank, 'avatar-md')}${badge}<span class="card-brush">${esc(batch)}</span></div>
       <h3 class="card-name">${esc(m.fullName || L('no_name'))}</h3>
       <div class="info-grid">
         ${infoCell(L('bp_label'), m.bp ? D(m.bp) : '')}
@@ -2086,7 +2158,7 @@ if (typeof document !== 'undefined') {
   function driverCard(dr) {
     const type = dr.type ? `<p class="card-type">${esc(dr.type)}</p>` : '';
     return `<article class="card">
-      <div class="card-top"><span class="rank-badge grad-purple">${L('driver_badge')}</span><span class="card-brush">${esc(L('code_label', { c: D(dr.code) }))}</span></div>
+      <div class="card-top">${policeAvatarHtml(null, 'avatar-md')}<span class="rank-badge grad-purple">${L('driver_badge')}</span><span class="card-brush">${esc(L('code_label', { c: D(dr.code) }))}</span></div>
       <h3 class="card-name">${esc(dr.name || L('no_name'))}</h3>${type}
       ${phoneBox(dr.phones)}
     </article>`;
@@ -2258,9 +2330,9 @@ if (typeof document !== 'undefined') {
     });
     $('officer-list').innerHTML = list.map((o) =>
       `<button type="button" class="card officer-card" data-officer="${esc(o.id)}">
-        <span class="officer-serial">${esc(D(o.serial))}</span>
+        ${policeAvatarHtml(o.designationAndPosting, 'avatar-md')}
         <span class="officer-main">
-          <span class="officer-name">${esc(o.name)}</span><br>
+          <span class="officer-name">${esc(o.name)}</span> <span class="officer-serial-num">#${esc(D(o.serial))}</span><br>
           ${o.bcsBatch ? `<span class="officer-badge">${esc(L('bcs_badge', { b: D(o.bcsBatch) }))}</span>` : ''}
           <span class="officer-post">${esc(o.designationAndPosting)}</span>
           <span class="officer-details-link">${L('officer_details')}</span>
@@ -2276,7 +2348,7 @@ if (typeof document !== 'undefined') {
   function openOfficer(id) {
     const o = state.data.officers.find((x) => x.id === id);
     if (!o) return;
-    $('officer-modal-serial').textContent = D(o.serial);
+    $('officer-modal-serial').innerHTML = policeAvatarHtml(o.designationAndPosting, 'avatar-lg');
     $('officer-modal-kicker').textContent = L('officer_kicker', { n: D(o.serial) }) + (o.bcsBatch ? L('officer_bcs_suffix', { b: D(o.bcsBatch) }) : '');
     $('officer-modal-name').textContent = o.name;
     $('officer-modal-name2').textContent = o.name;
@@ -2389,7 +2461,7 @@ if (typeof document !== 'undefined') {
         ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(m.phones[0])}">${callSvg}${L('call_with_num', { n: esc(m.phones[0]) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(m.phones[0])}">${copySvg}${L('copy_number')}</button></div>`
         : '<p class="no-phone-note">' + L('no_mobile_member') + '</p>';
       return `<article class="card match-hero">
-        <span class="match-badge">${starSvg}${L('matched')}</span>
+        <div class="card-top">${policeAvatarHtml(m.rank, 'avatar-md')}<span class="match-badge">${starSvg}${L('matched')}</span></div>
         <h3 class="card-name">${esc(m.fullName || L('no_name'))}</h3>
         <p class="match-sub">${esc(sub)}</p>
         ${phoneBox(m.phones)}${callRow}
@@ -2400,7 +2472,7 @@ if (typeof document !== 'undefined') {
       ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(dr.phones[0])}">${callSvg}${L('call_with_num', { n: esc(dr.phones[0]) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(dr.phones[0])}">${copySvg}${L('copy_number')}</button></div>`
       : '<p class="no-phone-note">' + L('no_mobile_driver') + '</p>';
     return `<article class="card match-hero">
-      <span class="match-badge">${starSvg}${L('matched')}</span>
+      <div class="card-top">${policeAvatarHtml(null, 'avatar-md')}<span class="match-badge">${starSvg}${L('matched')}</span></div>
       <h3 class="card-name">${esc(dr.name || L('no_name'))}</h3>
       <p class="match-sub">${esc(L('driver_sub', { c: D(dr.code) }))}${dr.type ? ' · ' + esc(dr.type) : ''}</p>
       ${phoneBox(dr.phones)}${callRow}
@@ -2412,11 +2484,11 @@ if (typeof document !== 'undefined') {
       const pair = rankAccentPair(m.rank);
       const sub = [rankBrushLabel(m), m.comp].filter(Boolean).join(' · ');
       const call = m.phones.length ? `<a class="call-circle" href="tel:${esc(m.phones[0])}" aria-label="${L('aria_call')}">${callSvg}</a>` : '';
-      return `<div class="compact-row"><span class="avatar-squircle" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(initials(m.fullName))}</span><span class="compact-main"><span class="compact-name">${esc(m.fullName || L('no_name'))}</span><span class="compact-sub">${esc(sub)}</span></span>${call}</div>`;
+      return `<div class="compact-row">${policeAvatarHtml(m.rank)}<span class="compact-main"><span class="compact-name">${esc(m.fullName || L('no_name'))}</span><span class="compact-sub">${esc(sub)}</span></span>${call}</div>`;
     }
     const dr = match.driver;
     const call = dr.phones.length ? `<a class="call-circle" href="tel:${esc(dr.phones[0])}" aria-label="${L('aria_call')}">${callSvg}</a>` : '';
-    return `<div class="compact-row"><span class="avatar-squircle grad-purple">${esc(initials(dr.name))}</span><span class="compact-main"><span class="compact-name">${esc(dr.name || L('no_name'))}</span><span class="compact-sub">${esc(L('compact_driver_sub', { c: D(dr.code) }))}</span></span>${call}</div>`;
+    return `<div class="compact-row">${policeAvatarHtml(null)}<span class="compact-main"><span class="compact-name">${esc(dr.name || L('no_name'))}</span><span class="compact-sub">${esc(L('compact_driver_sub', { c: D(dr.code) }))}</span></span>${call}</div>`;
   }
   function renderDialer() {
     const d = state.dialerDigits;

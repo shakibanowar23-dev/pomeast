@@ -384,6 +384,23 @@ a{color:var(--indigo-fg)}
   width:42px;height:42px;border-radius:13px;flex:none;display:flex;align-items:center;justify-content:center;
   font-size:17px;font-weight:700;color:#fff;
 }
+/* Police cartoon avatar + rank-badge chip (2026-12-12) */
+.police-avatar{
+  position:relative;width:42px;height:42px;border-radius:50%;flex:none;display:inline-block;
+  background:linear-gradient(150deg,#2B3A8F,#0E7C86);
+  box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.35),0 3px 8px var(--shadow);
+}
+.police-avatar>svg{width:100%;height:100%;display:block;border-radius:50%}
+.police-avatar.avatar-md{width:44px;height:44px}
+.police-avatar.avatar-lg{width:52px;height:52px}
+.rank-insignia{
+  position:absolute;right:-3px;bottom:-3px;width:47%;height:47%;border-radius:50%;
+  background:#141B45;border:2px solid var(--card-top);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 2px 6px rgba(0,0,0,.35);
+}
+.rank-insignia svg{width:88%;height:88%;display:block}
+.officer-serial-num{color:var(--muted);font-size:11.5px;font-weight:700}
 .compact-main{flex:1;min-width:0}
 .compact-name{font-size:14.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .compact-sub{color:var(--muted);font-size:11.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
