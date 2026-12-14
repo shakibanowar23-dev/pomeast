@@ -192,7 +192,7 @@
   <section id="view-dialer" class="view" aria-label="Dialer" data-i18n-aria="sub_dialer">
     <div class="hero">
       <div class="dialer-display">
-        <span id="dialer-digits" class="dialer-digits placeholder">Dial a brush, vehicle or mobile number</span>
+        <input id="dialer-digits" class="dialer-digits" type="search" placeholder="Type a name, brush or any number" data-i18n-ph="dialer_placeholder" autocomplete="off">
         <button id="dialer-clear" class="dialer-clear" type="button" aria-label="Clear number" data-i18n-aria="aria_clear_number" hidden>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
         </button>
@@ -222,7 +222,7 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
           <span id="dialer-call-label">Call</span>
         </a>
-        <p class="dialpad-hint" data-i18n="dialpad_hint">Dial a brush, vehicle or mobile number</p>
+        <p class="dialpad-hint" data-i18n="dialer_placeholder">Type a name, brush or any number</p>
       </div>
     </div>
   </section>
@@ -372,7 +372,7 @@ e.g. 38382, 37966, 9561"></textarea>
     </div>
   </section>
 
-  <!-- ================= POLICE PHONEBOOK (emergency numbers on top) ================= -->
+  <!-- ================= POLICE PHONEBOOK (previous numbers merged into imported categories) ================= -->
   <section id="view-phonebook" class="view" aria-label="Police Phonebook" data-i18n-aria="sub_phonebook">
     <div class="hero">
       <div class="search-box dark">
@@ -383,15 +383,6 @@ e.g. 38382, 37966, 9561"></textarea>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
-      <div id="emergency-section">
-        <h3 class="pb-section-title" data-i18n="emergency_section">Emergency Numbers</h3>
-        <p id="emergency-count" class="count-line"></p>
-        <div id="emergency-list" class="card-list"></div>
-        <div id="emergency-empty" class="empty-card" hidden>
-          <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-          <p data-i18n="phonebook_empty">No number found</p>
-        </div>
-      </div>
       <div id="phonebook-section">
         <h3 class="pb-section-title" data-i18n="phonebook_section">Police Phonebook — Nationwide</h3>
         <p id="phonebook-count" class="count-line"></p>
@@ -512,7 +503,7 @@ e.g. 38382, 37966, 9561"></textarea>
       <div class="info-card">
         <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৩৯</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
+        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪০</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>
