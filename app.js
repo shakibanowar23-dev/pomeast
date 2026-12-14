@@ -21,7 +21,7 @@ const SheetConfig = {
    with the deployed /exec URL to enable login pings + the admin list. */
 const LOGINS_URL = 'https://script.google.com/macros/s/AKfycbyX-W1q8LFGJRB4iYAB4f_3q-qGETEttoaD6Qt-PuUa8HvtxHoe2ZvBmwVxTrHtrJZW/exec';
 const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
-const WEB_VERSION = 40; /* kept in sync with sw.js CACHE_NAME 'pomeast-v40' */
+const WEB_VERSION = 41; /* kept in sync with sw.js CACHE_NAME 'pomeast-v41' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -977,21 +977,46 @@ function searchEmergency(list, rawQuery) {
    entries:[[title_bn,title_en,path_idx,phones_csv,emails_csv?,header_bn?,header_en?]...]}.
    preparePhonebook precomputes grouping + lowercase search strings once. */
 const PHONEBOOK_SEARCH_CAP = 100;
+const PHONEBOOK_PATH_SEP = ' › ';
+/* Path segments are separated by ' › ' in both languages (the English
+   segment count matches the Bengali one in the dataset). */
+function splitPhonebookPath(value) {
+  return String(value == null ? '' : value).split(/\s*›\s*/)
+    .map((x) => x.trim()).filter(Boolean);
+}
+/* A tree node is identified by its full Bengali segment prefix within its
+   main category. The main key is part of the node key so the same path
+   listed under two categories (or the merged uncategorised paths) can
+   never collapse into one another or appear in two places. */
+function phonebookNodeKey(mainKey, prefixBn) {
+  return String(mainKey == null ? '' : mainKey) + '\u0000' + String(prefixBn == null ? '' : prefixBn);
+}
 function preparePhonebook(raw) {
   const rawPaths = (raw && Array.isArray(raw.paths)) ? raw.paths : [];
   const rawEntries = (raw && Array.isArray(raw.entries)) ? raw.entries : [];
   const paths = rawPaths.map((p, idx) => {
     const a = Array.isArray(p) ? p : [];
     const mainBn = String(a[2] == null ? '' : a[2]).trim();
+    const bn = String(a[0] == null ? '' : a[0]).trim() || 'অন্যান্য';
+    const en = String(a[1] == null ? '' : a[1]).trim();
+    const segmentsBn = splitPhonebookPath(bn);
+    const segmentsEn = splitPhonebookPath(en);
     return {
       idx,
-      bn: String(a[0] == null ? '' : a[0]).trim() || 'অন্যান্য',
-      en: String(a[1] == null ? '' : a[1]).trim(),
+      bn,
+      en,
       mainBn,
       mainEn: String(a[3] == null ? '' : a[3]).trim(),
       mainKey: mainBn || '__other__',
+      segmentsBn: segmentsBn.length ? segmentsBn : ['অন্যান্য'],
+      /* English segment names line up 1:1 with the Bengali ones; when a
+         Sheet edit breaks that, keep only the aligned prefix rather
+         than guessing which English segment belongs where. */
+      segmentsEn: segmentsEn.length === segmentsBn.length ? segmentsEn : [],
       count: 0,
-      entryIdxs: []
+      entryIdxs: [],
+      nodeKey: null,
+      nodeKeys: []
     };
   });
   const mains = [];
@@ -1003,12 +1028,69 @@ function preparePhonebook(raw) {
         bn: path.mainBn || 'অন্যান্য',
         en: path.mainBn ? (path.mainEn || path.mainBn) : 'Other',
         count: 0,
-        pathIdxs: []
+        pathIdxs: [],
+        rootKeys: []
       };
       mainByKey.set(path.mainKey, main);
       mains.push(main);
     }
     mainByKey.get(path.mainKey).pathIdxs.push(path.idx);
+  }
+  /* Hierarchical tree: one node per segment prefix. `children` holds
+     child node keys in first-appearance order; `count` is the subtree
+     entry count; `entryIdxs`/`pathIdx` are only for entries whose path
+     ends exactly at this node (a node may have both exact entries and
+     children). Identical paths under one main merge into a single node
+     (pathIdx = first, pathIdxs = all, exact entries combined). */
+  const nodes = new Map();
+  const nodeList = [];
+  for (const path of paths) {
+    const main = mainByKey.get(path.mainKey);
+    let parent = null;
+    let prefixBn = '';
+    let prefixEn = '';
+    path.segmentsBn.forEach((segmentBn, depthIdx) => {
+      prefixBn = depthIdx ? prefixBn + PHONEBOOK_PATH_SEP + segmentBn : segmentBn;
+      const segmentEn = path.segmentsEn[depthIdx] || '';
+      prefixEn = segmentEn
+        ? (depthIdx && prefixEn ? prefixEn + PHONEBOOK_PATH_SEP + segmentEn : segmentEn)
+        : prefixEn;
+      const key = phonebookNodeKey(path.mainKey, prefixBn);
+      let node = nodes.get(key);
+      if (!node) {
+        node = {
+          id: nodeList.length,
+          key,
+          mainKey: path.mainKey,
+          parentKey: parent ? parent.key : null,
+          depth: depthIdx + 1,
+          bn: segmentBn,
+          en: segmentEn,
+          prefixBn,
+          prefixEn: segmentEn ? prefixEn : '',
+          count: 0,
+          exactCount: 0,
+          entryIdxs: [],
+          pathIdx: null,
+          pathIdxs: [],
+          children: []
+        };
+        nodes.set(key, node);
+        nodeList.push(node);
+        if (parent) parent.children.push(key);
+        else main.rootKeys.push(key);
+      } else if (!node.en && segmentEn) {
+        node.en = segmentEn;
+        node.prefixEn = prefixEn;
+      }
+      path.nodeKeys.push(key);
+      parent = node;
+    });
+    path.nodeKey = parent ? parent.key : null;
+    if (parent) {
+      if (parent.pathIdx == null) parent.pathIdx = path.idx;
+      parent.pathIdxs.push(path.idx);
+    }
   }
   const entries = rawEntries.map((e, idx) => {
     const a = Array.isArray(e) ? e : [];
@@ -1035,10 +1117,45 @@ function preparePhonebook(raw) {
       paths[pathIdx].count++;
       paths[pathIdx].entryIdxs.push(idx);
       mainByKey.get(path.mainKey).count++;
+      for (const key of paths[pathIdx].nodeKeys) nodes.get(key).count++;
+      const terminal = nodes.get(paths[pathIdx].nodeKey);
+      if (terminal) terminal.entryIdxs.push(idx);
     }
     return entry;
   });
-  return { total: entries.length, paths, mains, entries };
+  for (const node of nodeList) node.exactCount = node.entryIdxs.length;
+  return { total: entries.length, paths, mains, entries, nodes, nodeList };
+}
+/* Entries whose path ends exactly at a node (not its whole subtree). */
+function phonebookNodeEntries(book, nodeOrKey) {
+  if (!book || !book.nodes) return [];
+  const node = typeof nodeOrKey === 'string' ? book.nodes.get(nodeOrKey) : nodeOrKey;
+  if (!node) return [];
+  return node.entryIdxs.map((i) => book.entries[i]);
+}
+/* Validate a drill-down trail against a (possibly swapped-in) dataset:
+   keep the deepest prefix of the trail that still exists, so a Sheet
+   edit never strands the user on a vanished group. `exact` (showing a
+   node's own entries beside its sub-options) survives only when the
+   full trail survives and the node still has both. */
+function resolvePhonebookTrail(book, mainKey, trail, exact) {
+  const cleared = { mainKey: null, trail: [], exact: false };
+  if (!book || !mainKey) return cleared;
+  const main = book.mains.find((m) => m.key === mainKey);
+  if (!main) return cleared;
+  const kept = [];
+  for (const key of trail || []) {
+    const node = book.nodes.get(key);
+    if (!node || node.mainKey !== mainKey) break;
+    if (!kept.length) {
+      if (!main.rootKeys.includes(key)) break;
+    } else if (node.parentKey !== kept[kept.length - 1]) break;
+    kept.push(key);
+  }
+  const last = kept.length ? book.nodes.get(kept[kept.length - 1]) : null;
+  const keepExact = Boolean(exact && last && kept.length === (trail || []).length &&
+    last.children.length && last.entryIdxs.length);
+  return { mainKey, trail: kept, exact: keepExact };
 }
 /* Global phonebook search: Bengali/English title, path, header, email and
    number digits (Bengali digits in the query work too). Multi-word queries
@@ -1339,6 +1456,7 @@ const UI_TEXTS = {
     phonebook_error: 'ফোনবুক লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
     phonebook_unsupported: 'এই ব্রাউজারে ফোনবুক খোলা যাচ্ছে না। নতুন ব্রাউজারে চেষ্টা করুন।',
     phonebook_back_categories: '← সব বিভাগ', phonebook_back_list: '← আগের তালিকা',
+    phonebook_own_numbers: 'এই গ্রুপের নম্বর',
     phonebook_email: 'ইমেইল', field_ration_id: 'রেশন আইডি নম্বর',
     faq_sub: 'প্রশ্নে ক্লিক করলে উত্তর দেখতে পাবেন',
     faq_q1: 'Q- কিভাবে Standby পার্টির লিস্ট তৈরী করবেন?',
@@ -1472,6 +1590,7 @@ const UI_TEXTS = {
     phonebook_error: 'Could not load the phonebook. Check your internet connection and try again.',
     phonebook_unsupported: 'This browser cannot open the phonebook. Please try a newer browser.',
     phonebook_back_categories: '← All categories', phonebook_back_list: '← Back to list',
+    phonebook_own_numbers: 'Numbers in this group',
     phonebook_email: 'Email', field_ration_id: 'Ration ID No.',
     faq_sub: 'Tap a question to see the answer',
     faq_q1: 'Q- How do I create a Standby party list?',
@@ -1636,7 +1755,7 @@ function loginWaitMessage(lang, remainingMs) {
   return uiText(lang, 'login_wait', { s: fmtDigits(s, lang) });
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -1652,7 +1771,7 @@ if (typeof document !== 'undefined') {
     syncing: false, lightboxIndex: 0,
     abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
     emergency: { list: null, openUnit: null },
-    phonebook: { data: null, loading: false, refreshing: false, error: '', query: '', mainKey: null, pathIdx: null, source: '', stale: true, promise: null },
+    phonebook: { data: null, loading: false, refreshing: false, error: '', query: '', mainKey: null, trail: [], exact: false, source: '', stale: true, promise: null },
     gallery: { openCategory: null },
     session: null
   };
@@ -3361,19 +3480,15 @@ if (typeof document !== 'undefined') {
      fails/offline and nothing is cached, it stays on screen. */
   function swapPhonebookData(book, source) {
     const pb = state.phonebook;
-    /* Keep the user's drill-down place across a data swap when possible. */
-    const oldPath = (pb.data && pb.pathIdx != null) ? pb.data.paths[pb.pathIdx] : null;
     pb.data = book;
     pb.source = source;
     pb.error = '';
-    if (pb.mainKey && !book.mains.some((m) => m.key === pb.mainKey)) {
-      pb.mainKey = null; pb.pathIdx = null;
-    } else if (oldPath) {
-      const idx = book.paths.findIndex((x) => x.bn === oldPath.bn && x.mainBn === oldPath.mainBn);
-      pb.pathIdx = idx >= 0 ? idx : null;
-    } else if (pb.pathIdx != null && !book.paths[pb.pathIdx]) {
-      pb.pathIdx = null;
-    }
+    /* Keep the user's drill-down place across a data swap when the
+       groups still exist; otherwise trim to the deepest existing one. */
+    const kept = resolvePhonebookTrail(book, pb.mainKey, pb.trail, pb.exact);
+    pb.mainKey = kept.mainKey;
+    pb.trail = kept.trail;
+    pb.exact = kept.exact;
   }
   async function readPhonebookCacheCsv() {
     try {
@@ -3503,11 +3618,6 @@ if (typeof document !== 'undefined') {
   }
   const PB_GRADS = ['grad-indigo', 'grad-emerald', 'grad-amber', 'grad-purple', 'grad-cyan', 'grad-red', 'grad-gold'];
   const PB_BOOK_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM9 4h2v6l-1-.75L9 10zm9 16H6V4h1v9l3-2.25L13 13V4h5z"/></svg>';
-  function pbPathShort(path) {
-    const bn = path.bn || '';
-    const i = bn.lastIndexOf('›');
-    return i >= 0 ? bn.slice(i + 1).trim() : bn;
-  }
   function pbEntryCard(e, showHeader) {
     const book = state.phonebook.data;
     const path = (book && book.paths[e.pathIdx]) || null;
@@ -3534,6 +3644,38 @@ if (typeof document !== 'undefined') {
       ${showHeader && e.header ? `<p class="pb-entry-header">${esc(e.header)}</p>` : ''}
       ${phones}${emails}
     </article>`;
+  }
+  /* Drill-down state: pb.mainKey (category) + pb.trail (node keys from
+     the category root down to the open group) + pb.exact (showing the
+     open group's own entries beside its sub-options). The trail is
+     encoded in the hash so browser Back steps up exactly one level. */
+  function pbHashForState() {
+    const pb = state.phonebook;
+    if (!pb.mainKey) return '/phonebook';
+    if (!pb.trail.length) return '/phonebook/category/' + encodeURIComponent(pb.mainKey);
+    const prefix = pb.trail[pb.trail.length - 1].split('\u0000').slice(1).join('\u0000');
+    const segments = splitPhonebookPath(prefix);
+    return '/phonebook/node/' + encodeURIComponent(pb.mainKey) + '/' + segments.length +
+      '/' + segments.map((x) => encodeURIComponent(x)).join('/') + '/' + (pb.exact ? '1' : '0');
+  }
+  function pbBreadcrumb(main, nodes) {
+    const bnParts = nodes.map((n) => n.bn);
+    const enParts = nodes.map((n) => n.en).filter(Boolean);
+    /* Show the category first unless the root group already is it
+       (the usual case: first path segment == main category). */
+    if (!nodes.length || nodes[0].bn !== main.bn) bnParts.unshift(main.bn);
+    if (main.en && (!nodes.length || nodes[0].en !== main.en)) enParts.unshift(main.en);
+    return { bn: bnParts.join(PHONEBOOK_PATH_SEP), en: enParts.join(PHONEBOOK_PATH_SEP) };
+  }
+  function pbNodeOption(node) {
+    return `<button type="button" class="card pb-path-btn" data-pb-node="${node.id}">
+      <span class="pb-path-text">
+        <span class="pb-path-name">${esc(node.bn)}</span>
+        ${node.en && node.en !== node.bn ? `<span class="pb-path-en">${esc(node.en)}</span>` : ''}
+      </span>
+      <span class="pb-count-badge">${esc(L('phonebook_entries_count', { n: D(node.count) }))}</span>
+      <span class="pb-chevron" aria-hidden="true">›</span>
+    </button>`;
   }
   function renderPhonebook() {
     const box = $('phonebook-body'); if (!box) return;
@@ -3571,48 +3713,61 @@ if (typeof document !== 'undefined') {
       bindCopyButtons(box);
       return;
     }
-    if (pb.pathIdx != null && book.paths[pb.pathIdx]) {
-      const path = book.paths[pb.pathIdx];
-      const list = phonebookPathEntries(book, pb.pathIdx);
-      if (countEl) countEl.textContent = L('phonebook_entries_count', { n: D(list.length) });
-      /* Entries grouped under their header (শাখা) when the data has one. */
-      const groups = [];
-      const byHeader = new Map();
-      for (const e of list) {
-        const h = e.header || '';
-        if (!byHeader.has(h)) { const g = { header: h, items: [] }; byHeader.set(h, g); groups.push(g); }
-        byHeader.get(h).items.push(e);
-      }
-      box.innerHTML = `<button type="button" class="em-back-chip" data-pb-back="path">${L('phonebook_back_list')}</button>` +
-        `<h3 class="pb-drill-title">${esc(path.bn)}</h3>` +
-        (path.en ? `<p class="pb-drill-sub">${esc(path.en)}</p>` : '') +
-        groups.map((g) =>
-          (g.header ? `<h4 class="pb-group-title">${esc(g.header)}</h4>` : '') +
-          '<div class="card-list">' + g.items.map((e) => pbEntryCard(e, false)).join('') + '</div>'
-        ).join('');
-      bindCopyButtons(box);
-      return;
+    /* Defensive trim: state may name groups a data swap removed. */
+    if (pb.mainKey) {
+      const kept = resolvePhonebookTrail(book, pb.mainKey, pb.trail, pb.exact);
+      pb.mainKey = kept.mainKey; pb.trail = kept.trail; pb.exact = kept.exact;
     }
     if (pb.mainKey) {
       const main = book.mains.find((m) => m.key === pb.mainKey);
-      if (main) {
-        if (countEl) countEl.textContent = L('phonebook_entries_count', { n: D(main.count) });
-        box.innerHTML = `<button type="button" class="em-back-chip" data-pb-back="main">${L('phonebook_back_categories')}</button>` +
-          `<h3 class="pb-drill-title">${esc(main.bn)}</h3>` +
-          (main.en && main.en !== main.bn ? `<p class="pb-drill-sub">${esc(main.en)}</p>` : '') +
-          '<div class="pb-path-list">' + main.pathIdxs.map((idx) => {
-            const path = book.paths[idx];
-            return `<button type="button" class="card pb-path-btn" data-pb-path="${idx}">
-              <span class="pb-path-text">
-                <span class="pb-path-name">${esc(pbPathShort(path))}</span>
-                ${path.en ? `<span class="pb-path-en">${esc(path.en)}</span>` : ''}
-              </span>
-              <span class="pb-count-badge">${esc(L('phonebook_entries_count', { n: D(path.count) }))}</span>
-            </button>`;
-          }).join('') + '</div>';
+      const nodes = pb.trail.map((k) => book.nodes.get(k));
+      const current = nodes.length ? nodes[nodes.length - 1] : null;
+      const crumb = pbBreadcrumb(main, nodes);
+      const atTop = !current || (pb.trail.length === 1 && main.rootKeys.length === 1);
+      const backChip = `<button type="button" class="em-back-chip" data-pb-back="node">${L(atTop && !pb.exact ? 'phonebook_back_categories' : 'phonebook_back_list')}</button>`;
+      const heading = `<h3 class="pb-drill-title pb-breadcrumb">${esc(crumb.bn)}</h3>` +
+        (crumb.en && crumb.en !== crumb.bn ? `<p class="pb-drill-sub">${esc(crumb.en)}</p>` : '');
+      /* Leaf group (or a group's own entries): numbers together,
+         grouped under their header (শাখা) when the data has one. */
+      if (current && (pb.exact || !current.children.length)) {
+        const list = phonebookNodeEntries(book, current);
+        if (countEl) countEl.textContent = L('phonebook_entries_count', { n: D(list.length) });
+        const groups = [];
+        const byHeader = new Map();
+        for (const e of list) {
+          const h = e.header || '';
+          if (!byHeader.has(h)) { const g = { header: h, items: [] }; byHeader.set(h, g); groups.push(g); }
+          byHeader.get(h).items.push(e);
+        }
+        box.innerHTML = backChip + heading + (list.length
+          ? groups.map((g) =>
+              (g.header ? `<h4 class="pb-group-title">${esc(g.header)}</h4>` : '') +
+              '<div class="card-list">' + g.items.map((e) => pbEntryCard(e, false)).join('') + '</div>'
+            ).join('')
+          : `<div class="empty-card"><p>${L('phonebook_empty')}</p></div>`);
+        bindCopyButtons(box);
         return;
       }
-      pb.mainKey = null;
+      /* Group with sub-options: nested options only, never a flat list
+         of every descendant group. A group that also has its own
+         entries gets them as the first option. */
+      if (countEl) countEl.textContent = L('phonebook_entries_count', { n: D(current ? current.count : main.count) });
+      const childKeys = current ? current.children : main.rootKeys;
+      const ownOption = (current && current.entryIdxs.length)
+        ? `<button type="button" class="card pb-path-btn" data-pb-exact="1">
+            <span class="pb-path-text">
+              <span class="pb-path-name">${esc(L('phonebook_own_numbers'))}</span>
+              ${(state.lang === 'en' ? current.bn : current.en) && (state.lang === 'en' ? current.bn : current.en) !== L('phonebook_own_numbers')
+                ? `<span class="pb-path-en">${esc(state.lang === 'en' ? current.bn : current.en)}</span>` : ''}
+            </span>
+            <span class="pb-count-badge">${esc(L('phonebook_entries_count', { n: D(current.entryIdxs.length) }))}</span>
+            <span class="pb-chevron" aria-hidden="true">›</span>
+          </button>`
+        : '';
+      box.innerHTML = backChip + heading +
+        '<div class="pb-path-list">' + ownOption +
+        childKeys.map((k) => pbNodeOption(book.nodes.get(k))).join('') + '</div>';
+      return;
     }
     if (countEl) countEl.textContent = L('phonebook_total', { n: D(book.total) });
     box.innerHTML = '<div class="pb-cat-grid">' + book.mains.map((m, i) =>
@@ -3623,11 +3778,21 @@ if (typeof document !== 'undefined') {
         <span class="pb-count-badge">${esc(L('phonebook_entries_count', { n: D(m.count) }))}</span>
       </button>`).join('') + '</div>';
   }
-  function pbBack(level) {
+  /* One level up: own-entries -> its group options -> parent group ->
+     category root list (multi-root categories only) -> category grid.
+     With a drill hash present, browser history does this so Back and
+     the back chip agree; the manual path covers hash-less state. */
+  function pbBack() {
+    const pb = state.phonebook;
     const h = (location.hash || '').replace(/^#\/?/, '');
     if (h.startsWith('phonebook/')) { history.back(); return; }
-    if (level === 'path') state.phonebook.pathIdx = null;
-    else { state.phonebook.mainKey = null; state.phonebook.pathIdx = null; }
+    if (pb.exact) pb.exact = false;
+    else if (pb.trail.length > 1) pb.trail = pb.trail.slice(0, -1);
+    else if (pb.trail.length === 1) {
+      const main = pb.data && pb.data.mains.find((m) => m.key === pb.mainKey);
+      pb.trail = [];
+      if (!main || main.rootKeys.length === 1) pb.mainKey = null;
+    } else pb.mainKey = null;
     renderPhonebook();
   }
   function readApplicant() {
@@ -4450,7 +4615,8 @@ if (typeof document !== 'undefined') {
       if (prev !== 'phonebook') {
         state.emergency.openUnit = null;
         state.phonebook.mainKey = null;
-        state.phonebook.pathIdx = null;
+        state.phonebook.trail = [];
+        state.phonebook.exact = false;
       }
       renderPhonebook();
       ensurePhonebookData();
@@ -4459,13 +4625,53 @@ if (typeof document !== 'undefined') {
   }
   function routeFromHash() {
     const h = (location.hash || '').replace(/^#\/?/, '');
-    if (h === 'emergency/unit' || h === 'phonebook/unit') { showView('phonebook'); return; }
-    if (h === 'phonebook/path') { showView('phonebook'); return; }
-    if (h === 'phonebook/category') { state.phonebook.pathIdx = null; showView('phonebook'); return; }
+    const pb = state.phonebook;
+    if (h === 'emergency/unit' || h === 'phonebook/unit' || h === 'phonebook/path') {
+      showView('phonebook'); return;
+    }
+    /* Drill hashes carry the trail (see pbHashForState) so Back/Forward
+       and deep links land on the exact group. State is applied after
+       showView, whose fresh-entry reset would otherwise clear it. */
+    if (h.startsWith('phonebook/node/') || h.startsWith('phonebook/category/')) {
+      const parts = h.split('/');
+      let mainKey = null;
+      let trail = [];
+      let exact = false;
+      try {
+        mainKey = decodeURIComponent(parts[2] || '');
+        if (parts[1] === 'node') {
+          const depth = Number(parts[3]);
+          const segments = parts.slice(4, 4 + depth).map((x) => decodeURIComponent(x));
+          if (!mainKey || !(depth >= 1) || segments.length !== depth || segments.some((x) => !x)) {
+            mainKey = null;
+          } else {
+            trail = segments.map((unused, i) =>
+              phonebookNodeKey(mainKey, segments.slice(0, i + 1).join(PHONEBOOK_PATH_SEP)));
+            exact = parts[4 + depth] === '1';
+          }
+        }
+      } catch (e) { mainKey = null; trail = []; exact = false; }
+      showView('phonebook');
+      pb.mainKey = mainKey;
+      pb.trail = trail;
+      pb.exact = exact;
+      renderPhonebook(); /* trims against loaded data; swap trims later */
+      return;
+    }
+    if (h === 'phonebook/category') { /* legacy hash from older builds */
+      showView('phonebook');
+      const main = pb.data && pb.mainKey && pb.data.mains.find((m) => m.key === pb.mainKey);
+      pb.exact = false;
+      pb.trail = main && main.rootKeys.length === 1 ? [main.rootKeys[0]] : [];
+      if (!main) pb.mainKey = null;
+      renderPhonebook();
+      return;
+    }
     if (h === 'phonebook' || h === 'emergency') {
       state.emergency.openUnit = null;
-      state.phonebook.mainKey = null;
-      state.phonebook.pathIdx = null;
+      pb.mainKey = null;
+      pb.trail = [];
+      pb.exact = false;
       showView('phonebook');
       return;
     }
@@ -4681,7 +4887,7 @@ if (typeof document !== 'undefined') {
     window.addEventListener('hashchange', routeFromHash);
     $('back-home-btn').addEventListener('click', () => {
       if (state.view === 'phonebook' &&
-          (state.emergency.openUnit || state.phonebook.mainKey || state.phonebook.pathIdx != null)) { history.back(); return; }
+          (state.emergency.openUnit || state.phonebook.mainKey)) { pbBack(); return; }
       if (state.view === 'gallery' && state.gallery.openCategory) { history.back(); return; }
       goto(state.view === 'abedon-form' ? 'abedon' : 'home');
     });
@@ -4708,23 +4914,41 @@ if (typeof document !== 'undefined') {
       $('phonebook-search-clear').hidden = true; renderPhonebook();
     });
     $('phonebook-body').addEventListener('click', (ev) => {
+      const pb = state.phonebook;
       const retry = ev.target.closest('[data-pb-retry]');
-      if (retry) { state.phonebook.error = ''; ensurePhonebookData(true); return; }
+      if (retry) { pb.error = ''; ensurePhonebookData(true); return; }
       const back = ev.target.closest('[data-pb-back]');
-      if (back) { pbBack(back.getAttribute('data-pb-back')); window.scrollTo(0, 0); return; }
+      if (back) { pbBack(); window.scrollTo(0, 0); return; }
       const mainBtn = ev.target.closest('[data-pb-main]');
       if (mainBtn) {
-        state.phonebook.mainKey = mainBtn.getAttribute('data-pb-main');
-        state.phonebook.pathIdx = null;
-        location.hash = '/phonebook/category';
+        pb.mainKey = mainBtn.getAttribute('data-pb-main');
+        pb.exact = false;
+        const main = pb.data && pb.data.mains.find((m) => m.key === pb.mainKey);
+        /* One root group: open it directly (its sub-options, or its
+           numbers when it is a leaf). Several roots: list them first. */
+        pb.trail = main && main.rootKeys.length === 1 ? [main.rootKeys[0]] : [];
+        location.hash = pbHashForState();
         renderPhonebook();
         window.scrollTo(0, 0);
         return;
       }
-      const pathBtn = ev.target.closest('[data-pb-path]');
-      if (pathBtn) {
-        state.phonebook.pathIdx = Number(pathBtn.getAttribute('data-pb-path'));
-        location.hash = '/phonebook/path';
+      const exactBtn = ev.target.closest('[data-pb-exact]');
+      if (exactBtn) {
+        pb.exact = true;
+        location.hash = pbHashForState();
+        renderPhonebook();
+        window.scrollTo(0, 0);
+        return;
+      }
+      const nodeBtn = ev.target.closest('[data-pb-node]');
+      if (nodeBtn && pb.data) {
+        const node = pb.data.nodeList[Number(nodeBtn.getAttribute('data-pb-node'))];
+        if (!node || node.mainKey !== pb.mainKey) return;
+        const parentKey = pb.trail.length ? pb.trail[pb.trail.length - 1] : null;
+        if (node.parentKey !== parentKey) return;
+        pb.trail = pb.trail.concat(node.key);
+        pb.exact = false;
+        location.hash = pbHashForState();
         renderPhonebook();
         window.scrollTo(0, 0);
       }

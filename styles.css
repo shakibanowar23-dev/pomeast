@@ -1097,6 +1097,8 @@ html[data-theme="dark"] .login-lang-toggle button{color:var(--on-dark-muted)}
 .pb-path-name{font-weight:700;font-size:15px;line-height:1.4;color:var(--ink)}
 .pb-path-en{font-size:11.5px;color:var(--muted);line-height:1.4}
 .pb-path-btn .pb-count-badge{margin-top:0;flex:none}
+.pb-breadcrumb{overflow-wrap:anywhere}
+.pb-chevron{flex:none;font-size:20px;line-height:1;font-weight:700;color:var(--muted)}
 .pb-group-title{
   font-size:14px;font-weight:700;color:var(--muted);margin:16px 2px 9px;
   display:flex;align-items:center;gap:8px;
