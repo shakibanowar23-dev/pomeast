@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F7F9FF">
 <script>try{var __l=localStorage.getItem('pomeast_lang_v1');document.documentElement.lang=__l==='en'?'en':'bn';var __t=localStorage.getItem('pomeast_theme_v1');var __th=__t==='dark'?'dark':'light';document.documentElement.setAttribute('data-theme',__th);var __mc=document.querySelector('meta[name="theme-color"]');if(__mc)__mc.setAttribute('content',__th==='light'?'#F7F9FF':'#151730');}catch(e){}</script>
-<meta name="description" content="POM Directory — contacts for members, drivers and senior officers. Works offline.">
-<title>POM Directory</title>
+<meta name="description" content="DMP Directory — contacts for members, drivers and senior officers, plus the police phonebook. Works offline.">
+<title>DMP Directory</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -22,7 +22,7 @@
   </div>
   <div class="login-welcome">
     <h2 class="login-welcome-title" data-i18n="login_welcome_title">Welcome</h2>
-    <p class="login-welcome-text" data-i18n="login_welcome_text">This app is made for the convenience of Bangladesh Police POM work.</p>
+    <p class="login-welcome-text" data-i18n="login_welcome_text">This app is made for the convenience of Bangladesh Police DMP work.</p>
   </div>
   <div id="login-card" class="login-card">
     <img class="login-logo" src="icons/login-logo.png" alt="Bangladesh Police" data-i18n-alt="aria_police_logo" width="96" height="96">
@@ -60,8 +60,8 @@
       <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
     </button>
     <div class="topbar-title">
-      <h1>POM</h1>
-      <p class="app-tagline" data-text-key="app_tagline">Public Order Management</p>
+      <h1>DMP</h1>
+      <p class="app-tagline">Dhaka Metropolitan Police</p>
       <p id="top-subtitle">Home</p>
     </div>
     <div class="topbar-actions">
@@ -166,13 +166,13 @@
           <span class="tile-sub" data-text-key="tile_abedon_sub">Create application letters</span>
         </button>
       </div>
-      <button class="emergency-home-btn" type="button" data-goto="emergency">
+      <button class="emergency-home-btn" type="button" data-goto="phonebook">
         <span class="tile-icon grad-red">
           <svg viewBox="0 0 24 24" width="25" height="25" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
         </span>
         <span class="emergency-home-text">
-          <span class="emergency-home-title" data-text-key="emergency_button_title">Emergency Numbers</span>
-          <span class="emergency-home-sub" data-text-key="emergency_button_sub">Tap to call</span>
+          <span class="emergency-home-title" data-text-key="phonebook_button_title">Police Phonebook</span>
+          <span class="emergency-home-sub" data-text-key="phonebook_button_sub">Emergency numbers &amp; police numbers nationwide</span>
         </span>
         <svg class="emergency-home-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
       </button>
@@ -372,22 +372,31 @@ e.g. 38382, 37966, 9561"></textarea>
     </div>
   </section>
 
-  <!-- ================= EMERGENCY NUMBERS ================= -->
-  <section id="view-emergency" class="view" aria-label="Emergency Numbers" data-i18n-aria="sub_emergency">
+  <!-- ================= POLICE PHONEBOOK (emergency numbers on top) ================= -->
+  <section id="view-phonebook" class="view" aria-label="Police Phonebook" data-i18n-aria="sub_phonebook">
     <div class="hero">
       <div class="search-box dark">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <input id="emergency-search" type="search" placeholder="Search by name or number" data-text-ph="emergency_search_placeholder" autocomplete="off">
-        <button id="emergency-search-clear" class="search-clear" type="button" aria-label="Clear search" data-i18n-aria="aria_clear_search" hidden>✕</button>
+        <input id="phonebook-search" type="search" placeholder="Search by name, unit or number" data-i18n-ph="phonebook_search_placeholder" autocomplete="off">
+        <button id="phonebook-search-clear" class="search-clear" type="button" aria-label="Clear search" data-i18n-aria="aria_clear_search" hidden>✕</button>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
-      <p id="emergency-count" class="count-line"></p>
-      <div id="emergency-list" class="card-list"></div>
-      <div id="emergency-empty" class="empty-card" hidden>
-        <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <p data-text-key="emergency_empty">No number found</p>
+      <div id="emergency-section">
+        <h3 class="pb-section-title" data-i18n="emergency_section">Emergency Numbers</h3>
+        <p id="emergency-count" class="count-line"></p>
+        <div id="emergency-list" class="card-list"></div>
+        <div id="emergency-empty" class="empty-card" hidden>
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+          <p data-i18n="phonebook_empty">No number found</p>
+        </div>
+      </div>
+      <div id="phonebook-section">
+        <h3 class="pb-section-title" data-i18n="phonebook_section">Police Phonebook — Nationwide</h3>
+        <p id="phonebook-count" class="count-line"></p>
+        <p id="phonebook-status" class="count-line pb-loading" hidden></p>
+        <div id="phonebook-body"></div>
       </div>
     </div>
   </section>
@@ -503,7 +512,7 @@ e.g. 38382, 37966, 9561"></textarea>
       <div class="info-card">
         <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৩৭</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
+        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৩৯</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>
@@ -514,6 +523,10 @@ e.g. 38382, 37966, 9561"></textarea>
   <button type="button" class="nav-tab active" data-view="home">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
     <span data-i18n="nav_home">Home</span>
+  </button>
+  <button type="button" class="nav-tab" data-view="phonebook">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM9 4h2v6l-1-.75L9 10zm9 16H6V4h1v9l3-2.25L13 13V4h5z"/></svg>
+    <span data-i18n="nav_phonebook">Phonebook</span>
   </button>
   <button type="button" class="nav-tab" data-view="dialer">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><circle cx="6.5" cy="6.5" r="1.7"/><circle cx="12" cy="6.5" r="1.7"/><circle cx="17.5" cy="6.5" r="1.7"/><circle cx="6.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="17.5" cy="12" r="1.7"/><circle cx="6.5" cy="17.5" r="1.7"/><circle cx="12" cy="17.5" r="1.7"/><circle cx="17.5" cy="17.5" r="1.7"/></svg>
@@ -613,13 +626,14 @@ e.g. 38382, 37966, 9561"></textarea>
 <!-- Welcome guide dialog -->
 <div id="welcome-overlay" class="overlay" hidden>
   <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
-    <h2 id="welcome-title" data-i18n="welcome_dialog_title">Welcome! POM</h2>
-    <p class="dialog-body" data-i18n="welcome_dialog_body">This app was made for the official work of DMP, POM-East Division (Demra), Dhaka.</p>
+    <h2 id="welcome-title" data-i18n="welcome_dialog_title">Welcome! DMP</h2>
+    <p class="dialog-body" data-i18n="welcome_dialog_body">This app was made for the official work of Dhaka Metropolitan Police (DMP), Dhaka.</p>
     <h3 class="dialog-h3" data-i18n="welcome_dialog_h1">Main benefits of the app:</h3>
     <ul class="faq-list">
       <li data-i18n="welcome_dialog_li1">Quickly find any force member's mobile number and information.</li>
       <li data-i18n="welcome_dialog_li2">Easily get the mobile numbers of drivers you need.</li>
       <li data-i18n="welcome_dialog_li3">Create an accurate standby party serial list in moments.</li>
+      <li data-i18n="welcome_dialog_li4">Find police unit numbers nationwide in the Police Phonebook and call with one tap.</li>
     </ul>
     <h3 class="dialog-h3" data-i18n="welcome_dialog_h2">How to generate a list:</h3>
     <p class="dialog-body" data-i18n="faq_a1">Write each standby member's brush number in serial order, separated by commas (,), choose Day/Night and the number, then tap Generate. See the example below:</p>

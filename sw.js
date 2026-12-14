@@ -1,6 +1,9 @@
 'use strict';
-/* POM-EAST PWA service worker: cache-first app shell; CSV sync traffic is never cached. */
-const CACHE_NAME = 'pomeast-v38';
+/* DMP PWA service worker: cache-first app shell. CSV sync traffic is never
+   cached, except the phonebook tab CSV: network-first with a runtime-cache
+   fallback so the Sheet phonebook also opens offline (app reads/writes the
+   same entry; bundled phonebook.json.gz remains the first-run fallback). */
+const CACHE_NAME = 'pomeast-v39';
 const PRECACHE = [
   './',
   'index.html',
@@ -8,6 +11,7 @@ const PRECACHE = [
   'app.js',
   'manifest.json',
   'fallback-data.json',
+  'phonebook.json.gz',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/login-logo.png',
@@ -21,6 +25,13 @@ const PRECACHE = [
   'fonts/plus_jakarta_sans.ttf',
   'fonts/space_grotesk.ttf'
 ];
+const PHONEBOOK_CSV_GID = '1612131966';
+function isPhonebookCsv(url) {
+  return url.search.includes('gid=' + PHONEBOOK_CSV_GID);
+}
+function phonebookCacheKey(url) {
+  return url.origin + url.pathname + '?format=csv&gid=' + PHONEBOOK_CSV_GID;
+}
 function isCsvRequest(url) {
   return url.hostname.endsWith('google.com') ||
     url.hostname.endsWith('googleusercontent.com') ||
@@ -50,6 +61,22 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (isCsvRequest(url)) {
+    if (isPhonebookCsv(url)) {
+      const key = phonebookCacheKey(url);
+      event.respondWith(
+        fetch(req).then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, copy)).catch(() => {});
+          }
+          return res;
+        }).catch(() => caches.match(key).then((cached) => {
+          if (cached) return cached;
+          throw new Error('phonebook csv offline, no cache');
+        }))
+      );
+      return;
+    }
     event.respondWith(fetch(req));
     return;
   }

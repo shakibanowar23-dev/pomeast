@@ -1,6 +1,6 @@
 'use strict';
 /* ============================================================
-   POM-EAST Web (PWA) — Google Sheet remote control + offline sync
+   DMP Web (PWA) — Google Sheet remote control + offline sync
    Owner: paste the 4 published CSV URLs below. Empty = sync off
    (app still works fully offline from bundled/cached data).
    ============================================================ */
@@ -12,13 +12,16 @@ const SheetConfig = {
   APPLICATIONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=991012862',
   EMERGENCY_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=509984878',
   TEXTS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=599147652',
+  /* Police phonebook tab: lazy-fetched only when the phonebook is first
+     opened (7.5 MB CSV) — never at startup or during member sync. */
+  PHONEBOOK_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=1612131966',
   STATS_URL: 'https://script.google.com/macros/s/AKfycbwMNpVXwLwr6gNbUVEqO2tmiLIW28RYSaV9fddmYUR5bWRfF1h3DC9Avty9Fp3CEOTBRg/exec'
 };
 /* Login-recording backend (Apps Script web app). Replace the placeholder
    with the deployed /exec URL to enable login pings + the admin list. */
 const LOGINS_URL = 'https://script.google.com/macros/s/AKfycbyX-W1q8LFGJRB4iYAB4f_3q-qGETEttoaD6Qt-PuUa8HvtxHoe2ZvBmwVxTrHtrJZW/exec';
 const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
-const WEB_VERSION = 37; /* kept in sync with sw.js CACHE_NAME 'pomeast-v37' */
+const WEB_VERSION = 39; /* kept in sync with sw.js CACHE_NAME 'pomeast-v39' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -27,6 +30,11 @@ const APPLICANT_KEY = 'pomeast_applicant_v1';
 const APP_EDITS_KEY = 'pomeast_app_edits_v1';
 const APPLICATIONS_CACHE_KEY = 'pomeast_applications_v1';
 const EMERGENCY_CACHE_KEY = 'pomeast_emergency_v1';
+const PHONEBOOK_LS_KEY = 'pomeast_phonebook_csv_v1';
+/* Cached phonebook CSV lives in Cache Storage under the service-worker
+   cache name, so a web update (new CACHE_NAME) drops it cleanly and the
+   SW runtime cache for the phonebook CSV shares the same entry. */
+const PHONEBOOK_CACHE_NAME = 'pomeast-v' + WEB_VERSION; /* == sw.js CACHE_NAME */
 const MIN_MEMBERS_FLOOR = 800;
 const MIN_OFFICERS_FLOOR = 20;
 const LANG_KEY = 'pomeast_lang_v1';
@@ -83,30 +91,47 @@ function splitPhones(v) {
     .map((p) => normalizeDigits(p).trim().replace(/[^0-9+]/g, ''))
     .filter((p) => p.replace(/[^0-9]/g, '').length >= 3);
 }
-/* RFC4180-style CSV parser: quoted commas, "" escapes, embedded newlines, CRLF/LF. */
+/* RFC4180-style CSV parser: quoted commas, "" escapes, embedded newlines,
+   CRLF/LF. Slice-based (no per-char concatenation) so the 7.5 MB phonebook
+   CSV parses fast on a phone; semantics match the original parser. */
 function parseCSV(text) {
   const src = String(text == null ? '' : text).replace(/^\uFEFF/, '');
   const rows = [];
-  let row = [], field = '', inQuotes = false;
-  for (let i = 0; i < src.length; i++) {
+  const n = src.length;
+  let row = [], i = 0;
+  for (;;) {
+    let field;
+    if (src[i] === '"') {
+      i++;
+      const parts = [];
+      let start = i;
+      for (;;) {
+        const q = src.indexOf('"', i);
+        if (q === -1) { parts.push(src.slice(start)); i = n; break; }
+        if (src[q + 1] === '"') { parts.push(src.slice(start, q), '"'); i = q + 2; start = i; }
+        else { parts.push(src.slice(start, q)); i = q + 1; break; }
+      }
+      field = parts.join('');
+      let j = i;
+      while (j < n && src[j] !== ',' && src[j] !== '\n' && src[j] !== '\r') j++;
+      if (j > i) field += src.slice(i, j);
+      i = j;
+    } else {
+      let j = i;
+      while (j < n && src[j] !== ',' && src[j] !== '\n' && src[j] !== '\r') j++;
+      field = src.slice(i, j);
+      i = j;
+    }
+    row.push(field);
+    if (i >= n) break;
     const c = src[i];
-    if (inQuotes) {
-      if (c === '"') {
-        if (src[i + 1] === '"') { field += '"'; i++; }
-        else inQuotes = false;
-      } else field += c;
-    } else if (c === '"') {
-      if (field === '') inQuotes = true;
-      else field += c;
-    } else if (c === ',') {
-      row.push(field); field = '';
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && src[i + 1] === '\n') i++;
-      row.push(field); field = '';
-      rows.push(row); row = [];
-    } else field += c;
+    if (c === ',') { i++; if (i > n) break; continue; }
+    if (c === '\r' && src[i + 1] === '\n') i++;
+    i++;
+    rows.push(row); row = [];
+    if (i > n) break;
   }
-  if (field !== '' || row.length > 0) { row.push(field); rows.push(row); }
+  if (row.length) rows.push(row);
   return rows.filter((r) => r.length > 1 || (r.length === 1 && r[0].trim() !== ''));
 }
 function rowsToObjects(rows) {
@@ -551,7 +576,7 @@ function mapApplications(objects) {
   }
   return out;
 }
-const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'mobile', 'date', 'months', 'monthsWord', 'fromMonth', 'arrearsMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL'];
+const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'mobile', 'date', 'months', 'monthsWord', 'fromMonth', 'arrearsMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL', 'rationId'];
 function buildTemplateValues(fields) {
   const f = fields || {};
   const get = (k) => String(f[k] == null ? '' : f[k]).trim();
@@ -566,7 +591,7 @@ function buildTemplateValues(fields) {
     fromDate: bnNum(get('fromDate')), toDate: bnNum(get('toDate')),
     leaveAddress: get('leaveAddress'), leaveMobile: bnNum(get('leaveMobile')),
     usedCL: bnNum(get('usedCL')), dueCL: bnNum(get('dueCL')),
-    dutyName: get('dutyName'), dueEL: bnNum(get('dueEL'))
+    dutyName: get('dutyName'), dueEL: bnNum(get('dueEL')), rationId: bnNum(get('rationId'))
   };
 }
 /* Blank BP / company must never leave broken fragments in a letter:
@@ -577,6 +602,11 @@ function cleanupLetterText(text, values) {
   if (!String(v.bp == null ? '' : v.bp).trim()) {
     out = out.replace(/বিপি নং-\s*,\s*/g, '');
     out = out.replace(/,?\s*বিপি নং-\s*/g, '');
+  }
+  if (!String(v.rationId == null ? '' : v.rationId).trim()) {
+    /* Sheet template may carry a রেশন আইডি line with a blank value:
+       show a fill-in blank instead of an empty gap. */
+    out = out.replace(/রেশন আইডি নম্বর:\s*(?=\n|$)/g, 'রেশন আইডি নম্বর: ______');
   }
   if (!String(v.company == null ? '' : v.company).trim()) {
     out = out.replace(/,\s*-তে\s+/g, ' ');
@@ -612,6 +642,17 @@ function buildLetterModel(template, fields, overrides) {
     : String(f.rank || '').trim();
   if (rankBrush) signatureLines.push(rankBrush);
   if (digitsOnly(f.bp)) signatureLines.push('বিপি নং- ' + bnNum(f.bp));
+  /* রেশন আইডি নম্বর: only বকেয়া রেশন উত্তোলন (never স্ত্রীর রেশন). The Sheet
+     template wins when it carries the {rationId} token (or the user typed
+     the line into a manual edit); otherwise insert the line right after
+     the BP line, with a fill-in blank when the field is empty. */
+  if (template.id === 'ration-uttolon') {
+    const tplText = [template.subject, template.body, template.extra].join('\n');
+    const ovText = [ov.subject || '', ov.body || ''].join('\n');
+    if (!tplText.includes('{rationId}') && !ovText.includes('রেশন আইডি')) {
+      signatureLines.push('রেশন আইডি নম্বর: ' + (bnNum(f.rationId) || '______'));
+    }
+  }
   const company = String(f.company || '').trim();
   signatureLines.push(company ? company + ', পিওএম (পূর্ব), ডেমরা, ঢাকা।' : 'পিওএম (পূর্ব), ডেমরা, ঢাকা।');
   if (digitsOnly(f.mobile)) signatureLines.push('মোবাইল: ' + bnNum(f.mobile));
@@ -830,10 +871,193 @@ function searchEmergency(list, rawQuery) {
   });
 }
 
+/* ---- Police phonebook (Sheet-driven, lazy-loaded) ----
+   Source of truth is the Sheet "phonebook" tab (PHONEBOOK_CSV_URL), fetched
+   only when the phonebook is first opened. The bundled phonebook.json.gz
+   is ONLY an instant/offline fallback until the Sheet copy arrives.
+   Dataset shape: {v, source, paths:[[path_bn,path_en,main_bn,main_en]...],
+   entries:[[title_bn,title_en,path_idx,phones_csv,emails_csv?,header_bn?,header_en?]...]}.
+   preparePhonebook precomputes grouping + lowercase search strings once. */
+const PHONEBOOK_SEARCH_CAP = 100;
+function preparePhonebook(raw) {
+  const rawPaths = (raw && Array.isArray(raw.paths)) ? raw.paths : [];
+  const rawEntries = (raw && Array.isArray(raw.entries)) ? raw.entries : [];
+  const paths = rawPaths.map((p, idx) => {
+    const a = Array.isArray(p) ? p : [];
+    const mainBn = String(a[2] == null ? '' : a[2]).trim();
+    return {
+      idx,
+      bn: String(a[0] == null ? '' : a[0]).trim() || 'অন্যান্য',
+      en: String(a[1] == null ? '' : a[1]).trim(),
+      mainBn,
+      mainEn: String(a[3] == null ? '' : a[3]).trim(),
+      mainKey: mainBn || '__other__',
+      count: 0,
+      entryIdxs: []
+    };
+  });
+  const mains = [];
+  const mainByKey = new Map();
+  for (const path of paths) {
+    if (!mainByKey.has(path.mainKey)) {
+      const main = {
+        key: path.mainKey,
+        bn: path.mainBn || 'অন্যান্য',
+        en: path.mainBn ? (path.mainEn || path.mainBn) : 'Other',
+        count: 0,
+        pathIdxs: []
+      };
+      mainByKey.set(path.mainKey, main);
+      mains.push(main);
+    }
+    mainByKey.get(path.mainKey).pathIdxs.push(path.idx);
+  }
+  const entries = rawEntries.map((e, idx) => {
+    const a = Array.isArray(e) ? e : [];
+    const pathIdx = Number(a[2]);
+    const path = paths[pathIdx] || { bn: 'অন্যান্য', en: '', mainBn: '', mainEn: '', mainKey: '__other__' };
+    const phones = String(a[3] == null ? '' : a[3]).split(',').map((x) => x.trim()).filter(Boolean);
+    const emails = String(a[4] == null ? '' : a[4]).split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+    const entry = {
+      idx,
+      titleBn: String(a[0] == null ? '' : a[0]).trim(),
+      titleEn: String(a[1] == null ? '' : a[1]).trim(),
+      pathIdx: paths[pathIdx] ? pathIdx : -1,
+      phones,
+      emails,
+      header: String(a[5] == null ? '' : a[5]).trim(),
+      headerEn: String(a[6] == null ? '' : a[6]).trim()
+    };
+    const hay = [entry.titleBn, entry.titleEn, path.bn, path.en, path.mainBn, path.mainEn,
+      entry.header, entry.headerEn, emails.join(' '), phones.join(' ')].join(' ').toLowerCase();
+    entry.search = hay;
+    entry.searchNorm = normalizeSearchText(hay);
+    entry.digits = phones.map((ph) => digitsOnly(ph)).join(' ');
+    if (paths[pathIdx]) {
+      paths[pathIdx].count++;
+      paths[pathIdx].entryIdxs.push(idx);
+      mainByKey.get(path.mainKey).count++;
+    }
+    return entry;
+  });
+  return { total: entries.length, paths, mains, entries };
+}
+/* Global phonebook search: Bengali/English title, path, header, email and
+   number digits (Bengali digits in the query work too). Multi-word queries
+   match token-by-token (AND). Returns at most `cap` rendered results plus
+   the true total so the UI can ask the user to refine. */
+function searchPhonebook(book, rawQuery, cap) {
+  const limit = cap == null ? PHONEBOOK_SEARCH_CAP : cap;
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!book || !q) return { total: 0, results: [] };
+  const tokens = q.split(/\s+/).filter(Boolean)
+    .map((tok) => ({ tok, norm: normalizeSearchText(tok), digits: digitsOnly(tok) }));
+  const qDigits = digitsOnly(q);
+  const scored = [];
+  for (const e of book.entries) {
+    let okAll = true;
+    for (const t of tokens) {
+      const textHit = e.search.includes(t.tok) || e.searchNorm.includes(t.norm);
+      const digitHit = t.digits.length >= 2 && e.digits.includes(t.digits);
+      if (!textHit && !digitHit) { okAll = false; break; }
+    }
+    if (!okAll) continue;
+    const titleBn = e.titleBn.toLowerCase();
+    const titleEn = e.titleEn.toLowerCase();
+    let score = 10;
+    if (titleBn.startsWith(q) || titleEn.startsWith(q)) score = 100;
+    else if (titleBn.includes(q) || titleEn.includes(q)) score = 80;
+    else if (qDigits.length >= 3 && e.digits.split(' ').some((d) => d === qDigits)) score = 70;
+    else if (e.search.includes(q)) score = 50;
+    scored.push({ e, score });
+  }
+  scored.sort((a, b) => (b.score - a.score) || (a.e.idx - b.e.idx));
+  return { total: scored.length, results: scored.slice(0, limit).map((x) => x.e) };
+}
+function phonebookPathEntries(book, pathIdx) {
+  if (!book || !book.paths[pathIdx]) return [];
+  return book.paths[pathIdx].entryIdxs.map((i) => book.entries[i]);
+}
+/* Sheet "phonebook" tab columns:
+   id,category_bn,category_en,path_bn,path_en,title_bn,title_en,
+   header_bn,header_en,phones(;),emails(;),active
+   Phones/emails are ';'-separated inside one cell. Phone strings are kept
+   verbatim (leading zeros, 02- landline dashes) — never numericised. */
+const PHONEBOOK_CSV_HEADERS = ['category_bn', 'path_bn', 'title_bn', 'phones', 'emails', 'active'];
+function splitPhonebookPhones(v) {
+  return String(v == null ? '' : v).split(';')
+    .map((x) => normalizeDigits(x).trim())
+    .filter((x) => digitsOnly(x).length >= 3);
+}
+function splitPhonebookEmails(v) {
+  return String(v == null ? '' : v).split(/[;,]/)
+    .map((x) => x.trim()).filter(Boolean);
+}
+/* Column order for the array form below (header order in the Sheet may
+   differ; parsePhonebookCsv reorders by header name). */
+const PHONEBOOK_COLUMNS = ['category_bn', 'category_en', 'path_bn', 'path_en',
+  'title_bn', 'title_en', 'header_bn', 'header_en', 'phones', 'emails', 'active'];
+function mapPhonebookArrays(arrays) {
+  const paths = [];
+  const pathIdxByKey = new Map();
+  const entries = [];
+  for (const a of arrays || []) {
+    if (!a || !parseActive(a[10])) continue;
+    const phones = splitPhonebookPhones(a[8]);
+    const emails = splitPhonebookEmails(a[9]);
+    if (!phones.length && !emails.length) continue;
+    const catBn = String(a[0] || '').trim();
+    const catEn = String(a[1] || '').trim();
+    const pathBn = String(a[2] || '').trim() || catBn;
+    const pathEn = String(a[3] || '').trim() || catEn;
+    const key = [catBn, catEn, pathBn, pathEn].join('\u0000');
+    let pathIdx = pathIdxByKey.get(key);
+    if (pathIdx == null) {
+      pathIdx = paths.length;
+      pathIdxByKey.set(key, pathIdx);
+      paths.push([pathBn, pathEn, catBn, catEn]);
+    }
+    const headerBn = String(a[6] || '').trim();
+    const headerEn = String(a[7] || '').trim();
+    entries.push([
+      String(a[4] || '').trim() || String(a[5] || '').trim() || headerBn || pathBn,
+      String(a[5] || '').trim(),
+      pathIdx,
+      phones.join(','),
+      emails.join(','),
+      headerBn || headerEn,
+      headerEn
+    ]);
+  }
+  return { v: 2, source: 'sheet-phonebook', paths, entries };
+}
+function mapPhonebookRows(objects) {
+  return mapPhonebookArrays((objects || []).map((o) =>
+    PHONEBOOK_COLUMNS.map((c) => (o ? o[c] : ''))));
+}
+/* Parse + validate the Sheet CSV. Returns the raw dataset for
+   preparePhonebook, or null when the text is not the phonebook tab
+   (error page, wrong gid, empty) so callers keep their fallback. */
+function parsePhonebookCsv(text) {
+  if (!text || String(text).trim() === '') return null;
+  const rows = parseCSV(text);
+  if (!rows.length) return null;
+  const headers = rows[0].map((h) => String(h).trim());
+  if (!hasHeaders(headers, PHONEBOOK_CSV_HEADERS)) return null;
+  const colIdx = PHONEBOOK_COLUMNS.map((c) => headers.indexOf(c));
+  const arrays = [];
+  for (let r = 1; r < rows.length; r++) {
+    const row = rows[r];
+    arrays.push(colIdx.map((idx) => (idx >= 0 && row[idx] != null ? row[idx] : '')));
+  }
+  const raw = mapPhonebookArrays(arrays);
+  return raw.entries.length ? raw : null;
+}
+
 /* App texts live in the Sheet "texts" tab so wording can change without an
    app update; every key falls back to the built-in text below. */
 const TEXTS_FALLBACK = {
-  app_tagline: 'Public Order Management',
+  app_tagline: 'Dhaka Metropolitan Police',
   welcome_title: 'স্বাগতম',
   home_search_placeholder: 'খুঁজুন (নাম, ব্রাশ, বিপি, ব্যাচ, রক্ত)...',
   home_search_card_title: 'সদস্য ও সকল তথ্য সার্চ',
@@ -846,9 +1070,11 @@ const TEXTS_FALLBACK = {
   tile_officers_sub: 'পদবী ও কর্মস্থল',
   tile_abedon_title: 'আবেদন',
   tile_abedon_sub: 'আবেদনপত্র তৈরি',
-  emergency_button_title: 'জরুরি নম্বর',
-  emergency_button_sub: 'এক চাপে কল করুন',
-  emergency_search_placeholder: 'নাম বা নম্বর খুঁজুন',
+  emergency_button_title: 'পুলিশ ফোনবুক',
+  emergency_button_sub: 'জরুরি নম্বরসহ সারা দেশের পুলিশ নম্বর',
+  phonebook_button_title: 'পুলিশ ফোনবুক',
+  phonebook_button_sub: 'জরুরি নম্বরসহ সারা দেশের পুলিশ নম্বর',
+  emergency_search_placeholder: 'নাম, ইউনিট বা নম্বর খুঁজুন',
   emergency_empty: 'কোনো নম্বর পাওয়া যায়নি',
   gallery_title: 'Police Gallery',
   gallery_subtitle: 'স্মরণীয় গল্প ও ছবি — বিভাগ অনুযায়ী সাজানো',
@@ -860,7 +1086,7 @@ const TEXTS_FALLBACK = {
   dev_name: 'Anowar Hossain',
   dev_phone: '01847808803',
   help_title: 'অ্যাপ ব্যবহারবিধি',
-  help_body: 'হোম থেকে নাম, ব্রাশ বা বিপি নম্বর দিয়ে সদস্য খুঁজুন। ডায়ালারে নম্বর লিখলে মিলে যাওয়া সদস্য দেখাবে। জরুরি নম্বরে এক চাপে কল করা যাবে। আবেদন থেকে আবেদনপত্র PDF/JPG বানিয়ে প্রিন্ট করা যাবে। আপডেট পেজ থেকে তথ্য সিঙ্ক করা যাবে।',
+  help_body: 'হোম থেকে নাম, ব্রাশ বা বিপি নম্বর দিয়ে সদস্য খুঁজুন। ডায়ালারে নম্বর লিখলে মিলে যাওয়া সদস্য দেখাবে। পুলিশ ফোনবুকে জরুরি নম্বরসহ সারা দেশের পুলিশ নম্বর এক চাপে কল করা যাবে। আবেদন থেকে আবেদনপত্র PDF/JPG বানিয়ে প্রিন্ট করা যাবে। আপডেট পেজ থেকে তথ্য সিঙ্ক করা যাবে।',
   login_title: 'বাংলাদেশ পুলিশ',
   login_subtitle: 'আপনার সঠিক নম্বরটি ব্যবহার করুন',
   login_mobile_placeholder: 'মোবাইল নম্বর',
@@ -887,7 +1113,7 @@ function mapTexts(objects) {
    keys (borabor*) stay Bengali in both modes because the generated letter
    itself is Bengali. */
 const TEXTS_EN = {
-  app_tagline: 'Public Order Management',
+  app_tagline: 'Dhaka Metropolitan Police',
   welcome_title: 'Welcome',
   home_search_placeholder: 'Search (name, brush, BP, batch, blood)...',
   home_search_card_title: 'Search members & all information',
@@ -900,9 +1126,11 @@ const TEXTS_EN = {
   tile_officers_sub: 'Designation & posting',
   tile_abedon_title: 'Applications',
   tile_abedon_sub: 'Create application letters',
-  emergency_button_title: 'Emergency Numbers',
-  emergency_button_sub: 'Tap to call',
-  emergency_search_placeholder: 'Search by name or number',
+  emergency_button_title: 'Police Phonebook',
+  emergency_button_sub: 'Emergency numbers & police numbers nationwide',
+  phonebook_button_title: 'Police Phonebook',
+  phonebook_button_sub: 'Emergency numbers & police numbers nationwide',
+  emergency_search_placeholder: 'Search by name, unit or number',
   emergency_empty: 'No number found',
   gallery_title: 'Police Gallery',
   gallery_subtitle: 'Memorable stories and photos — arranged by category',
@@ -914,7 +1142,7 @@ const TEXTS_EN = {
   dev_name: 'Anowar Hossain',
   dev_phone: '01847808803',
   help_title: 'How to use the app',
-  help_body: 'From Home, search members by name, brush or BP number. In the Dialer, typing a number shows matching members. Emergency numbers can be called with one tap. From Applications, create application letters as PDF/JPG and print them. Data can be synced from the Update page.',
+  help_body: 'From Home, search members by name, brush or BP number. In the Dialer, typing a number shows matching members. In the Police Phonebook, emergency numbers and police numbers nationwide can be called with one tap. From Applications, create application letters as PDF/JPG and print them. Data can be synced from the Update page.',
   login_title: 'Bangladesh Police',
   login_subtitle: 'Use your correct number',
   login_mobile_placeholder: 'Mobile number',
@@ -939,8 +1167,8 @@ const UI_TEXTS = {
   bn: {
     sub_home: 'হোম', sub_dialer: 'ডায়ালার', sub_standby: 'স্ট্যান্ডবাই লিস্ট', sub_search: 'সার্চ',
     sub_drivers: 'ড্রাইভার', sub_officers: 'সিনিয়র অফিসার', sub_gallery: 'গ্যালারি', sub_manage: 'তথ্য যোগ ও আপডেট',
-    sub_abedon: 'আবেদন', sub_abedon_form: 'আবেদনপত্র', sub_emergency: 'জরুরি নম্বর',
-    nav_home: 'হোম', nav_dialer: 'ডায়ালার', nav_gallery: 'গ্যালারি', nav_manage: 'আপডেট',
+    sub_abedon: 'আবেদন', sub_abedon_form: 'আবেদনপত্র', sub_emergency: 'জরুরি নম্বর', sub_phonebook: 'পুলিশ ফোনবুক',
+    nav_home: 'হোম', nav_phonebook: 'ফোনবুক', nav_dialer: 'ডায়ালার', nav_gallery: 'গ্যালারি', nav_manage: 'আপডেট',
     filter_all: 'সব', filter_officers: 'অফিসার', filter_si: 'এসআই', filter_asi: 'এএসআই', filter_nayek: 'নায়েক', filter_constable: 'কং',
     mobile_label: 'মোবাইল', no_number: 'নম্বর নেই', copy: 'কপি', call: 'কল',
     batch_prefix: 'ব্যাচ {b}', no_name: '(নাম নেই)', bp_label: 'বিপি নম্বর', blood_label: 'রক্তের গ্রুপ',
@@ -988,7 +1216,7 @@ const UI_TEXTS = {
     verifying: 'যাচাই হচ্ছে…', welcome_toast: 'স্বাগতম, {name}', logged_out: 'লগআউট হয়েছে',
     login_wait: 'অনেকবার ভুল চেষ্টা হয়েছে। {s} সেকেন্ড পর আবার চেষ্টা করুন।',
     login_welcome_title: 'ওয়েলকাম',
-    login_welcome_text: 'এই অ্যাপটি বাংলাদেশ পুলিশের পিওএম-এর বিভিন্ন কাজের সুবিধার জন্য তৈরি করা হয়েছে।',
+    login_welcome_text: 'এই অ্যাপটি বাংলাদেশ পুলিশের ডিএমপি-এর বিভিন্ন কাজের সুবিধার জন্য তৈরি করা হয়েছে।',
     login_dev_help: 'যেকোনো সমস্যার জন্য ডেভেলপারকে জানান', welcome_dev_btn: 'ডেভেলপারকে জানান',
     abedon_note: 'তথ্য এই ফোনেই থাকে, কোথাও পাঠানো হয় না।',
     abedon_form_sub: 'তথ্য পূরণ করুন — নিচে আবেদনপত্র তৈরি হচ্ছে',
@@ -1003,6 +1231,17 @@ const UI_TEXTS = {
     field_brush: 'ব্রাশ নং', field_name: 'আবেদনকারীর নাম', field_rank: 'পদবী', field_bp: 'বিপি নং',
     field_company: 'কোম্পানি', field_mobile: 'মোবাইল নং', field_date: 'তারিখ', date_placeholder: 'দিন/মাস/বছর',
     em_back: '← সব ইউনিট', em_call_aria: '{title} নম্বরে কল করুন',
+    emergency_section: 'জরুরি নম্বর', phonebook_section: 'সারা দেশের পুলিশ ফোনবুক',
+    phonebook_search_placeholder: 'নাম, ইউনিট বা নম্বর খুঁজুন',
+    phonebook_total: 'মোট {n}টি এন্ট্রি', phonebook_entries_count: '{n}টি এন্ট্রি',
+    phonebook_results: '{n}টি ফলাফল', phonebook_refine: 'আরও {n}টি আছে — সার্চ আরও নির্দিষ্ট করুন',
+    phonebook_empty: 'কোনো নম্বর পাওয়া যায়নি',
+    phonebook_loading: 'ফোনবুক লোড হচ্ছে… প্রথমবার প্রায় ৭.৫ MB ডাউনলোড হতে পারে, একটু অপেক্ষা করুন।',
+    phonebook_updating: 'সর্বশেষ ফোনবুক আনা হচ্ছে… (প্রায় ৭.৫ MB)',
+    phonebook_error: 'ফোনবুক লোড করা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+    phonebook_unsupported: 'এই ব্রাউজারে ফোনবুক খোলা যাচ্ছে না। নতুন ব্রাউজারে চেষ্টা করুন।',
+    phonebook_back_categories: '← সব বিভাগ', phonebook_back_list: '← আগের তালিকা',
+    phonebook_email: 'ইমেইল', field_ration_id: 'রেশন আইডি নম্বর',
     faq_sub: 'প্রশ্নে ক্লিক করলে উত্তর দেখতে পাবেন',
     faq_q1: 'Q- কিভাবে Standby পার্টির লিস্ট তৈরী করবেন?',
     faq_a1: 'স্ট্যান্ডবাই পার্টির প্রত্যেকের ব্রাশ নম্বরগুলো সিরিয়াল অনুযায়ী কমা (,) দিয়ে লিখুন, Day/Night ও নম্বর নির্বাচন করে জেনারেট বাটনে চাপ দিন। নিচের ছবিতে উদাহরণ দেখানো হলো:',
@@ -1011,12 +1250,13 @@ const UI_TEXTS = {
     faq_a2_2: 'যেকোনো ড্রাইভারের নাম্বার খুঁজতে পারবেন।',
     faq_a2_3: 'ডেমরা পুলিশ লাইনে কর্মরত যেকোনো পুলিশ সদস্যের BP নাম্বার খুঁজতে পারবেন।',
     faq_a2_4: 'যেকোনো ব্যক্তির রক্তের গ্রুপ খুঁজতে পারবেন।',
-    welcome_dialog_title: 'স্বাগতম! POM',
-    welcome_dialog_body: 'এই অ্যাপটি ডিএমপি, পিওএম-পূর্ব বিভাগ (ডেমরা), ঢাকা-এর দাপ্তরিক কাজের সুবিধার্থে তৈরি করা হয়েছে।',
+    welcome_dialog_title: 'স্বাগতম! DMP',
+    welcome_dialog_body: 'এই অ্যাপটি ঢাকা মেট্রোপলিটন পুলিশ (ডিএমপি), ঢাকা-এর দাপ্তরিক কাজের সুবিধার্থে তৈরি করা হয়েছে।',
     welcome_dialog_h1: 'অ্যাপটির প্রধান সুবিধাসমূহ:',
     welcome_dialog_li1: 'যেকোনো ফোর্সের মোবাইল নম্বর ও তথ্য দ্রুত খুঁজে বের করা।',
     welcome_dialog_li2: 'প্রয়োজনীয় ড্রাইভারদের মোবাইল নম্বর সহজেই সংগ্রহ করা।',
     welcome_dialog_li3: 'মুহূর্তের মধ্যেই নির্ভুলভাবে স্ট্যান্ডবাই পার্টির সিরিয়াল লিস্ট তৈরি করা।',
+    welcome_dialog_li4: 'পুলিশ ফোনবুক থেকে সারা দেশের পুলিশ ইউনিটের নম্বর খুঁজে এক চাপে কল করা।',
     welcome_dialog_h2: 'লিস্ট জেনারেট করার নিয়ম:',
     welcome_dialog_caption: 'উদাহরণ: কমা দিয়ে ব্রাশ নম্বর লিখে জেনারেট করুন',
     welcome_dialog_btn: 'ঠিক আছে / শুরু করুন',
@@ -1025,7 +1265,7 @@ const UI_TEXTS = {
     maintenance_title: 'রক্ষণাবেক্ষণ চলছে',
     maintenance_default: 'অ্যাপটি সাময়িকভাবে রক্ষণাবেক্ষণে আছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
     retry_btn: 'আবার চেষ্টা করুন',
-    share_title: 'POM ডিরেক্টরি', share_text: 'POM ডিরেক্টরি অ্যাপ',
+    share_title: 'DMP ডিরেক্টরি', share_text: 'DMP ডিরেক্টরি অ্যাপ',
     link_copied: 'অ্যাপের লিংক কপি হয়েছে', copy_failed: 'কপি করা যায়নি', number_copied: 'নম্বর কপি হয়েছে',
     install_hint: 'ব্রাউজারের মেনু থেকে "Add to Home screen" / "Install app" বেছে নিন',
     data_load_failed: 'ডাটা লোড করা যায়নি। ইন্টারনেট সংযোগ দিয়ে আবার খুলুন।',
@@ -1060,8 +1300,8 @@ const UI_TEXTS = {
   en: {
     sub_home: 'Home', sub_dialer: 'Dialer', sub_standby: 'Standby List', sub_search: 'Search',
     sub_drivers: 'Drivers', sub_officers: 'Senior Officers', sub_gallery: 'Gallery', sub_manage: 'Data & Updates',
-    sub_abedon: 'Applications', sub_abedon_form: 'Application Letter', sub_emergency: 'Emergency Numbers',
-    nav_home: 'Home', nav_dialer: 'Dialer', nav_gallery: 'Gallery', nav_manage: 'Update',
+    sub_abedon: 'Applications', sub_abedon_form: 'Application Letter', sub_emergency: 'Emergency Numbers', sub_phonebook: 'Police Phonebook',
+    nav_home: 'Home', nav_phonebook: 'Phonebook', nav_dialer: 'Dialer', nav_gallery: 'Gallery', nav_manage: 'Update',
     filter_all: 'All', filter_officers: 'Officers', filter_si: 'SI', filter_asi: 'ASI', filter_nayek: 'Nayek', filter_constable: 'Constable',
     mobile_label: 'Mobile', no_number: 'No number', copy: 'Copy', call: 'Call',
     batch_prefix: 'Batch {b}', no_name: '(No name)', bp_label: 'BP Number', blood_label: 'Blood Group',
@@ -1109,7 +1349,7 @@ const UI_TEXTS = {
     verifying: 'Verifying…', welcome_toast: 'Welcome, {name}', logged_out: 'Logged out',
     login_wait: 'Too many failed attempts. Please try again in {s} seconds.',
     login_welcome_title: 'Welcome',
-    login_welcome_text: 'This app is made for the convenience of Bangladesh Police POM work.',
+    login_welcome_text: 'This app is made for the convenience of Bangladesh Police DMP work.',
     login_dev_help: 'For any problem, contact the developer', welcome_dev_btn: 'Contact the developer',
     abedon_note: 'Your information stays on this phone and is not sent anywhere.',
     abedon_form_sub: 'Fill in your details — the application is being prepared below',
@@ -1124,6 +1364,17 @@ const UI_TEXTS = {
     field_brush: 'Brush No.', field_name: 'Applicant name', field_rank: 'Designation', field_bp: 'BP No.',
     field_company: 'Company', field_mobile: 'Mobile No.', field_date: 'Date', date_placeholder: 'DD/MM/YYYY',
     em_back: '← All units', em_call_aria: 'Call {title}',
+    emergency_section: 'Emergency Numbers', phonebook_section: 'Police Phonebook — Nationwide',
+    phonebook_search_placeholder: 'Search by name, unit or number',
+    phonebook_total: '{n} entries in total', phonebook_entries_count: '{n} entries',
+    phonebook_results: '{n} results', phonebook_refine: '{n} more — please refine your search',
+    phonebook_empty: 'No number found',
+    phonebook_loading: 'Loading phonebook… The first download is about 7.5 MB, please wait.',
+    phonebook_updating: 'Fetching the latest phonebook… (about 7.5 MB)',
+    phonebook_error: 'Could not load the phonebook. Check your internet connection and try again.',
+    phonebook_unsupported: 'This browser cannot open the phonebook. Please try a newer browser.',
+    phonebook_back_categories: '← All categories', phonebook_back_list: '← Back to list',
+    phonebook_email: 'Email', field_ration_id: 'Ration ID No.',
     faq_sub: 'Tap a question to see the answer',
     faq_q1: 'Q- How do I create a Standby party list?',
     faq_a1: 'Write each standby member\'s brush number in serial order, separated by commas (,), choose Day/Night and the number, then tap Generate. See the example below:',
@@ -1132,12 +1383,13 @@ const UI_TEXTS = {
     faq_a2_2: 'Find any driver\'s number.',
     faq_a2_3: 'Find the BP number of any police member serving at Demra Police Lines.',
     faq_a2_4: 'Find anyone\'s blood group.',
-    welcome_dialog_title: 'Welcome! POM',
-    welcome_dialog_body: 'This app was made for the official work of DMP, POM-East Division (Demra), Dhaka.',
+    welcome_dialog_title: 'Welcome! DMP',
+    welcome_dialog_body: 'This app was made for the official work of Dhaka Metropolitan Police (DMP), Dhaka.',
     welcome_dialog_h1: 'Main benefits of the app:',
     welcome_dialog_li1: 'Quickly find any force member\'s mobile number and information.',
     welcome_dialog_li2: 'Easily get the mobile numbers of drivers you need.',
     welcome_dialog_li3: 'Create an accurate standby party serial list in moments.',
+    welcome_dialog_li4: 'Find police unit numbers nationwide in the Police Phonebook and call with one tap.',
     welcome_dialog_h2: 'How to generate a list:',
     welcome_dialog_caption: 'Example: write brush numbers separated by commas, then generate',
     welcome_dialog_btn: 'OK / Get started',
@@ -1146,7 +1398,7 @@ const UI_TEXTS = {
     maintenance_title: 'Maintenance in progress',
     maintenance_default: 'The app is temporarily under maintenance. Please try again in a little while.',
     retry_btn: 'Try again',
-    share_title: 'POM Directory', share_text: 'POM Directory app',
+    share_title: 'DMP Directory', share_text: 'DMP Directory app',
     link_copied: 'App link copied', copy_failed: 'Could not copy', number_copied: 'Number copied',
     install_hint: 'Choose "Add to Home screen" / "Install app" from your browser menu',
     data_load_failed: 'Could not load data. Please open again with an internet connection.',
@@ -1286,7 +1538,7 @@ function loginWaitMessage(lang, remainingMs) {
   return uiText(lang, 'login_wait', { s: fmtDigits(s, lang) });
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -1301,7 +1553,8 @@ if (typeof document !== 'undefined') {
     standbyShift: 'day', standbyNumber: 1, standbyResults: null,
     syncing: false, lightboxIndex: 0,
     abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
-    emergency: { list: null, query: '', openUnit: null },
+    emergency: { list: null, openUnit: null },
+    phonebook: { data: null, loading: false, refreshing: false, error: '', query: '', mainKey: null, pathIdx: null, source: '', stale: true, promise: null },
     gallery: { openCategory: null },
     session: null
   };
@@ -1342,7 +1595,7 @@ if (typeof document !== 'undefined') {
     applyTexts();
     renderFilters();
     renderAll();
-    renderEmergency();
+    renderPhonebook();
     renderSessionArea();
     applyControl();
     renderInstallGuide();
@@ -1358,8 +1611,8 @@ if (typeof document !== 'undefined') {
     try { localStorage.setItem(LANG_KEY, state.lang); } catch (e) {}
     applyLanguage();
   }
-  const PRIMARY_TABS = ['home', 'dialer', 'gallery', 'manage'];
-  const VIEWS = ['home', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'abedon', 'abedon-form', 'emergency'];
+  const PRIMARY_TABS = ['home', 'phonebook', 'dialer', 'gallery', 'manage'];
+  const VIEWS = ['home', 'phonebook', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'abedon', 'abedon-form'];
   function memberFilters() {
     return [
       { key: 'ALL', label: L('filter_all') }, { key: 'OFFICERS', label: L('filter_officers') }, { key: 'SI', label: L('filter_si') },
@@ -2921,7 +3174,7 @@ if (typeof document !== 'undefined') {
       if (!parsed.length) return;
       state.emergency.list = parsed;
       saveEmergencyCache(parsed);
-      if (state.view === 'emergency') renderEmergency();
+      if (state.view === 'phonebook') renderPhonebook();
     } catch (e) { /* keep cache/fallback numbers */ }
   }
   function emergencyNumberLine(e) {
@@ -2959,7 +3212,7 @@ if (typeof document !== 'undefined') {
   function renderEmergency() {
     const box = $('emergency-list'); if (!box) return;
     const all = getEmergencyList();
-    const query = state.emergency.query;
+    const query = state.phonebook.query;
     const open = state.emergency.openUnit;
     if (open && !query) {
       const group = groupEmergency(all).find((g) => g.category === open.category);
@@ -2990,13 +3243,300 @@ if (typeof document !== 'undefined') {
     $('emergency-empty').hidden = list.length > 0;
     bindCopyButtons(box);
   }
+  /* ----- police phonebook (Sheet-driven, lazy + drill-down) -----
+     First open in a session: show the cached Sheet CSV (Cache Storage /
+     localStorage) or the bundled phonebook.json.gz instantly, then fetch
+     the Sheet CSV fresh (cache-busted) and swap it in — Sheet edits need
+     no app update. Later opens in the same session reuse memory (no
+     7.5 MB re-download); a manual Sync marks it stale so the next open
+     refetches. The bundled file is only a fallback: if the Sheet fetch
+     fails/offline and nothing is cached, it stays on screen. */
+  function swapPhonebookData(book, source) {
+    const pb = state.phonebook;
+    /* Keep the user's drill-down place across a data swap when possible. */
+    const oldPath = (pb.data && pb.pathIdx != null) ? pb.data.paths[pb.pathIdx] : null;
+    pb.data = book;
+    pb.source = source;
+    pb.error = '';
+    if (pb.mainKey && !book.mains.some((m) => m.key === pb.mainKey)) {
+      pb.mainKey = null; pb.pathIdx = null;
+    } else if (oldPath) {
+      const idx = book.paths.findIndex((x) => x.bn === oldPath.bn && x.mainBn === oldPath.mainBn);
+      pb.pathIdx = idx >= 0 ? idx : null;
+    } else if (pb.pathIdx != null && !book.paths[pb.pathIdx]) {
+      pb.pathIdx = null;
+    }
+  }
+  async function readPhonebookCacheCsv() {
+    try {
+      if (typeof caches !== 'undefined' && caches && caches.open) {
+        const cache = await caches.open(PHONEBOOK_CACHE_NAME);
+        const hit = await cache.match(SheetConfig.PHONEBOOK_CSV_URL);
+        if (hit) { const t = await hit.text(); if (t) return t; }
+      }
+    } catch (e) { /* fall through to localStorage */ }
+    try { return localStorage.getItem(PHONEBOOK_LS_KEY) || ''; } catch (e) { return ''; }
+  }
+  async function savePhonebookCacheCsv(text) {
+    let stored = false;
+    try {
+      if (typeof caches !== 'undefined' && caches && caches.open && typeof Response !== 'undefined') {
+        const cache = await caches.open(PHONEBOOK_CACHE_NAME);
+        await cache.put(SheetConfig.PHONEBOOK_CSV_URL,
+          new Response(text, { headers: { 'Content-Type': 'text/csv; charset=utf-8' } }));
+        stored = true;
+      }
+    } catch (e) { /* quota / unsupported: try localStorage below */ }
+    if (stored) {
+      try { localStorage.removeItem(PHONEBOOK_LS_KEY); } catch (e) {}
+      return;
+    }
+    /* 7.5 MB usually exceeds the ~5 MB localStorage quota; only attempt
+       when it plausibly fits, and never let a quota error break loading. */
+    if (text.length <= 4500000) {
+      try { localStorage.setItem(PHONEBOOK_LS_KEY, text); } catch (e) {}
+    }
+  }
+  async function loadBundledPhonebook() {
+    const res = await fetch('phonebook.json.gz');
+    if (!res || !res.ok) throw new Error('phonebook ' + (res && res.status));
+    const buf = await res.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let text;
+    if (bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      if (typeof DecompressionStream === 'undefined' || typeof Response === 'undefined') {
+        state.phonebook.error = 'unsupported';
+        throw new Error('no DecompressionStream');
+      }
+      const source = (typeof Blob !== 'undefined' && Blob.prototype.stream)
+        ? new Blob([buf]).stream()
+        : new Response(buf).body;
+      if (!source || typeof source.pipeThrough !== 'function') {
+        state.phonebook.error = 'unsupported';
+        throw new Error('no readable stream');
+      }
+      const stream = source.pipeThrough(new DecompressionStream('gzip'));
+      text = await new Response(stream).text();
+    } else {
+      /* Server already decompressed it (Content-Encoding): plain JSON. */
+      text = new TextDecoder().decode(buf);
+    }
+    return preparePhonebook(JSON.parse(text));
+  }
+  function ensurePhonebookData(force) {
+    const pb = state.phonebook;
+    if (pb.promise) return pb.promise;
+    if (pb.data && pb.source === 'sheet' && !pb.stale && !force) return Promise.resolve();
+    pb.loading = !pb.data;
+    pb.refreshing = true;
+    pb.error = '';
+    renderPhonebook();
+    pb.promise = (async () => {
+      try {
+        /* Start the Sheet download immediately, in parallel with the
+           instant cached/bundled paint below. */
+        const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+        const sheetPromise = (SheetConfig.PHONEBOOK_CSV_URL && online)
+          ? (async () => {
+              const res = await fetch(cacheBust(SheetConfig.PHONEBOOK_CSV_URL), { cache: 'no-store' });
+              if (!res || !res.ok) throw new Error('phonebook csv ' + (res && res.status));
+              return res.text();
+            })().then((text) => ({ text }), (error) => ({ error }))
+          : null;
+        if (!pb.data) {
+          /* Instant paint: last Sheet copy from cache, else bundled. */
+          const cachedCsv = await readPhonebookCacheCsv();
+          const cachedRaw = cachedCsv ? parsePhonebookCsv(cachedCsv) : null;
+          if (cachedRaw) {
+            swapPhonebookData(preparePhonebook(cachedRaw), 'cache');
+            pb.loading = false;
+            renderPhonebook();
+          } else {
+            try {
+              swapPhonebookData(await loadBundledPhonebook(), 'bundled');
+              pb.loading = false;
+              renderPhonebook();
+            } catch (e) { /* Sheet fetch below may still succeed */ }
+          }
+        }
+        if (sheetPromise) {
+          try {
+            const sheet = await sheetPromise;
+            if (sheet.error) throw sheet.error;
+            const csvText = sheet.text;
+            /* Let the instant (cached/bundled) UI paint before the
+               7.5 MB parse blocks the main thread briefly. */
+            await new Promise((r) => setTimeout(r, 0));
+            const raw = parsePhonebookCsv(csvText);
+            if (!raw) throw new Error('phonebook csv invalid');
+            swapPhonebookData(preparePhonebook(raw), 'sheet');
+            pb.stale = false;
+            savePhonebookCacheCsv(csvText); /* fire-and-forget */
+          } catch (e) {
+            /* Keep cached/bundled data on screen; retry next open. */
+            pb.stale = true;
+            if (!pb.data) throw e;
+          }
+        } else if (!pb.data) {
+          throw new Error('phonebook offline, no fallback');
+        }
+      } catch (e) {
+        if (!pb.data && !pb.error) pb.error = 'load';
+        pb.stale = true;
+      } finally {
+        pb.loading = false;
+        pb.refreshing = false;
+        pb.promise = null;
+        renderPhonebook();
+      }
+    })();
+    return pb.promise;
+  }
+  const PB_GRADS = ['grad-indigo', 'grad-emerald', 'grad-amber', 'grad-purple', 'grad-cyan', 'grad-red', 'grad-gold'];
+  const PB_BOOK_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M18 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zM9 4h2v6l-1-.75L9 10zm9 16H6V4h1v9l3-2.25L13 13V4h5z"/></svg>';
+  function pbPathShort(path) {
+    const bn = path.bn || '';
+    const i = bn.lastIndexOf('›');
+    return i >= 0 ? bn.slice(i + 1).trim() : bn;
+  }
+  function pbEntryCard(e, showHeader) {
+    const book = state.phonebook.data;
+    const path = (book && book.paths[e.pathIdx]) || null;
+    const phones = e.phones.map((ph) => {
+      const tel = ph.replace(/[^0-9+]/g, '');
+      return `<div class="pb-phone-row">
+        <span class="em-number pb-number">${esc(D(ph))}</span>
+        <span class="pb-row-actions">
+          <a class="em-call-btn pb-call-btn" href="tel:${esc(tel)}" aria-label="${esc(L('em_call_aria', { title: e.titleBn }))}">${callSvg}${L('call')}</a>
+          <button type="button" class="mini-chip" data-copy="${esc(ph)}">${copySvg}${L('copy')}</button>
+        </span>
+      </div>`;
+    }).join('');
+    const emails = e.emails.map((em) =>
+      `<div class="pb-email-row">
+        <span class="pb-email-label">${L('phonebook_email')}</span>
+        <a class="pb-email" href="mailto:${esc(em)}">${esc(em)}</a>
+        <button type="button" class="mini-chip" data-copy="${esc(em)}">${copySvg}${L('copy')}</button>
+      </div>`).join('');
+    return `<article class="card pb-entry">
+      <h3 class="pb-entry-title">${esc(e.titleBn)}</h3>
+      ${e.titleEn ? `<p class="pb-entry-en">${esc(e.titleEn)}</p>` : ''}
+      ${path ? `<p class="pb-entry-path">${esc(path.bn)}</p>` : ''}
+      ${showHeader && e.header ? `<p class="pb-entry-header">${esc(e.header)}</p>` : ''}
+      ${phones}${emails}
+    </article>`;
+  }
+  function renderPhonebook() {
+    const box = $('phonebook-body'); if (!box) return;
+    const pb = state.phonebook;
+    const query = pb.query;
+    const emSection = $('emergency-section');
+    const pbSection = $('phonebook-section');
+    /* Section visibility: root = emergency on top + phonebook below;
+       search = both match lists; a drilled-in level shows only itself. */
+    let showEm = true;
+    let showPb = true;
+    if (!query && state.emergency.openUnit) showPb = false;
+    if (!query && (pb.mainKey || pb.pathIdx != null)) showEm = false;
+    if (query && searchEmergency(getEmergencyList(), query).length === 0) showEm = false;
+    if (emSection) emSection.hidden = !showEm;
+    if (pbSection) pbSection.hidden = !showPb;
+    renderEmergency();
+    const countEl = $('phonebook-count');
+    const statusEl = $('phonebook-status');
+    if (statusEl) {
+      const showStatus = Boolean(pb.refreshing && pb.data);
+      statusEl.hidden = !showStatus;
+      statusEl.textContent = showStatus ? L('phonebook_updating') : '';
+    }
+    if (!pb.data) {
+      if (countEl) countEl.textContent = '';
+      box.innerHTML = pb.error
+        ? `<div class="empty-card pb-state"><p>${L(pb.error === 'unsupported' ? 'phonebook_unsupported' : 'phonebook_error')}</p>` +
+          (pb.error === 'unsupported' ? '' : `<button type="button" class="more-btn" data-pb-retry="1">${L('retry_btn')}</button>`) + '</div>'
+        : `<div class="empty-card pb-state"><p class="pb-loading">${L('phonebook_loading')}</p></div>`;
+      return;
+    }
+    const book = pb.data;
+    if (query) {
+      const found = searchPhonebook(book, query);
+      if (countEl) countEl.textContent = found.total ? L('phonebook_results', { n: D(found.total) }) : '';
+      if (!found.total) {
+        box.innerHTML = showEm ? '' : `<div class="empty-card"><p>${L('phonebook_empty')}</p></div>`;
+      } else {
+        box.innerHTML = '<div class="card-list">' + found.results.map((e) => pbEntryCard(e, true)).join('') + '</div>' +
+          (found.total > found.results.length
+            ? `<p class="pb-refine">${esc(L('phonebook_refine', { n: D(found.total - found.results.length) }))}</p>` : '');
+      }
+      bindCopyButtons(box);
+      return;
+    }
+    if (pb.pathIdx != null && book.paths[pb.pathIdx]) {
+      const path = book.paths[pb.pathIdx];
+      const list = phonebookPathEntries(book, pb.pathIdx);
+      if (countEl) countEl.textContent = L('phonebook_entries_count', { n: D(list.length) });
+      /* Entries grouped under their header (শাখা) when the data has one. */
+      const groups = [];
+      const byHeader = new Map();
+      for (const e of list) {
+        const h = e.header || '';
+        if (!byHeader.has(h)) { const g = { header: h, items: [] }; byHeader.set(h, g); groups.push(g); }
+        byHeader.get(h).items.push(e);
+      }
+      box.innerHTML = `<button type="button" class="em-back-chip" data-pb-back="path">${L('phonebook_back_list')}</button>` +
+        `<h3 class="pb-drill-title">${esc(path.bn)}</h3>` +
+        (path.en ? `<p class="pb-drill-sub">${esc(path.en)}</p>` : '') +
+        groups.map((g) =>
+          (g.header ? `<h4 class="pb-group-title">${esc(g.header)}</h4>` : '') +
+          '<div class="card-list">' + g.items.map((e) => pbEntryCard(e, false)).join('') + '</div>'
+        ).join('');
+      bindCopyButtons(box);
+      return;
+    }
+    if (pb.mainKey) {
+      const main = book.mains.find((m) => m.key === pb.mainKey);
+      if (main) {
+        if (countEl) countEl.textContent = L('phonebook_entries_count', { n: D(main.count) });
+        box.innerHTML = `<button type="button" class="em-back-chip" data-pb-back="main">${L('phonebook_back_categories')}</button>` +
+          `<h3 class="pb-drill-title">${esc(main.bn)}</h3>` +
+          (main.en && main.en !== main.bn ? `<p class="pb-drill-sub">${esc(main.en)}</p>` : '') +
+          '<div class="pb-path-list">' + main.pathIdxs.map((idx) => {
+            const path = book.paths[idx];
+            return `<button type="button" class="card pb-path-btn" data-pb-path="${idx}">
+              <span class="pb-path-text">
+                <span class="pb-path-name">${esc(pbPathShort(path))}</span>
+                ${path.en ? `<span class="pb-path-en">${esc(path.en)}</span>` : ''}
+              </span>
+              <span class="pb-count-badge">${esc(L('phonebook_entries_count', { n: D(path.count) }))}</span>
+            </button>`;
+          }).join('') + '</div>';
+        return;
+      }
+      pb.mainKey = null;
+    }
+    if (countEl) countEl.textContent = L('phonebook_total', { n: D(book.total) });
+    box.innerHTML = '<div class="pb-cat-grid">' + book.mains.map((m, i) =>
+      `<button type="button" class="card pb-cat-card" data-pb-main="${esc(m.key)}">
+        <span class="pb-cat-icon ${PB_GRADS[i % PB_GRADS.length]}">${PB_BOOK_SVG}</span>
+        <span class="pb-cat-name">${esc(m.bn)}</span>
+        ${m.en && m.en !== m.bn ? `<span class="pb-cat-en">${esc(m.en)}</span>` : ''}
+        <span class="pb-count-badge">${esc(L('phonebook_entries_count', { n: D(m.count) }))}</span>
+      </button>`).join('') + '</div>';
+  }
+  function pbBack(level) {
+    const h = (location.hash || '').replace(/^#\/?/, '');
+    if (h.startsWith('phonebook/')) { history.back(); return; }
+    if (level === 'path') state.phonebook.pathIdx = null;
+    else { state.phonebook.mainKey = null; state.phonebook.pathIdx = null; }
+    renderPhonebook();
+  }
   function readApplicant() {
     try { const a = JSON.parse(localStorage.getItem(APPLICANT_KEY) || 'null'); return a && typeof a === 'object' ? a : {}; }
     catch (e) { return {}; }
   }
   function saveApplicant(fields) {
     const keep = {};
-    ['name', 'rank', 'brush', 'bp', 'company', 'mobile', 'borabor1', 'borabor2', 'borabor3'].forEach((k) => { keep[k] = fields[k] || ''; });
+    ['name', 'rank', 'brush', 'bp', 'rationId', 'company', 'mobile', 'borabor1', 'borabor2', 'borabor3'].forEach((k) => { keep[k] = fields[k] || ''; });
     try { localStorage.setItem(APPLICANT_KEY, JSON.stringify(keep)); } catch (e) {}
   }
   function readAppEdits() {
@@ -3035,9 +3575,13 @@ if (typeof document !== 'undefined') {
       { key: 'mobile', label: L('field_mobile'), type: 'tel' },
       { key: 'date', label: L('field_date'), type: 'text', placeholder: L('date_placeholder') }
     ];
+    if (tpl.id === 'ration-uttolon') {
+      /* রেশন আইডি নম্বর sits right after BP — only in বকেয়া রেশন উত্তোলন. */
+      common.splice(4, 0, { key: 'rationId', label: L('field_ration_id'), type: 'text' });
+    }
     const commonVals = {
       brush: val('brush', ''), name: val('name', ''), rank: val('rank', 'কং'),
-      bp: val('bp', ''), company: val('company', 'সি কোম্পানি'), mobile: val('mobile', ''),
+      bp: val('bp', ''), rationId: val('rationId', ''), company: val('company', 'সি কোম্পানি'), mobile: val('mobile', ''),
       date: saved.date != null ? saved.date : formatDateDMY(new Date())
     };
     const boraborVals = {
@@ -3458,6 +4002,7 @@ if (typeof document !== 'undefined') {
     return res.text();
   }
   async function syncNow(manual) {
+    if (manual) state.phonebook.stale = true; /* refetch on next phonebook open */
     if (state.syncing) return;
     if (!syncConfigured()) {
       if (manual) toast(L('sync_link_missing'));
@@ -3590,7 +4135,7 @@ if (typeof document !== 'undefined') {
       '<circle cx="75" cy="78" r="24" fill="#33D185"/>' +
       '<path d="M64 78 l8 8 15-16" stroke="#FFFFFF" stroke-width="4.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' +
       '<rect x="52" y="118" width="46" height="46" rx="12" fill="' + accent + '"/>' +
-      '<text x="75" y="148" text-anchor="middle" font-size="15" font-weight="800" fill="#FFFFFF">POM</text>' +
+      '<text x="75" y="148" text-anchor="middle" font-size="15" font-weight="800" fill="#FFFFFF">DMP</text>' +
       btn(45, 182, 60, L('guide_svg_open'), accent, '#FFFFFF')
     );
   }
@@ -3800,12 +4345,29 @@ if (typeof document !== 'undefined') {
     window.scrollTo(0, 0);
     if (view === 'abedon') renderAbedonList();
     if (view === 'abedon-form') ensureAbedonForm();
-    if (view === 'emergency') { if (prev !== 'emergency') state.emergency.openUnit = null; renderEmergency(); syncEmergency(); }
+    if (view === 'phonebook') {
+      if (prev !== 'phonebook') {
+        state.emergency.openUnit = null;
+        state.phonebook.mainKey = null;
+        state.phonebook.pathIdx = null;
+      }
+      renderPhonebook();
+      ensurePhonebookData();
+      syncEmergency();
+    }
   }
   function routeFromHash() {
     const h = (location.hash || '').replace(/^#\/?/, '');
-    if (h === 'emergency/unit') { showView('emergency'); return; }
-    if (h === 'emergency' && state.emergency.openUnit) state.emergency.openUnit = null;
+    if (h === 'emergency/unit' || h === 'phonebook/unit') { showView('phonebook'); return; }
+    if (h === 'phonebook/path') { showView('phonebook'); return; }
+    if (h === 'phonebook/category') { state.phonebook.pathIdx = null; showView('phonebook'); return; }
+    if (h === 'phonebook' || h === 'emergency') {
+      state.emergency.openUnit = null;
+      state.phonebook.mainKey = null;
+      state.phonebook.pathIdx = null;
+      showView('phonebook');
+      return;
+    }
     if (h === 'gallery/category') { showView('gallery'); renderGallery(); return; }
     if (h === 'gallery') { if (state.gallery.openCategory) state.gallery.openCategory = null; showView('gallery'); renderGallery(); return; }
     showView(h || 'home');
@@ -4017,7 +4579,8 @@ if (typeof document !== 'undefined') {
     });
     window.addEventListener('hashchange', routeFromHash);
     $('back-home-btn').addEventListener('click', () => {
-      if (state.view === 'emergency' && state.emergency.openUnit) { history.back(); return; }
+      if (state.view === 'phonebook' &&
+          (state.emergency.openUnit || state.phonebook.mainKey || state.phonebook.pathIdx != null)) { history.back(); return; }
       if (state.view === 'gallery' && state.gallery.openCategory) { history.back(); return; }
       goto(state.view === 'abedon-form' ? 'abedon' : 'home');
     });
@@ -4033,14 +4596,37 @@ if (typeof document !== 'undefined') {
       scheduleLetterRender();
       toast(L('restored_toast'));
     });
-    $('emergency-search').addEventListener('input', debounce((e) => {
-      state.emergency.query = e.target.value;
-      $('emergency-search-clear').hidden = !e.target.value;
-      renderEmergency();
+    $('phonebook-search').addEventListener('input', debounce((e) => {
+      state.phonebook.query = e.target.value;
+      $('phonebook-search-clear').hidden = !e.target.value;
+      renderPhonebook();
+      if (e.target.value) ensurePhonebookData();
     }, 120));
-    $('emergency-search-clear').addEventListener('click', () => {
-      $('emergency-search').value = ''; state.emergency.query = '';
-      $('emergency-search-clear').hidden = true; renderEmergency();
+    $('phonebook-search-clear').addEventListener('click', () => {
+      $('phonebook-search').value = ''; state.phonebook.query = '';
+      $('phonebook-search-clear').hidden = true; renderPhonebook();
+    });
+    $('phonebook-body').addEventListener('click', (ev) => {
+      const retry = ev.target.closest('[data-pb-retry]');
+      if (retry) { state.phonebook.error = ''; ensurePhonebookData(true); return; }
+      const back = ev.target.closest('[data-pb-back]');
+      if (back) { pbBack(back.getAttribute('data-pb-back')); window.scrollTo(0, 0); return; }
+      const mainBtn = ev.target.closest('[data-pb-main]');
+      if (mainBtn) {
+        state.phonebook.mainKey = mainBtn.getAttribute('data-pb-main');
+        state.phonebook.pathIdx = null;
+        location.hash = '/phonebook/category';
+        renderPhonebook();
+        window.scrollTo(0, 0);
+        return;
+      }
+      const pathBtn = ev.target.closest('[data-pb-path]');
+      if (pathBtn) {
+        state.phonebook.pathIdx = Number(pathBtn.getAttribute('data-pb-path'));
+        location.hash = '/phonebook/path';
+        renderPhonebook();
+        window.scrollTo(0, 0);
+      }
     });
     $('abedon-pdf').addEventListener('click', downloadAbedonPdf);
     $('abedon-jpg').addEventListener('click', downloadAbedonJpg);
@@ -4145,7 +4731,7 @@ if (typeof document !== 'undefined') {
       if (btn) {
         const unitName = btn.getAttribute('data-em-unit');
         const group = groupEmergency(getEmergencyList()).find((g) => g.units.some((u) => u.unit === unitName));
-        if (group) { state.emergency.openUnit = { category: group.category, unit: unitName }; location.hash = '/emergency/unit'; }
+        if (group) { state.emergency.openUnit = { category: group.category, unit: unitName }; location.hash = '/phonebook/unit'; }
       }
     });
     $('sync-btn').addEventListener('click', () => syncNow(true));
@@ -4210,7 +4796,7 @@ if (typeof document !== 'undefined') {
     state.abedon.templates = readApplicationsCache();
     renderAbedonList();
     state.emergency.list = readEmergencyCache();
-    renderEmergency();
+    renderPhonebook();
     routeFromHash();
     const cache = readCache();
     if (cache) {
