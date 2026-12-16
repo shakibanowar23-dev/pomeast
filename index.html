@@ -40,6 +40,7 @@
         <button id="login-eye" class="login-eye" type="button" aria-label="Show or hide the number" data-i18n-aria="aria_eye"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
       </div>
       <p id="login-error" class="login-error" role="alert" hidden></p>
+      <button id="login-error-dev" class="login-error-dev" type="button" data-text-key="login_error_dev_hint" hidden>তথ্য যুক্ত করতে ডেভেলপারকে জানান।</button>
       <button id="login-submit" class="login-btn" type="submit" data-text-key="login_button">Login</button>
     </form>
     <p class="login-footer" data-text-key="login_footer">For Bangladesh Police members only</p>
@@ -440,6 +441,30 @@ e.g. 38382, 37966, 9561"></textarea>
         <div id="admin-logins-list"></div>
         <button id="admin-logins-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
       </div>
+      <div id="notif-card" class="info-card notif-card" hidden>
+        <button id="notif-entry" class="notif-entry" type="button">
+          <span class="tile-icon grad-indigo notif-entry-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5S10.5 3.17 10.5 4v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg><span id="notif-badge" class="notif-badge" hidden>0</span></span>
+          <span class="notif-entry-text">
+            <span class="notif-entry-title" data-i18n="notif_title">Notifications</span>
+            <span id="notif-entry-sub" class="notif-entry-sub" data-i18n="notif_sub">Messages sent to you</span>
+          </span>
+          <svg class="guide-card-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+        </button>
+        <div id="notif-panel" hidden>
+          <button id="notif-enable-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="notif_enable">Enable notifications</button>
+          <div id="notif-list" class="notif-list"></div>
+          <div id="notif-compose" class="notif-compose" hidden>
+            <h3 data-i18n="notif_compose_title">Send notification (Owner only)</h3>
+            <input id="notif-recipient-search" type="search" data-i18n-ph="notif_recipient_ph" placeholder="Search member name or constable number" autocomplete="off">
+            <div id="notif-recipient-results" class="notif-recipient-results" hidden></div>
+            <button id="notif-all-btn" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="notif_all_btn">Send to everyone</button>
+            <p id="notif-recipient-state" class="info-muted"></p>
+            <input id="notif-title-input" type="text" data-i18n-ph="notif_title_ph" placeholder="Title" maxlength="120">
+            <textarea id="notif-body-input" rows="3" data-i18n-ph="notif_body_ph" placeholder="Write the message" maxlength="1000"></textarea>
+            <button id="notif-send-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="notif_send">Send</button>
+          </div>
+        </div>
+      </div>
       <div id="manage-notice" class="info-card notice-info" hidden>
         <h3 data-i18n="notice_title">Notice</h3>
         <p id="manage-notice-text"></p>
@@ -503,7 +528,7 @@ e.g. 38382, 37966, 9561"></textarea>
       <div class="info-card">
         <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪১</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
+        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪৩</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>
@@ -603,6 +628,7 @@ e.g. 38382, 37966, 9561"></textarea>
           <span id="dev-phone" class="dev-phone-num"></span>
           <div class="dev-mobile-btns">
             <button id="dev-copy" class="dev-copy-btn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg><span data-i18n="copy">Copy</span></button>
+            <a id="dev-whatsapp" class="dev-whatsapp-btn" href="https://wa.me/8801847808803" target="_blank" rel="noopener" aria-label="WhatsApp"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.4-1.47-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.5 0 1.47 1.07 2.9 1.22 3.1.15.2 2.11 3.22 5.1 4.51.71.31 1.27.49 1.7.63.72.23 1.37.2 1.88.12.58-.09 1.76-.72 2.01-1.42.25-.7.25-1.29.17-1.42-.07-.13-.27-.2-.57-.35zM12.05 21.79h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.82 9.82 0 0 1-1.51-5.26c0-5.45 4.44-9.88 9.9-9.88a9.82 9.82 0 0 1 6.99 2.9 9.82 9.82 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87zm8.42-18.3A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.14 1.59 5.95L.06 24l6.3-1.65a11.9 11.9 0 0 0 5.68 1.45h.01c6.55 0 11.89-5.34 11.89-11.9 0-3.18-1.24-6.16-3.47-8.41z"/></svg><span>WhatsApp</span></a>
             <a id="dev-call" class="dev-call-btn" href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg><span data-i18n="call">Call</span></a>
           </div>
         </div>
@@ -611,6 +637,11 @@ e.g. 38382, 37966, 9561"></textarea>
         <svg class="dev-fb-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#1877F2"/><path fill="#fff" d="M13.4 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.3 0-1.1-.1-2-.1-2 0-3.4 1.2-3.4 3.5V11H8.5v3h2.4v7z"/></svg>
         <span>Facebook Profile</span>
       </a>
+      <div class="dev-message-card">
+        <p class="dev-mobile-label" data-i18n="dev_message_title">Message the developer</p>
+        <textarea id="dev-message-input" rows="3" maxlength="1000" data-i18n-ph="dev_message_ph" placeholder="Write your message"></textarea>
+        <button id="dev-message-send" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="notif_send">Send</button>
+      </div>
     </div>
   </div>
 </div>

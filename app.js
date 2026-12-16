@@ -12,6 +12,9 @@ const SheetConfig = {
   APPLICATIONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=991012862',
   EMERGENCY_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=509984878',
   TEXTS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=599147652',
+  /* Owner notifications tab (read-only CSV; sending goes through the
+     Apps Script endpoint whose URL lives in control.notifications_url). */
+  NOTIFICATIONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=1663252477',
   /* Police phonebook tab: lazy-fetched only when the phonebook is first
      opened (7.5 MB CSV) — never at startup or during member sync. */
   PHONEBOOK_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=1612131966',
@@ -21,7 +24,7 @@ const SheetConfig = {
    with the deployed /exec URL to enable login pings + the admin list. */
 const LOGINS_URL = 'https://script.google.com/macros/s/AKfycbyX-W1q8LFGJRB4iYAB4f_3q-qGETEttoaD6Qt-PuUa8HvtxHoe2ZvBmwVxTrHtrJZW/exec';
 const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
-const WEB_VERSION = 42; /* kept in sync with sw.js CACHE_NAME 'pomeast-v42' */
+const WEB_VERSION = 43; /* kept in sync with sw.js CACHE_NAME 'pomeast-v43' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -230,6 +233,7 @@ function mapControl(objects) {
     welcome_text: kv.welcome_text || '',
     news_text: kv.news_text || '',
     update_link: kv.update_link || '',
+    notifications_url: kv.notifications_url || '',
     updated_at: kv.updated_at || ''
   };
 }
@@ -1415,6 +1419,7 @@ const TEXTS_FALLBACK = {
   login_button: 'লগইন',
   login_footer: 'শুধুমাত্র বাংলাদেশ পুলিশের সদস্যদের জন্য',
   login_error: 'এই তথ্যে বাংলাদেশ পুলিশের কোনো তথ্য নেই। সঠিক নম্বর ব্যবহার করুন।',
+  login_error_dev_hint: 'তথ্য যুক্ত করতে ডেভেলপারকে জানান।',
   login_error_mobile: 'সঠিক ১১ ডিজিটের মোবাইল নম্বর ব্যবহার করুন।',
   logout_button: 'লগআউট',
   login_list_title: 'লগইন তালিকা'
@@ -1471,6 +1476,7 @@ const TEXTS_EN = {
   login_button: 'Login',
   login_footer: 'For Bangladesh Police members only',
   login_error: 'No Bangladesh Police information found for this. Please use the correct number.',
+  login_error_dev_hint: 'To add your information, contact the developer.',
   login_error_mobile: 'Please use a correct 11-digit mobile number.',
   logout_button: 'Logout',
   login_list_title: 'Login List'
@@ -1533,6 +1539,25 @@ const UI_TEXTS = {
     admin_not_connected: 'লগইন তালিকার সার্ভার এখনো যুক্ত হয়নি।', admin_loading: 'তালিকা লোড হচ্ছে…',
     admin_meta: 'মোট {r}টি লগইন রেকর্ড · মোট লগইন {t} বার', admin_login_times: 'লগইন {n} বার',
     admin_empty: 'এখনো কেউ লগইন করেনি।', admin_failed: 'তালিকা আনা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+    notif_title: 'নোটিফিকেশন', notif_sub: 'আপনার জন্য পাঠানো বার্তা',
+    notif_empty: 'কোনো নোটিফিকেশন নেই।', notif_loading: 'নোটিফিকেশন লোড হচ্ছে…',
+    notif_failed: 'নোটিফিকেশন আনা যায়নি। ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।',
+    notif_enable: 'নোটিফিকেশন চালু করুন', notif_enabled: 'নোটিফিকেশন চালু আছে',
+    notif_unread: '{n}টি অপঠিত', notif_from: 'প্রেরক: {name}', notif_to_all: 'সবার কাছে',
+    notif_compose_title: 'নোটিফিকেশন পাঠান (শুধু Owner)',
+    notif_recipient_ph: 'সদস্যের নাম বা কং নম্বর খুঁজুন',
+    notif_all_btn: 'সবার কাছে পাঠান', notif_selected: 'প্রাপক: {name}',
+    notif_title_ph: 'শিরোনাম', notif_body_ph: 'বার্তা লিখুন',
+    notif_send: 'পাঠান', notif_sending: 'পাঠানো হচ্ছে…', notif_sent: 'নোটিফিকেশন পাঠানো হয়েছে',
+    notif_send_failed: 'পাঠানো যায়নি। আবার চেষ্টা করুন।',
+    notif_not_connected: 'নোটিফিকেশন সার্ভার এখনো যুক্ত হয়নি।',
+    notif_need_recipient: 'আগে প্রাপক বাছুন বা "সবার কাছে" চাপুন।',
+    notif_need_text: 'শিরোনাম ও বার্তা লিখুন।',
+    dev_message_title: 'ডেভেলপারকে বার্তা পাঠান', dev_message_ph: 'আপনার বার্তা লিখুন',
+    dev_message_sent: 'বার্তা পাঠানো হয়েছে', dev_message_empty: 'আগে বার্তা লিখুন।',
+    admin_see_more: 'আরও দেখুন', admin_see_less: 'কম দেখুন',
+    admin_profile_missing: 'এই সদস্যের প্রোফাইল পাওয়া যায়নি।',
+    notif_user_message: 'ব্যবহারকারীর বার্তা',
     refresh: 'রিফ্রেশ',
     verifying: 'যাচাই হচ্ছে…', welcome_toast: 'স্বাগতম, {name}', logged_out: 'লগআউট হয়েছে',
     login_wait: 'অনেকবার ভুল চেষ্টা হয়েছে। {s} সেকেন্ড পর আবার চেষ্টা করুন।',
@@ -1668,6 +1693,25 @@ const UI_TEXTS = {
     admin_not_connected: 'The login-list server is not connected yet.', admin_loading: 'Loading list…',
     admin_meta: '{r} login records · {t} logins in total', admin_login_times: '{n} logins',
     admin_empty: 'Nobody has logged in yet.', admin_failed: 'Could not load the list. Check your internet connection and try again.',
+    notif_title: 'Notifications', notif_sub: 'Messages sent to you',
+    notif_empty: 'No notifications.', notif_loading: 'Loading notifications…',
+    notif_failed: 'Could not load notifications. Check your internet connection and try again.',
+    notif_enable: 'Enable notifications', notif_enabled: 'Notifications are on',
+    notif_unread: '{n} unread', notif_from: 'From: {name}', notif_to_all: 'To everyone',
+    notif_compose_title: 'Send notification (Owner only)',
+    notif_recipient_ph: 'Search member name or constable number',
+    notif_all_btn: 'Send to everyone', notif_selected: 'Recipient: {name}',
+    notif_title_ph: 'Title', notif_body_ph: 'Write the message',
+    notif_send: 'Send', notif_sending: 'Sending…', notif_sent: 'Notification sent',
+    notif_send_failed: 'Could not send. Please try again.',
+    notif_not_connected: 'The notification server is not connected yet.',
+    notif_need_recipient: 'Pick a recipient or tap "Send to everyone" first.',
+    notif_need_text: 'Write a title and a message.',
+    dev_message_title: 'Message the developer', dev_message_ph: 'Write your message',
+    dev_message_sent: 'Message sent', dev_message_empty: 'Write a message first.',
+    admin_see_more: 'See more', admin_see_less: 'See less',
+    admin_profile_missing: 'This member profile was not found.',
+    notif_user_message: 'User message',
     refresh: 'Refresh',
     verifying: 'Verifying…', welcome_toast: 'Welcome, {name}', logged_out: 'Logged out',
     login_wait: 'Too many failed attempts. Please try again in {s} seconds.',
@@ -1832,6 +1876,19 @@ function findLoginMember(members, rawMobile, rawBrush) {
 function isAdminNumber(raw) {
   return LOGIN_ADMIN_NUMBERS.includes(normalizeMobileInput(raw));
 }
+const ADMIN_LOGIN_PREVIEW = 4;
+function findMemberForLogin(members, row) {
+  if (!row) return null;
+  const bk = brushKey(row.brush);
+  const mobile = normalizeMobileInput(row.number);
+  let mobileMatch = null;
+  for (const m of members || []) {
+    if (!m) continue;
+    if (bk && brushKey(m.brush) === bk) return m;
+    if (!mobileMatch && mobile && memberPhoneKeys(m).includes(mobile)) mobileMatch = m;
+  }
+  return mobileMatch;
+}
 function sortLoginRows(rows) {
   return (rows || []).slice().sort((a, b) => {
     const ta = Date.parse(a && a.last_seen) || 0;
@@ -1861,8 +1918,55 @@ function loginWaitMessage(lang, remainingMs) {
   const s = Math.max(1, Math.ceil((remainingMs || 0) / 1000));
   return uiText(lang, 'login_wait', { s: fmtDigits(s, lang) });
 }
+
+/* ---------------- Owner notifications (pure, unit-tested) ----------------
+   Rows live in the Sheet "notifications" tab. recipient_brush is a brush
+   number for a personal message or ALL for everyone. Only the Owner
+   (কং/9561, or a known admin mobile) may compose; the Apps Script send
+   endpoint re-checks the same rule server-side. */
+const OWNER_BRUSH = '9561';
+function isOwnerSession(sess) {
+  if (!sess) return false;
+  return brushKey(sess.brush) === OWNER_BRUSH || isAdminNumber(sess.number);
+}
+function mapNotifications(objects) {
+  const out = [];
+  for (const o of objects || []) {
+    if (!o || !parseActive(o.active)) continue;
+    const id = String(o.id || '').trim();
+    const title = String(o.title || '').trim();
+    const body = String(o.body || '').trim();
+    if (!id || (!title && !body)) continue;
+    const to = String(o.recipient_brush || '').trim();
+    out.push({
+      id,
+      createdAt: String(o.created_at || '').trim(),
+      sender: String(o.sender || '').trim(),
+      recipientBrush: to.toUpperCase() === 'ALL' ? 'ALL' : brushKey(to),
+      recipientName: String(o.recipient_name || '').trim(),
+      title, body
+    });
+  }
+  return out.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+}
+function notificationsForMember(list, brush) {
+  const bk = brushKey(brush);
+  return (list || []).filter((n) => n.recipientBrush === 'ALL' || (bk !== '' && n.recipientBrush === bk));
+}
+const OWNER_WHATSAPP = '8801847808803';
+function ownerWhatsappLink(sess) {
+  const who = sess && sess.name
+    ? 'আমি ' + sess.name + ' (কং/' + toBnDigits(digitsOnly(sess.brush || '')) + ')। '
+    : '';
+  const text = 'আসসালামু আলাইকুম। ' + who + 'DMP অ্যাপ সম্পর্কে কথা বলতে চাই।';
+  return 'https://wa.me/' + OWNER_WHATSAPP + '?text=' + encodeURIComponent(text);
+}
+function unreadNotificationCount(list, readIds) {
+  const read = new Set(readIds || []);
+  return (list || []).filter((n) => !read.has(n.id)).length;
+}
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, isOwnerSession, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -1870,7 +1974,7 @@ if (typeof document !== 'undefined') {
   const $ = (id) => document.getElementById(id);
   const state = {
     data: { members: [], drivers: [], officers: [] },
-    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, latest_version: 0, update_text: '', welcome_text: '', news_text: '', update_link: '', updated_at: '' },
+    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, latest_version: 0, update_text: '', welcome_text: '', news_text: '', update_link: '', notifications_url: '', updated_at: '' },
     hash: '', lastSyncAt: 0, source: 'fallback',
     view: 'home', memberShown: 60, memberQuery: '', memberFilter: 'ALL',
     driverQuery: '', officerQuery: '', dialerDigits: '', dialerQuery: '',
@@ -1880,6 +1984,7 @@ if (typeof document !== 'undefined') {
     emergency: { list: null, openUnit: null },
     phonebook: { data: null, loading: false, refreshing: false, error: '', query: '', mainKey: null, trail: [], exact: false, source: '', stale: true, promise: null },
     gallery: { openCategory: null },
+    notifications: { list: [], loaded: false, loading: false, open: false, recipient: null, toAll: false, knownIds: null },
     session: null
   };
   function readPref(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
@@ -1921,6 +2026,8 @@ if (typeof document !== 'undefined') {
     renderAll();
     renderPhonebook();
     renderSessionArea();
+    renderNotifications();
+    renderNotifRecipientState();
     applyControl();
     renderInstallGuide();
     const sub = $('top-subtitle'); if (sub) sub.textContent = subtitleFor(state.view);
@@ -3354,6 +3461,8 @@ if (typeof document !== 'undefined') {
     const err = $('login-error');
     err.textContent = mobileBad ? t('login_error_mobile') : t('login_error');
     err.hidden = false;
+    const devHint = $('login-error-dev');
+    if (devHint) devHint.hidden = mobileBad;
     const card = $('login-card');
     card.classList.remove('shake');
     void card.offsetWidth;
@@ -3379,6 +3488,7 @@ if (typeof document !== 'undefined') {
       btn.disabled = true;
       const err = $('login-error');
       if (err) { err.textContent = loginWaitMessage(state.lang, remaining); err.hidden = false; }
+      const devHint = $('login-error-dev'); if (devHint) devHint.hidden = true;
       loginLockTimer = setTimeout(refreshLoginLockUi, Math.min(1000, remaining));
     } else if (!state.session) {
       btn.disabled = false;
@@ -3396,6 +3506,8 @@ if (typeof document !== 'undefined') {
     if (!state.session) {
       const err = $('login-error');
       if (err) err.hidden = true;
+      const devHint = $('login-error-dev');
+      if (devHint) devHint.hidden = true;
     }
     renderSessionArea();
   }
@@ -3443,6 +3555,8 @@ if (typeof document !== 'undefined') {
       $('login-error').hidden = true;
       $('login-brush').value = '';
       applyLoginGate();
+      renderNotifications();
+      syncNotifications();
       pingLogin(sess);
       toast(L('welcome_toast', { name: sess.name }));
       let welcomed = '';
@@ -3467,13 +3581,14 @@ if (typeof document !== 'undefined') {
     const sess = state.session;
     card.hidden = !sess;
     const admin = $('admin-logins');
-    if (!sess) { if (admin) admin.hidden = true; return; }
+    if (!sess) { if (admin) admin.hidden = true; renderNotifications(); return; }
     $('session-info').innerHTML =
       '<span class="session-name">' + esc(sess.name) + '</span>' +
       '<span class="session-sub">' + esc(L('session_rank_brush', { brush: D(sess.brush) })) + ' · ' + esc(sess.number) + '</span>';
     const isAdmin = isAdminNumber(sess.number);
     admin.hidden = !isAdmin;
     if (isAdmin) loadAdminLogins();
+    renderNotifications();
   }
   function fmtLoginTime(iso) {
     if (!iso) return '—';
@@ -3482,6 +3597,48 @@ if (typeof document !== 'undefined') {
     try {
       return d.toLocaleString(state.lang === 'bn' ? 'bn-BD' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
     } catch (e) { return D(d.toLocaleString('en-GB')); }
+  }
+
+  let adminLoginsExpanded = false;
+  function renderAdminLoginRows(rows) {
+    const list = $('admin-logins-list');
+    if (!list) return;
+    if (!rows.length) {
+      list.innerHTML = '<p class="info-muted">' + L('admin_empty') + '</p>';
+      return;
+    }
+    const shown = adminLoginsExpanded ? rows : rows.slice(0, ADMIN_LOGIN_PREVIEW);
+    list.innerHTML = shown.map((r, i) =>
+      '<button type="button" class="admin-login-row" data-login-idx="' + i + '">' +
+        '<span class="admin-login-main"><span class="admin-login-name">' + esc(r.name || '—') + '</span>' +
+        '<span class="admin-login-sub">' + esc(L('session_rank_brush', { brush: D(r.brush || '—') })) + ' · ' + esc(r.number || '') + '</span></span>' +
+        '<span class="admin-login-meta">' + esc(r.platform || '') + ' · ' + esc(fmtLoginTime(r.last_seen)) + ' · ' + esc(L('admin_login_times', { n: D(r.logins || 0) })) + '</span>' +
+      '</button>').join('') +
+      (rows.length > ADMIN_LOGIN_PREVIEW
+        ? '<button type="button" class="admin-login-more" id="admin-logins-toggle">' +
+          esc(adminLoginsExpanded ? L('admin_see_less') : L('admin_see_more') + ' (' + D(rows.length - ADMIN_LOGIN_PREVIEW) + ')') +
+          '</button>'
+        : '');
+    list.querySelectorAll('[data-login-idx]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const row = shown[Number(el.getAttribute('data-login-idx'))];
+        const member = findMemberForLogin(state.data.members, row);
+        if (!member) { toast(L('admin_profile_missing')); return; }
+        const q = digitsOnly(member.brush) || row.number || '';
+        $('member-search').value = q;
+        state.memberQuery = q;
+        state.memberShown = 60;
+        state.memberFilter = 'ALL';
+        $('member-search-clear').hidden = !q;
+        location.hash = '/search';
+        renderMembers();
+      });
+    });
+    const toggle = $('admin-logins-toggle');
+    if (toggle) toggle.addEventListener('click', () => {
+      adminLoginsExpanded = !adminLoginsExpanded;
+      renderAdminLoginRows(rows);
+    });
   }
   async function loadAdminLogins() {
     const meta = $('admin-logins-meta');
@@ -3501,16 +3658,212 @@ if (typeof document !== 'undefined') {
       const rows = sortLoginRows(data.rows);
       const totalLogins = rows.reduce((sum, r) => sum + (Number(r.logins) || 0), 0);
       meta.textContent = L('admin_meta', { r: D(rows.length), t: D(totalLogins) });
-      list.innerHTML = rows.length ? rows.map((r) =>
-        '<div class="admin-login-row">' +
-          '<span class="admin-login-main"><span class="admin-login-name">' + esc(r.name || '—') + '</span>' +
-          '<span class="admin-login-sub">' + esc(L('session_rank_brush', { brush: D(r.brush || '—') })) + ' · ' + esc(r.number || '') + '</span></span>' +
-          '<span class="admin-login-meta">' + esc(r.platform || '') + ' · ' + esc(fmtLoginTime(r.last_seen)) + ' · ' + esc(L('admin_login_times', { n: D(r.logins || 0) })) + '</span>' +
-        '</div>').join('')
-        : '<p class="info-muted">' + L('admin_empty') + '</p>';
+      renderAdminLoginRows(rows);
     } catch (e) {
       meta.textContent = L('admin_failed');
       list.innerHTML = '';
+    }
+  }
+
+  /* ----- owner notifications inbox + compose ----- */
+  const NOTIF_READ_KEY = 'pomeast_notif_read_v1';
+  const NOTIF_CACHE_KEY = 'pomeast_notif_cache_v1';
+  function notifReadIds() {
+    if (!state.session) return [];
+    try {
+      const all = JSON.parse(localStorage.getItem(NOTIF_READ_KEY) || '{}');
+      const ids = all[brushKey(state.session.brush)];
+      return Array.isArray(ids) ? ids : [];
+    } catch (e) { return []; }
+  }
+  function saveNotifReadIds(ids) {
+    if (!state.session) return;
+    try {
+      const all = JSON.parse(localStorage.getItem(NOTIF_READ_KEY) || '{}');
+      all[brushKey(state.session.brush)] = ids.slice(-300);
+      localStorage.setItem(NOTIF_READ_KEY, JSON.stringify(all));
+    } catch (e) {}
+  }
+  function myNotifications() {
+    if (!state.session) return [];
+    return notificationsForMember(state.notifications.list, state.session.brush);
+  }
+  function renderNotifications() {
+    const card = $('notif-card');
+    if (!card) return;
+    const sess = state.session;
+    card.hidden = !sess;
+    if (!sess) return;
+    const mine = myNotifications();
+    const read = notifReadIds();
+    const unread = unreadNotificationCount(mine, read);
+    const badge = $('notif-badge');
+    badge.hidden = unread === 0;
+    badge.textContent = D(unread);
+    $('notif-entry-sub').textContent = unread > 0 ? L('notif_unread', { n: D(unread) }) : L('notif_sub');
+    const panel = $('notif-panel');
+    panel.hidden = !state.notifications.open;
+    if (!state.notifications.open) return;
+    const enableBtn = $('notif-enable-btn');
+    if ('Notification' in window && Notification.permission === 'granted') {
+      enableBtn.textContent = L('notif_enabled');
+      enableBtn.disabled = true;
+    } else {
+      enableBtn.textContent = L('notif_enable');
+      enableBtn.disabled = false;
+    }
+    const list = $('notif-list');
+    if (state.notifications.loading && !state.notifications.loaded) {
+      list.innerHTML = '<p class="info-muted">' + esc(L('notif_loading')) + '</p>';
+    } else if (!mine.length) {
+      list.innerHTML = '<p class="info-muted">' + esc(L('notif_empty')) + '</p>';
+    } else {
+      const readSet = new Set(read);
+      list.innerHTML = mine.map((n) =>
+        '<button type="button" class="notif-item' + (readSet.has(n.id) ? '' : ' unread') + '" data-notif-id="' + esc(n.id) + '">' +
+          '<span class="notif-item-head"><span class="notif-item-title">' + esc(n.title || L('notif_title')) + '</span>' +
+          (readSet.has(n.id) ? '' : '<span class="notif-dot" aria-hidden="true"></span>') + '</span>' +
+          (n.body ? '<span class="notif-item-body">' + esc(n.body) + '</span>' : '') +
+          '<span class="notif-item-meta">' + esc(L('notif_from', { name: n.sender || 'Owner' })) +
+            (n.recipientBrush === 'ALL' ? ' · ' + esc(L('notif_to_all')) : '') +
+            ' · ' + esc(fmtLoginTime(n.createdAt)) + '</span>' +
+        '</button>').join('');
+      list.querySelectorAll('[data-notif-id]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const ids = notifReadIds();
+          if (!ids.includes(el.getAttribute('data-notif-id'))) {
+            ids.push(el.getAttribute('data-notif-id'));
+            saveNotifReadIds(ids);
+          }
+          renderNotifications();
+        });
+      });
+    }
+    $('notif-compose').hidden = !isOwnerSession(sess);
+  }
+  async function syncNotifications() {
+    if (!SheetConfig.NOTIFICATIONS_CSV_URL || state.notifications.loading) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    state.notifications.loading = true;
+    renderNotifications();
+    try {
+      const { headers, objects } = rowsToObjects(parseCSV(await fetchText(SheetConfig.NOTIFICATIONS_CSV_URL)));
+      if (!hasHeaders(headers, ['id', 'created_at', 'recipient_brush', 'title', 'body'])) return;
+      const parsed = mapNotifications(objects);
+      const prevKnown = state.notifications.knownIds;
+      state.notifications.list = parsed;
+      state.notifications.loaded = true;
+      try { localStorage.setItem(NOTIF_CACHE_KEY, JSON.stringify(parsed.slice(0, 200))); } catch (e) {}
+      /* System notification only for items arriving after the first load
+         in this session, and only if the user enabled it by tapping. */
+      if (prevKnown && state.session && 'Notification' in window && Notification.permission === 'granted') {
+        const read = new Set(notifReadIds());
+        for (const n of notificationsForMember(parsed, state.session.brush)) {
+          if (!prevKnown.has(n.id) && !read.has(n.id)) {
+            try { new Notification(n.title || L('notif_title'), { body: n.body || '', icon: 'icons/icon-192.png' }); } catch (e) {}
+          }
+        }
+      }
+      state.notifications.knownIds = new Set(parsed.map((n) => n.id));
+    } catch (e) { /* keep cache; inbox stays usable offline */ }
+    finally {
+      state.notifications.loading = false;
+      renderNotifications();
+    }
+  }
+  function renderNotifRecipientResults() {
+    const box = $('notif-recipient-results');
+    const q = $('notif-recipient-search').value.trim();
+    if (!q || state.notifications.toAll) { box.innerHTML = ''; box.hidden = true; return; }
+    const hits = searchMembers(state.data.members, q).slice(0, 8);
+    box.hidden = !hits.length;
+    box.innerHTML = hits.map((m) =>
+      '<button type="button" class="notif-recipient-row" data-brush="' + esc(digitsOnly(m.brush)) + '">' +
+        '<span class="notif-recipient-name">' + esc(m.fullName || '') + '</span>' +
+        '<span class="notif-recipient-sub">' + esc(L('session_rank_brush', { brush: D(digitsOnly(m.brush)) })) +
+        (m.comp ? ' · ' + esc(m.comp) : '') + '</span></button>').join('');
+    box.querySelectorAll('[data-brush]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const m = state.data.members.find((x) => digitsOnly(x.brush) === el.getAttribute('data-brush'));
+        if (!m) return;
+        state.notifications.recipient = { brush: digitsOnly(m.brush), name: m.fullName || '' };
+        state.notifications.toAll = false;
+        $('notif-recipient-search').value = '';
+        box.innerHTML = ''; box.hidden = true;
+        renderNotifRecipientState();
+      });
+    });
+  }
+  function renderNotifRecipientState() {
+    const st = state.notifications;
+    const label = $('notif-recipient-state');
+    $('notif-all-btn').classList.toggle('active', st.toAll);
+    if (st.toAll) label.textContent = L('notif_selected', { name: L('notif_to_all') });
+    else if (st.recipient) label.textContent = L('notif_selected', { name: st.recipient.name + ' (' + L('session_rank_brush', { brush: D(st.recipient.brush) }) + ')' });
+    else label.textContent = '';
+  }
+  async function sendNotification() {
+    const sess = state.session;
+    if (!isOwnerSession(sess)) return;
+    const st = state.notifications;
+    const title = $('notif-title-input').value.trim();
+    const body = $('notif-body-input').value.trim();
+    if (!st.toAll && !st.recipient) { toast(L('notif_need_recipient')); return; }
+    if (!title || !body) { toast(L('notif_need_text')); return; }
+    const url = (state.control.notifications_url || '').trim();
+    if (!url) { toast(L('notif_not_connected')); return; }
+    const btn = $('notif-send-btn');
+    btn.disabled = true;
+    btn.textContent = L('notif_sending');
+    try {
+      const q = '?a=send&n=' + encodeURIComponent(sess.number) +
+        '&k=2310476fe565434da93fd0767dbd972b' +
+        '&sender=' + encodeURIComponent(sess.name || 'Owner') +
+        '&to=' + encodeURIComponent(st.toAll ? 'ALL' : st.recipient.brush) +
+        '&name=' + encodeURIComponent(st.toAll ? '' : st.recipient.name) +
+        '&title=' + encodeURIComponent(title) +
+        '&body=' + encodeURIComponent(body);
+      const res = await fetch(url + q, { cache: 'no-store' });
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error('send failed');
+      $('notif-title-input').value = '';
+      $('notif-body-input').value = '';
+      toast(L('notif_sent'));
+      setTimeout(syncNotifications, 1500);
+    } catch (e) {
+      toast(L('notif_send_failed'));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = L('notif_send');
+    }
+  }
+
+  async function sendDevMessage() {
+    const input = $('dev-message-input');
+    const body = input.value.trim();
+    if (!body) { toast(L('dev_message_empty')); return; }
+    const url = (state.control.notifications_url || '').trim();
+    if (!url) { toast(L('notif_not_connected')); return; }
+    const sess = state.session || {};
+    const btn = $('dev-message-send');
+    btn.disabled = true;
+    btn.textContent = L('notif_sending');
+    try {
+      const q = '?a=message' +
+        '&sender=' + encodeURIComponent(sess.name || '') +
+        '&brush=' + encodeURIComponent(digitsOnly(sess.brush || '')) +
+        '&mobile=' + encodeURIComponent(sess.number || '') +
+        '&body=' + encodeURIComponent(body);
+      const res = await fetch(url + q, { cache: 'no-store' });
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error('send failed');
+      input.value = '';
+      toast(L('dev_message_sent'));
+    } catch (e) {
+      toast(L('notif_send_failed'));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = L('notif_send');
     }
   }
   async function syncTexts() {
@@ -4647,6 +5000,7 @@ if (typeof document !== 'undefined') {
     $('dev-blood').textContent = L('dev_blood', { b: blood });
     $('dev-phone').textContent = phone;
     $('dev-call').href = 'tel:' + phone;
+    $('dev-whatsapp').href = ownerWhatsappLink(state.session);
     $('dev-copy').setAttribute('data-copy', phone);
     openDialog('dev-overlay');
   }
@@ -4745,6 +5099,7 @@ if (typeof document !== 'undefined') {
     }
     document.querySelectorAll('.nav-tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === view));
     window.scrollTo(0, 0);
+    if (view === 'manage') { renderNotifications(); syncNotifications(); }
     if (view === 'dialer') { renderDialer(); ensurePhonebookData(); }
     if (view === 'abedon') renderAbedonList();
     if (view === 'abedon-form') ensureAbedonForm();
@@ -5099,6 +5454,8 @@ if (typeof document !== 'undefined') {
     $('home-search-pill').addEventListener('click', () => { goto('search'); setTimeout(() => $('member-search').focus(), 60); });
     $('home-big-search').addEventListener('click', () => { goto('search'); setTimeout(() => $('member-search').focus(), 60); });
     $('welcome-dev-btn').addEventListener('click', openDeveloper);
+    const loginErrorDev = $('login-error-dev');
+    if (loginErrorDev) loginErrorDev.addEventListener('click', openDeveloper);
     const loginDevBtn = $('login-dev-btn');
     if (loginDevBtn) loginDevBtn.addEventListener('click', openDeveloper);
     $('home-faq-card').addEventListener('click', () => openDialog('faq-overlay'));
@@ -5186,6 +5543,26 @@ if (typeof document !== 'undefined') {
     $('login-form').addEventListener('submit', submitLogin);
     $('logout-btn').addEventListener('click', doLogout);
     $('admin-logins-refresh').addEventListener('click', loadAdminLogins);
+    $('notif-entry').addEventListener('click', () => {
+      state.notifications.open = !state.notifications.open;
+      renderNotifications();
+      if (state.notifications.open) syncNotifications();
+    });
+    $('notif-enable-btn').addEventListener('click', async () => {
+      if ('Notification' in window && Notification.permission === 'default') {
+        try { await Notification.requestPermission(); } catch (e) {}
+      }
+      renderNotifications();
+    });
+    $('notif-recipient-search').addEventListener('input', renderNotifRecipientResults);
+    $('notif-all-btn').addEventListener('click', () => {
+      state.notifications.toAll = !state.notifications.toAll;
+      if (state.notifications.toAll) state.notifications.recipient = null;
+      renderNotifRecipientResults();
+      renderNotifRecipientState();
+    });
+    $('notif-send-btn').addEventListener('click', sendNotification);
+    $('dev-message-send').addEventListener('click', sendDevMessage);
     $('login-eye').addEventListener('click', () => {
       const f = $('login-brush');
       f.type = f.type === 'password' ? 'text' : 'password';
@@ -5304,6 +5681,13 @@ if (typeof document !== 'undefined') {
     syncEmergency();
     applyTexts();
     syncTexts();
+    try {
+      const cachedNotifs = JSON.parse(localStorage.getItem(NOTIF_CACHE_KEY) || '[]');
+      if (Array.isArray(cachedNotifs)) state.notifications.list = cachedNotifs;
+    } catch (e) {}
+    renderNotifications();
+    syncNotifications();
+    setInterval(syncNotifications, 60000);
     pingStats();
     pingLoginDaily();
   }
