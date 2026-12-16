@@ -36,7 +36,7 @@
       <p class="login-hint" data-text-key="login_brush_hint">Use your constable/brush number as your password</p>
       <div class="login-field">
         <span class="login-field-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm6-6h-1V7a5 5 0 1 0-10 0v4H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zm-6-7a3 3 0 0 1 3 3v4H9V7a3 3 0 0 1 3-3z"/></svg></span>
-        <input id="login-brush" class="login-input login-input-brush" type="password" inputmode="numeric" autocomplete="off" data-text-ph="login_brush_placeholder" placeholder="Constable/brush number" aria-label="Constable/brush number" data-i18n-aria="aria_brush">
+        <input id="login-brush" class="login-input login-input-brush" type="password" autocomplete="off" data-text-ph="login_brush_placeholder" placeholder="Constable/brush number" aria-label="Constable/brush number" data-i18n-aria="aria_brush">
         <button id="login-eye" class="login-eye" type="button" aria-label="Show or hide the number" data-i18n-aria="aria_eye"><svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
       </div>
       <p id="login-error" class="login-error" role="alert" hidden></p>
@@ -252,6 +252,23 @@ e.g. 38382, 37966, 9561"></textarea>
     </div>
     <div class="view-body">
       <div id="standby-results"></div>
+      <div class="info-card standby-save-card">
+        <h3 data-i18n="standby_create_title">Create &amp; save standby list</h3>
+        <input id="standby-save-title" type="text" data-i18n-ph="standby_title_ph" placeholder="List title" maxlength="120" autocomplete="off">
+        <label class="standby-date-label"><span data-i18n="standby_date_label">Date</span>
+          <input id="standby-save-date" type="date">
+        </label>
+        <input id="standby-pick-search" type="search" data-i18n-ph="standby_pick_ph" placeholder="Search member name or constable number to add" autocomplete="off">
+        <div id="standby-pick-results" class="notif-recipient-results" hidden></div>
+        <p id="standby-selected-count" class="info-muted"></p>
+        <div id="standby-selected"></div>
+        <button id="standby-save-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="standby_save_btn">Save</button>
+      </div>
+      <div class="info-card standby-saved-card">
+        <h3 data-i18n="standby_saved_title">Saved standby lists</h3>
+        <input id="standby-saved-search" type="search" data-i18n-ph="standby_search_ph" placeholder="Search list, date, name or constable number" autocomplete="off">
+        <div id="standby-saved-list"></div>
+      </div>
     </div>
   </section>
 
@@ -335,7 +352,7 @@ e.g. 38382, 37966, 9561"></textarea>
     <div class="view-body">
       <div id="abedon-list" class="card-list"></div>
       <div class="info-card ab-note-card">
-        <p data-i18n="abedon_note">Your information stays on this phone and is not sent anywhere.</p>
+        <p data-i18n="abedon_note">The letter is prepared on this phone. When you download/print, the application type and your name/brush number are recorded with the developer.</p>
       </div>
     </div>
   </section>
@@ -351,7 +368,7 @@ e.g. 38382, 37966, 9561"></textarea>
     </div>
     <div class="view-body" data-no-swipe>
       <div id="abedon-fields"></div>
-      <p class="ab-note-line" data-i18n="abedon_note">Your information stays on this phone and is not sent anywhere.</p>
+      <p class="ab-note-line" data-i18n="abedon_note">The letter is prepared on this phone. When you download/print, the application type and your name/brush number are recorded with the developer.</p>
       <div class="ab-card">
         <h3 class="ab-card-title" data-i18n="subject_label">Subject</h3>
         <input id="abedon-subject" class="ab-input" type="text" autocomplete="off">
@@ -435,11 +452,67 @@ e.g. 38382, 37966, 9561"></textarea>
         <p id="session-info" class="session-info"></p>
         <button id="logout-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-text-key="logout_button">Logout</button>
       </div>
-      <div id="admin-logins" class="info-card admin-logins" hidden>
+      <div id="admin-logins" class="info-card admin-logins" data-owner-only hidden>
         <h3 data-text-key="login_list_title">Login List</h3>
         <p id="admin-logins-meta" class="info-muted"></p>
         <div id="admin-logins-list"></div>
         <button id="admin-logins-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
+      </div>
+      <div id="owner-control" class="info-card owner-control" data-owner-only hidden>
+        <h3 data-i18n="owner_control_title">Owner Control</h3>
+        <p class="info-muted" data-i18n="owner_control_sub">Owner only — nobody else can see this section.</p>
+        <div class="owner-section">
+          <h4 data-i18n="owner_dashboard_title">Live Dashboard</h4>
+          <div id="owner-dashboard"></div>
+        </div>
+        <div class="owner-section">
+          <h4 data-i18n="owner_stats_title">Statistics</h4>
+          <div id="owner-stats"></div>
+          <button id="owner-stats-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
+        </div>
+        <div class="owner-section">
+          <h4 data-i18n="owner_member_title">Add / edit member</h4>
+          <input id="owner-member-search" type="search" data-i18n-ph="owner_member_search_ph" placeholder="Search member name or constable number" autocomplete="off">
+          <div id="owner-member-results" class="notif-recipient-results" hidden></div>
+          <input id="owner-m-brush" type="text" inputmode="numeric" data-i18n-ph="owner_f_brush" placeholder="Constable/brush number" autocomplete="off">
+          <input id="owner-m-name" type="text" data-i18n-ph="owner_f_name" placeholder="Full name" autocomplete="off">
+          <input id="owner-m-rank" type="text" data-i18n-ph="owner_f_rank" placeholder="Rank" autocomplete="off">
+          <input id="owner-m-phones" type="text" inputmode="tel" data-i18n-ph="owner_f_phones" placeholder="Mobile number(s), separated by ;" autocomplete="off">
+          <input id="owner-m-blood" type="text" data-i18n-ph="owner_f_blood" placeholder="Blood group" autocomplete="off">
+          <input id="owner-m-comp" type="text" data-i18n-ph="owner_f_comp" placeholder="Company" autocomplete="off">
+          <input id="owner-m-bp" type="text" inputmode="numeric" data-i18n-ph="owner_f_bp" placeholder="BP number" autocomplete="off">
+          <input id="owner-m-join" type="text" data-i18n-ph="owner_f_join" placeholder="Join date" autocomplete="off">
+          <input id="owner-m-batch" type="text" data-i18n-ph="owner_f_batch" placeholder="Batch" autocomplete="off">
+          <button id="owner-member-new" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_member_new">New member</button>
+          <button id="owner-member-save" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_member_save">Save member</button>
+        </div>
+        <div class="owner-section">
+          <h4 data-i18n="owner_notice_title">Notice (for everyone)</h4>
+          <textarea id="owner-notice-input" rows="3" data-i18n-ph="owner_notice_ph" placeholder="Notice text — leave empty to remove the notice" maxlength="1000"></textarea>
+          <button id="owner-notice-save" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_notice_save">Save notice</button>
+        </div>
+        <div class="owner-section">
+          <h4 data-i18n="owner_block_title">Block account</h4>
+          <p id="owner-blocked-list" class="info-muted"></p>
+          <input id="owner-block-brush" type="text" inputmode="numeric" data-i18n-ph="owner_block_ph" placeholder="Constable/brush number" autocomplete="off">
+          <button id="owner-block-btn" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_block_btn">Block</button>
+          <button id="owner-unblock-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_unblock_btn">Unblock</button>
+        </div>
+        <div class="owner-section">
+          <h4 data-i18n="owner_maintenance_title">Maintenance</h4>
+          <p id="owner-maintenance-state" class="info-muted"></p>
+          <button id="owner-maintenance-btn" class="gradient-btn grad-amber logout-btn" type="button">Maintenance</button>
+        </div>
+        <div class="owner-section">
+          <h4 data-i18n="owner_duty_title">Send duty list (to everyone)</h4>
+          <textarea id="owner-duty-input" rows="5" data-i18n-ph="owner_duty_ph" placeholder="Write or paste the duty list here" maxlength="4000"></textarea>
+          <button id="owner-duty-send" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_duty_send">Send duty list</button>
+        </div>
+        <div class="owner-section">
+          <h4 data-i18n="owner_applications_title">Applications</h4>
+          <div id="owner-applications"></div>
+          <button id="owner-applications-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
+        </div>
       </div>
       <div id="notif-card" class="info-card notif-card" hidden>
         <button id="notif-entry" class="notif-entry" type="button">
@@ -453,7 +526,7 @@ e.g. 38382, 37966, 9561"></textarea>
         <div id="notif-panel" hidden>
           <button id="notif-enable-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="notif_enable">Enable notifications</button>
           <div id="notif-list" class="notif-list"></div>
-          <div id="notif-compose" class="notif-compose" hidden>
+          <div id="notif-compose" class="notif-compose" data-owner-only hidden>
             <h3 data-i18n="notif_compose_title">Send notification (Owner only)</h3>
             <input id="notif-recipient-search" type="search" data-i18n-ph="notif_recipient_ph" placeholder="Search member name or constable number" autocomplete="off">
             <div id="notif-recipient-results" class="notif-recipient-results" hidden></div>
@@ -504,6 +577,11 @@ e.g. 38382, 37966, 9561"></textarea>
           <span class="tile-icon grad-emerald"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg></span>
           <span class="tile-title" data-i18n="data_sync">Data Sync</span><span class="tile-sub" data-i18n="tile_sync_sub">Get the latest information</span>
         </button>
+        <button class="manage-tile" type="button" data-goto="standby">
+          <span class="tile-icon grad-amber"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><text x="1.5" y="8" font-size="7" font-weight="700" fill="currentColor">1</text><text x="1.5" y="15" font-size="7" font-weight="700" fill="currentColor">2</text><text x="1.5" y="22" font-size="7" font-weight="700" fill="currentColor">3</text><path d="M8 5h13v2H8zM8 11h13v2H8zM8 17h13v2H8z"/></svg></span>
+          <span class="tile-title" data-text-key="tile_standby_title">Standby</span>
+          <span class="tile-sub" data-text-key="tile_standby_sub">Serial list</span>
+        </button>
         <button class="manage-tile" type="button" id="tile-guide">
           <span class="tile-icon grad-gold"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg></span>
           <span class="tile-title" data-i18n="guide_tile">Guide</span><span class="tile-sub" data-i18n="guide_tile_sub">How to use</span>
@@ -528,7 +606,7 @@ e.g. 38382, 37966, 9561"></textarea>
       <div class="info-card">
         <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪৩</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
+        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪৪</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>

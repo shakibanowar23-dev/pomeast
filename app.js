@@ -24,7 +24,22 @@ const SheetConfig = {
    with the deployed /exec URL to enable login pings + the admin list. */
 const LOGINS_URL = 'https://script.google.com/macros/s/AKfycbyX-W1q8LFGJRB4iYAB4f_3q-qGETEttoaD6Qt-PuUa8HvtxHoe2ZvBmwVxTrHtrJZW/exec';
 const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
-const WEB_VERSION = 43; /* kept in sync with sw.js CACHE_NAME 'pomeast-v43' */
+/* Existing backend admin key (login list + notifications send);
+   the Apps Script re-checks it with the owner mobile server-side. */
+const OWNER_ADMIN_KEY = '2310476fe565434da93fd0767dbd972b';
+/* Owner login hardening (web v44): the owner identity (brush 9561 /
+   admin mobiles above) can only be claimed with an exact owner mobile
+   plus a password whose SHA-256 equals this hash. Only the hash lives
+   in code — never the plain password. Normal members keep the
+   either-field (brush OR mobile) login unchanged. */
+const OWNER_BRUSH = '9561';
+const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c6332c4c01ff775aae4';
+/* Session version flag stamped on every new session. A stored session
+   claiming the owner identity without this flag predates the password
+   rule and is invalidated (forced re-login); normal members' older
+   sessions without the flag stay valid. */
+const SESSION_VERSION = 2;
+const WEB_VERSION = 44; /* kept in sync with sw.js CACHE_NAME 'pomeast-v44' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -234,6 +249,7 @@ function mapControl(objects) {
     news_text: kv.news_text || '',
     update_link: kv.update_link || '',
     notifications_url: kv.notifications_url || '',
+    blocked_brushes: parseBlockedBrushes(kv.blocked_brushes || '').join(','),
     updated_at: kv.updated_at || ''
   };
 }
@@ -401,6 +417,89 @@ function generateStandbyList(codes, members) {
       fullCopyLine: `${index + 1}. ${formattedLineWithoutNumber}`
     };
   });
+}
+/* ---- Saved standby lists (pure, unit-tested) ----
+   Shared lists live in the Sheet tab standby_lists via the Apps
+   Script endpoint; the client also keeps a local copy so Save works
+   before the script redeploy / offline (shared:false until synced). */
+function normalizeStandbyList(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const brushes = (Array.isArray(raw.brushes) ? raw.brushes : String(raw.brushes || '').split(/[,;\s]+/))
+    .map((b) => brushKey(b)).filter((b, i, arr) => b && arr.indexOf(b) === i);
+  const id = String(raw.id || '').trim();
+  if (!id || !brushes.length) return null;
+  return {
+    id,
+    title: String(raw.title || '').trim(),
+    date: String(raw.date || '').trim(),
+    brushes,
+    createdByBrush: brushKey(raw.createdByBrush || raw.created_by_brush || ''),
+    createdByName: String(raw.createdByName || raw.created_by_name || '').trim(),
+    createdAt: String(raw.createdAt || raw.created_at || '').trim(),
+    shared: raw.shared !== false && raw.shared !== 'false'
+  };
+}
+function autoStandbyTitle(lists, date) {
+  const sameDay = (lists || []).filter((l) => l && l.date === date).length;
+  return 'স্ট্যান্ডবাই ' + toBnDigits(sameDay + 1);
+}
+function standbyMemberByBrush(members) {
+  const map = new Map();
+  for (const m of members || []) {
+    const key = brushKey(m && m.brush);
+    if (key && !map.has(key)) map.set(key, m);
+  }
+  return map;
+}
+function formatStandbyListText(list, members) {
+  const byBrush = standbyMemberByBrush(members);
+  const lines = [String((list && list.title) || 'স্ট্যান্ডবাই লিস্ট').trim()];
+  if (list && list.date) lines.push('তারিখ: ' + toBnDigits(list.date));
+  ((list && list.brushes) || []).forEach((brush, i) => {
+    const m = byBrush.get(brushKey(brush));
+    const serial = toBnDigits(i + 1) + '. ';
+    if (m) {
+      const phone = (m.phones || [])[0] || '';
+      lines.push(serial + 'কং/' + toBnDigits(brushKey(brush)) + ' ' + (m.fullName || '') +
+        (phone ? ' — ' + toBnDigits(phone) : ''));
+    } else {
+      lines.push(serial + 'কং/' + toBnDigits(brushKey(brush)));
+    }
+  });
+  return lines.join('\n');
+}
+function standbyWhatsAppLink(list, members) {
+  return 'https://wa.me/?text=' + encodeURIComponent(formatStandbyListText(list, members));
+}
+function searchStandbyLists(lists, query, members) {
+  const q = normalizeSearchText(query || '');
+  const sorted = (lists || []).filter(Boolean).slice().sort((a, b) =>
+    String(b.date || '').localeCompare(String(a.date || '')) ||
+    String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  if (!q) return sorted;
+  const byBrush = standbyMemberByBrush(members);
+  return sorted.filter((l) => {
+    const hay = [l.title, l.date, l.createdByName, l.createdByBrush,
+      ...(l.brushes || []).map((b) => {
+        const m = byBrush.get(brushKey(b));
+        return b + ' ' + (m ? m.fullName : '');
+      })].join(' ');
+    return normalizeSearchText(hay).includes(q);
+  });
+}
+function canDeleteStandbyList(list, sess, owner) {
+  if (!list || !sess) return false;
+  if (owner) return true;
+  return brushKey(sess.brush) !== '' && brushKey(sess.brush) === brushKey(list.createdByBrush);
+}
+function mergeStandbyLists(serverLists, localLists) {
+  const byId = new Map();
+  for (const l of localLists || []) { const n = normalizeStandbyList(l); if (n) byId.set(n.id, n); }
+  for (const l of serverLists || []) {
+    const n = normalizeStandbyList(l);
+    if (n) byId.set(n.id, Object.assign({}, n, { shared: true }));
+  }
+  return Array.from(byId.values());
 }
 /* ---- Rank ordering / member filters (mirrors Android BengaliUtils + MemberFilter) ---- */
 function rankOrder(rank) {
@@ -1516,6 +1615,24 @@ const UI_TEXTS = {
     other_matches: 'অন্যান্য মিল ({n})', aria_call: 'কল করুন',
     generate_btn: 'Generate ({n})', standby_people: '{n} জন', copy_list: 'কপি করুন · {h} ({n})',
     list_copied: 'পুরো লিস্ট কপি হয়েছে', add_missing: 'যোগ করুন', standby_empty: 'কোনো নম্বর পাওয়া যায়নি',
+    standby_create_title: 'স্ট্যান্ডবাই লিস্ট তৈরি ও Save',
+    standby_title_ph: 'লিস্টের নাম (খালি রাখলে স্ট্যান্ডবাই ১, ২… হবে)',
+    standby_date_label: 'তারিখ',
+    standby_pick_ph: 'সদস্যের নাম বা কং নম্বর খুঁজে যোগ করুন',
+    standby_selected: 'বাছাই করা সদস্য: {n} জন',
+    standby_save_btn: 'Save করুন',
+    standby_need_members: 'আগে অন্তত একজন সদস্য যোগ করুন।',
+    standby_saved_shared: 'স্ট্যান্ডবাই লিস্ট Save হয়েছে — সবাই দেখতে পাবে।',
+    standby_saved_local: 'এই ফোনে Save হয়েছে। সার্ভার চালু হলে সবার কাছে যাবে।',
+    standby_saved_title: 'Save করা স্ট্যান্ডবাই লিস্ট',
+    standby_search_ph: 'লিস্ট, তারিখ, নাম বা কং নম্বর খুঁজুন',
+    standby_saved_empty: 'এখনো কোনো স্ট্যান্ডবাই লিস্ট Save হয়নি।',
+    standby_by: 'তৈরি করেছেন: {name}',
+    standby_local_badge: 'এই ফোনে আছে',
+    standby_share_btn: 'শেয়ার', standby_whatsapp_btn: 'WhatsApp',
+    standby_delete_btn: 'মুছুন', standby_deleted: 'লিস্ট মুছে ফেলা হয়েছে',
+    standby_delete_failed: 'মোছা যায়নি। আবার চেষ্টা করুন।',
+    standby_remove: 'বাদ দিন',
     add_missing_toast: 'ওয়েবে নতুন সদস্য যোগ করা যায় না — অ্যাডমিন Sheet থেকে আপডেট করুন',
     data_sync: 'ডাটা সিঙ্ক', sync_now: 'সিঙ্ক করুন', online: 'অনলাইন', offline: 'অফলাইন',
     last_sync: 'সর্বশেষ সিঙ্ক: {t}', never_synced: 'এখনো হয়নি',
@@ -1558,13 +1675,60 @@ const UI_TEXTS = {
     admin_see_more: 'আরও দেখুন', admin_see_less: 'কম দেখুন',
     admin_profile_missing: 'এই সদস্যের প্রোফাইল পাওয়া যায়নি।',
     notif_user_message: 'ব্যবহারকারীর বার্তা',
+    login_blocked: 'আপনার অ্যাকাউন্টটি বন্ধ করা হয়েছে। ডেভেলপারকে জানান।',
+    owner_control_title: 'Owner Control',
+    owner_control_sub: 'শুধু Owner-এর জন্য — অন্য কেউ এই অংশ দেখতে পাবে না।',
+    owner_dashboard_title: 'Live Dashboard',
+    owner_dash_today: 'আজ লগইন', owner_dash_total: 'মোট সদস্য',
+    owner_dash_logged: 'লগইন করেছেন', owner_dash_online: '২৪ ঘণ্টায় সক্রিয়',
+    owner_dash_recent: 'সাম্প্রতিক লগইন', owner_dash_company: 'কোম্পানি অনুযায়ী সদস্য',
+    owner_dash_empty: 'লগইন তথ্য লোড হচ্ছে…',
+    owner_stats_title: 'পরিসংখ্যান',
+    owner_stats_line: 'মোট সদস্য {m} জন · লগইন করেছেন {l} জন · মোট লগইন {t} বার',
+    owner_stats_online: 'গত ২৪ ঘণ্টায় সক্রিয় {o} জন · সর্বশেষ লগইন: {last}',
+    owner_stats_company: '{comp}: মোট {total} জন, লগইন {logged} জন',
+    owner_unknown_company: 'কোম্পানি জানা নেই',
+    owner_stats_empty: 'লগইন তথ্য এখনো লোড হয়নি — রিফ্রেশ চাপুন।',
+    owner_member_title: 'সদস্য যোগ / সম্পাদনা',
+    owner_member_search_ph: 'সদস্যের নাম বা কং নম্বর খুঁজুন',
+    owner_member_new: 'নতুন সদস্য',
+    owner_member_save: 'সদস্য সেভ করুন',
+    owner_f_brush: 'কং/ব্রাশ নম্বর', owner_f_name: 'পুরো নাম', owner_f_rank: 'পদবি',
+    owner_f_phones: 'মোবাইল নম্বর (একাধিক হলে ; দিয়ে আলাদা করুন)',
+    owner_f_blood: 'রক্তের গ্রুপ', owner_f_comp: 'কোম্পানি', owner_f_bp: 'BP নম্বর',
+    owner_f_join: 'যোগদানের তারিখ', owner_f_batch: 'ব্যাচ',
+    owner_member_need_brush: 'সঠিক কং/ব্রাশ নম্বর দিন।',
+    owner_member_need_name: 'সদস্যের পুরো নাম দিন।',
+    owner_member_bad_phones: 'মোবাইল নম্বর সঠিক ১১ ডিজিটের হতে হবে।',
+    owner_notice_title: 'নোটিশ (সবার জন্য)',
+    owner_notice_ph: 'নোটিশের লেখা — খালি রাখলে নোটিশ মুছে যাবে',
+    owner_notice_save: 'নোটিশ সেভ করুন',
+    owner_block_title: 'অ্যাকাউন্ট বন্ধ (Block)',
+    owner_block_list: 'বন্ধ আছে: {list}', owner_block_none: 'কোনো অ্যাকাউন্ট বন্ধ নেই।',
+    owner_block_ph: 'কং/ব্রাশ নম্বর',
+    owner_block_btn: 'বন্ধ করুন', owner_unblock_btn: 'খুলে দিন',
+    owner_block_need_brush: 'সঠিক কং/ব্রাশ নম্বর দিন।',
+    owner_maintenance_title: 'রক্ষণাবেক্ষণ (Maintenance)',
+    owner_maintenance_on: 'রক্ষণাবেক্ষণ এখন চালু আছে — আপনি ছাড়া সবাই বন্ধ পর্দা দেখবে।',
+    owner_maintenance_off: 'রক্ষণাবেক্ষণ এখন বন্ধ আছে — অ্যাপ সবার জন্য খোলা।',
+    owner_maintenance_enable: 'রক্ষণাবেক্ষণ চালু করুন',
+    owner_maintenance_disable: 'রক্ষণাবেক্ষণ বন্ধ করুন',
+    owner_duty_title: 'ডিউটি লিস্ট পাঠান (সবার কাছে)',
+    owner_duty_ph: 'ডিউটি লিস্ট এখানে লিখুন বা পেস্ট করুন',
+    owner_duty_send: 'ডিউটি লিস্ট পাঠান',
+    owner_duty_need_text: 'আগে ডিউটি লিস্ট লিখুন।',
+    owner_applications_title: 'আবেদনসমূহ',
+    owner_applications_empty: 'এখনো কোনো আবেদনের রেকর্ড আসেনি।',
+    owner_saved: 'সেভ হয়েছে',
+    owner_save_failed: 'সেভ হয়নি। আবার চেষ্টা করুন।',
+    owner_backend_update_needed: 'সার্ভার আপডেট দরকার — নতুন Apps Script deploy করতে হবে।',
     refresh: 'রিফ্রেশ',
     verifying: 'যাচাই হচ্ছে…', welcome_toast: 'স্বাগতম, {name}', logged_out: 'লগআউট হয়েছে',
     login_wait: 'অনেকবার ভুল চেষ্টা হয়েছে। {s} সেকেন্ড পর আবার চেষ্টা করুন।',
     login_welcome_title: 'ওয়েলকাম',
     login_welcome_text: 'এই অ্যাপটি বাংলাদেশ পুলিশের ডিএমপি-এর বিভিন্ন কাজের সুবিধার জন্য তৈরি করা হয়েছে।',
     login_dev_help: 'যেকোনো সমস্যার জন্য ডেভেলপারকে জানান', welcome_dev_btn: 'ডেভেলপারকে জানান',
-    abedon_note: 'তথ্য এই ফোনেই থাকে, কোথাও পাঠানো হয় না।',
+    abedon_note: 'আবেদনপত্র এই ফোনেই তৈরি হয়। ডাউনলোড/প্রিন্ট করলে আবেদনের ধরন ও আপনার নাম-কং নম্বর ডেভেলপারের কাছে রেকর্ড হিসেবে যাবে।',
     abedon_form_sub: 'তথ্য পূরণ করুন — নিচে আবেদনপত্র তৈরি হচ্ছে',
     subject_label: 'বিষয়', body_label: 'আবেদনের লেখা — চাইলে বদলে নিন',
     reset_btn: 'মূল লেখায় ফিরুন', preview_label: 'প্রিভিউ',
@@ -1670,6 +1834,24 @@ const UI_TEXTS = {
     other_matches: 'Other matches ({n})', aria_call: 'Call',
     generate_btn: 'Generate ({n})', standby_people: '{n} people', copy_list: 'Copy · {h} ({n})',
     list_copied: 'Full list copied', add_missing: 'Add', standby_empty: 'No numbers found',
+    standby_create_title: 'Create & save standby list',
+    standby_title_ph: 'List title (blank = স্ট্যান্ডবাই ১, ২…)',
+    standby_date_label: 'Date',
+    standby_pick_ph: 'Search member name or constable number to add',
+    standby_selected: 'Selected members: {n}',
+    standby_save_btn: 'Save',
+    standby_need_members: 'Add at least one member first.',
+    standby_saved_shared: 'Standby list saved — everyone can see it.',
+    standby_saved_local: 'Saved on this phone. It will be shared once the server is ready.',
+    standby_saved_title: 'Saved standby lists',
+    standby_search_ph: 'Search list, date, name or constable number',
+    standby_saved_empty: 'No standby list saved yet.',
+    standby_by: 'Created by: {name}',
+    standby_local_badge: 'On this phone',
+    standby_share_btn: 'Share', standby_whatsapp_btn: 'WhatsApp',
+    standby_delete_btn: 'Delete', standby_deleted: 'List deleted',
+    standby_delete_failed: 'Could not delete. Please try again.',
+    standby_remove: 'Remove',
     add_missing_toast: 'New members cannot be added on the web — please update from the admin Sheet',
     data_sync: 'Data Sync', sync_now: 'Sync now', online: 'Online', offline: 'Offline',
     last_sync: 'Last sync: {t}', never_synced: 'Not yet',
@@ -1712,13 +1894,60 @@ const UI_TEXTS = {
     admin_see_more: 'See more', admin_see_less: 'See less',
     admin_profile_missing: 'This member profile was not found.',
     notif_user_message: 'User message',
+    login_blocked: 'Your account has been blocked. Please contact the developer.',
+    owner_control_title: 'Owner Control',
+    owner_control_sub: 'Owner only — nobody else can see this section.',
+    owner_dashboard_title: 'Live Dashboard',
+    owner_dash_today: 'Logins today', owner_dash_total: 'Total members',
+    owner_dash_logged: 'Have logged in', owner_dash_online: 'Active in 24h',
+    owner_dash_recent: 'Recent logins', owner_dash_company: 'Members by company',
+    owner_dash_empty: 'Loading login data…',
+    owner_stats_title: 'Statistics',
+    owner_stats_line: '{m} members in total · {l} have logged in · {t} logins in total',
+    owner_stats_online: '{o} active in the last 24 hours · last login: {last}',
+    owner_stats_company: '{comp}: {total} members, {logged} logged in',
+    owner_unknown_company: 'Company unknown',
+    owner_stats_empty: 'Login data has not loaded yet — tap Refresh.',
+    owner_member_title: 'Add / edit member',
+    owner_member_search_ph: 'Search member name or constable number',
+    owner_member_new: 'New member',
+    owner_member_save: 'Save member',
+    owner_f_brush: 'Constable/brush number', owner_f_name: 'Full name', owner_f_rank: 'Rank',
+    owner_f_phones: 'Mobile number(s), separated by ;',
+    owner_f_blood: 'Blood group', owner_f_comp: 'Company', owner_f_bp: 'BP number',
+    owner_f_join: 'Join date', owner_f_batch: 'Batch',
+    owner_member_need_brush: 'Enter a correct constable/brush number.',
+    owner_member_need_name: 'Enter the member full name.',
+    owner_member_bad_phones: 'Mobile numbers must be correct 11-digit numbers.',
+    owner_notice_title: 'Notice (for everyone)',
+    owner_notice_ph: 'Notice text — leave empty to remove the notice',
+    owner_notice_save: 'Save notice',
+    owner_block_title: 'Block account',
+    owner_block_list: 'Blocked: {list}', owner_block_none: 'No account is blocked.',
+    owner_block_ph: 'Constable/brush number',
+    owner_block_btn: 'Block', owner_unblock_btn: 'Unblock',
+    owner_block_need_brush: 'Enter a correct constable/brush number.',
+    owner_maintenance_title: 'Maintenance',
+    owner_maintenance_on: 'Maintenance is ON — everyone except you sees the maintenance screen.',
+    owner_maintenance_off: 'Maintenance is OFF — the app is open for everyone.',
+    owner_maintenance_enable: 'Turn maintenance on',
+    owner_maintenance_disable: 'Turn maintenance off',
+    owner_duty_title: 'Send duty list (to everyone)',
+    owner_duty_ph: 'Write or paste the duty list here',
+    owner_duty_send: 'Send duty list',
+    owner_duty_need_text: 'Write the duty list first.',
+    owner_applications_title: 'Applications',
+    owner_applications_empty: 'No application records yet.',
+    owner_saved: 'Saved',
+    owner_save_failed: 'Could not save. Please try again.',
+    owner_backend_update_needed: 'Server update needed — deploy the new Apps Script.',
     refresh: 'Refresh',
     verifying: 'Verifying…', welcome_toast: 'Welcome, {name}', logged_out: 'Logged out',
     login_wait: 'Too many failed attempts. Please try again in {s} seconds.',
     login_welcome_title: 'Welcome',
     login_welcome_text: 'This app is made for the convenience of Bangladesh Police DMP work.',
     login_dev_help: 'For any problem, contact the developer', welcome_dev_btn: 'Contact the developer',
-    abedon_note: 'Your information stays on this phone and is not sent anywhere.',
+    abedon_note: 'The letter is prepared on this phone. When you download/print, the application type and your name/brush number are recorded with the developer.',
     abedon_form_sub: 'Fill in your details — the application is being prepared below',
     subject_label: 'Subject', body_label: 'Application text — edit if you wish',
     reset_btn: 'Restore original text', preview_label: 'Preview',
@@ -1847,23 +2076,112 @@ function brushKey(raw) {
 function memberPhoneKeys(member) {
   return ((member && member.phones) || []).map((p) => normalizeMobileInput(p)).filter((p) => p !== '');
 }
-/* Login succeeds when EITHER field matches the members list: the
-   constable/brush number matches a member's brush, OR the mobile
-   number matches a member's listed phone number. The mobile number
-   must still be a valid Bangladeshi format (11 digits, 01, third
-   digit 3-9) and the brush field non-empty digits. Identity: the
-   brush-matched member when the brush matched, otherwise the member
-   whose listed number matched. Returns null only when neither field
-   matches (or the mobile is malformed / brush empty). */
-function findLoginMember(members, rawMobile, rawBrush) {
+function isOwnerMember(member) {
+  return Boolean(member) && brushKey(member.brush) === OWNER_BRUSH;
+}
+/* Hex hash comparison without early exit on the first difference. */
+function hashEquals(a, b) {
+  const x = String(a == null ? '' : a).trim().toLowerCase();
+  const y = String(b == null ? '' : b).trim().toLowerCase();
+  if (!x || x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+/* SHA-256 (hex) of the exact password-field value. Uses WebCrypto
+   when available, with a pure-JS fallback so the owner login also
+   works where crypto.subtle is missing (non-secure context). The
+   plain value is never stored or logged. */
+const SHA256_K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+function sha256HexSync(text) {
+  const bytes = new TextEncoder().encode(String(text == null ? '' : text));
+  const bitLen = bytes.length * 8;
+  const padded = new Uint8Array((((bytes.length + 9 + 63) >> 6) << 6));
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(padded.length - 4, bitLen >>> 0);
+  view.setUint32(padded.length - 8, Math.floor(bitLen / 0x100000000));
+  let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+  let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let block = 0; block < padded.length; block += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(block + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+    for (let i = 0; i < 64; i++) {
+      const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + s1 + ch + SHA256_K[i] + w[i]) | 0;
+      const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (s0 + maj) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0;
+      d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0;
+    h4 = (h4 + e) | 0; h5 = (h5 + f) | 0; h6 = (h6 + g) | 0; h7 = (h7 + h) | 0;
+  }
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+}
+async function sha256Hex(text) {
+  const value = String(text == null ? '' : text);
+  try {
+    const subtle = typeof crypto !== 'undefined' && crypto && crypto.subtle;
+    if (subtle && typeof subtle.digest === 'function') {
+      const digest = await subtle.digest('SHA-256', new TextEncoder().encode(value));
+      return Array.from(new Uint8Array(digest))
+        .map((x) => x.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (e) { /* fall through to the pure-JS hash */ }
+  return sha256HexSync(value);
+}
+/* Normal members: login succeeds when EITHER field matches the
+   members list — the constable/brush number matches a member's
+   brush, OR the mobile number matches a member's listed phone. The
+   mobile must still be a valid Bangladeshi format (11 digits, 01,
+   third digit 3-9) and the brush field non-empty digits. Identity:
+   the brush-matched member when the brush matched, otherwise the
+   member whose listed number matched.
+   Owner exception (web v44): the owner identity is never granted by
+   the either-field rule. An exact owner mobile logs in ONLY when
+   passwordHashHex (SHA-256 of the password field, computed by the
+   caller; injected in tests) equals the expected owner hash — the
+   brush number in the password field, another member's brush, or a
+   wrong password all fail. A non-owner mobile with the owner brush
+   in the password field also fails, and no either-field match may
+   resolve to the owner member. Every failure returns the same null,
+   so the UI shows the same generic mismatch message. */
+function findLoginMember(members, rawMobile, rawBrush, passwordHashHex, expectedPasswordHashHex) {
   const mobile = normalizeMobileInput(rawMobile);
   if (!isValidBdMobile(mobile)) return null;
+  if (isAdminNumber(mobile)) {
+    const expected = expectedPasswordHashHex == null ? OWNER_PASSWORD_SHA256 : expectedPasswordHashHex;
+    if (!hashEquals(passwordHashHex, expected)) return null;
+    for (const m of members || []) if (isOwnerMember(m)) return m;
+    return null;
+  }
   const bk = brushKey(rawBrush);
-  if (!bk) return null;
+  if (!bk || bk === OWNER_BRUSH) return null;
   let brushMatch = null;
   let mobileMatch = null;
   for (const m of members || []) {
-    if (!m) continue;
+    if (!m || isOwnerMember(m)) continue;
     if (brushKey(m.brush) === bk) {
       if (memberPhoneKeys(m).includes(mobile)) return m;
       if (!brushMatch) brushMatch = m;
@@ -1872,6 +2190,19 @@ function findLoginMember(members, rawMobile, rawBrush) {
     }
   }
   return brushMatch || mobileMatch;
+}
+/* A stored session claims the owner identity by brush or by an owner
+   (admin) mobile. Such a session is only valid with the current
+   session-version flag, which only the password login path can mint
+   for the owner; older owner sessions are invalidated. Normal
+   members' sessions are valid with or without the flag. */
+function isOwnerClaimSession(sess) {
+  return Boolean(sess) && (brushKey(sess.brush) === OWNER_BRUSH || isAdminNumber(sess.number));
+}
+function isValidSession(sess) {
+  if (!sess || typeof sess !== 'object' || !sess.number || !sess.memberId) return false;
+  if (isOwnerClaimSession(sess) && sess.sv !== SESSION_VERSION) return false;
+  return true;
 }
 function isAdminNumber(raw) {
   return LOGIN_ADMIN_NUMBERS.includes(normalizeMobileInput(raw));
@@ -1898,7 +2229,7 @@ function sortLoginRows(rows) {
 }
 /* Soft login attempt limiting: 5 consecutive failures -> 30-second wait.
    The record ({fails, lockUntil}) is persisted on-device; a successful
-   login resets it. The either-field login rule itself is unchanged. */
+   login resets it. Failed owner-password attempts count the same. */
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_LOCK_MS = 30000;
 function loginLockRemainingMs(record, now) {
@@ -1922,12 +2253,156 @@ function loginWaitMessage(lang, remainingMs) {
 /* ---------------- Owner notifications (pure, unit-tested) ----------------
    Rows live in the Sheet "notifications" tab. recipient_brush is a brush
    number for a personal message or ALL for everyone. Only the Owner
-   (কং/9561, or a known admin mobile) may compose; the Apps Script send
-   endpoint re-checks the same rule server-side. */
-const OWNER_BRUSH = '9561';
+   may compose; the Apps Script send endpoint re-checks server-side.
+   Owner session = password-path session only: current session-version
+   flag, owner brush AND an exact owner mobile together. A brush-only
+   or mobile-only claim (or a pre-v44 session) is never the owner. */
 function isOwnerSession(sess) {
-  if (!sess) return false;
-  return brushKey(sess.brush) === OWNER_BRUSH || isAdminNumber(sess.number);
+  if (!sess || sess.sv !== SESSION_VERSION) return false;
+  return brushKey(sess.brush) === OWNER_BRUSH && isAdminNumber(sess.number);
+}
+
+/* ---------------- Owner Control (pure, unit-tested) ----------------
+   Every controller/owner feature is gated by the single
+   isOwnerSession check above: the browser layer marks owner-only
+   blocks with data-owner-only and toggles them from that one check,
+   and each owner action re-checks it before any backend call. The
+   Apps Script backend re-checks admin key + owner mobile server-side.
+   Future controllers only need the attribute + the same re-check. */
+/* control.blocked_brushes: comma/space/semicolon separated brush
+   numbers. The owner brush can never be blocked. */
+function parseBlockedBrushes(raw) {
+  const parts = Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(/[,;\s]+/);
+  const out = [];
+  for (const part of parts) {
+    const bk = brushKey(part);
+    if (bk && bk !== OWNER_BRUSH && !out.includes(bk)) out.push(bk);
+  }
+  return out;
+}
+function isBlockedBrush(blocked, brush) {
+  const bk = brushKey(brush);
+  return bk !== '' && bk !== OWNER_BRUSH && parseBlockedBrushes(blocked).includes(bk);
+}
+function toggleBlockedBrush(blocked, brush, block) {
+  const bk = brushKey(brush);
+  const list = parseBlockedBrushes(blocked).filter((x) => x !== bk);
+  if (block && bk && bk !== OWNER_BRUSH) list.push(bk);
+  return list;
+}
+/* Client-side owner stats from the member list + login records.
+   "Online" is approximate: login pings are daily, so it counts
+   records seen within the last 24 hours. */
+const OWNER_ONLINE_WINDOW_MS = 24 * 60 * 60 * 1000;
+function ownerStats(members, loginRows, now) {
+  const list = (members || []).filter(Boolean);
+  const rows = (loginRows || []).filter(Boolean);
+  const t = now == null ? Date.now() : now;
+  const loggedBrushes = new Set();
+  let totalLogins = 0;
+  let onlineCount = 0;
+  let lastLoginAt = 0;
+  for (const r of rows) {
+    const bk = brushKey(r.brush);
+    if (bk) loggedBrushes.add(bk);
+    else if (r.number) loggedBrushes.add('n:' + normalizeMobileInput(r.number));
+    totalLogins += Number(r.logins) || 0;
+    const seen = Date.parse(r.last_seen) || 0;
+    if (seen > lastLoginAt) lastLoginAt = seen;
+    if (seen && t - seen <= OWNER_ONLINE_WINDOW_MS) onlineCount++;
+  }
+  const byCompany = new Map();
+  for (const m of list) {
+    const comp = String(m.comp || '').trim();
+    if (!byCompany.has(comp)) byCompany.set(comp, { comp, total: 0, loggedIn: 0 });
+    const entry = byCompany.get(comp);
+    entry.total++;
+    if (loggedBrushes.has(brushKey(m.brush))) entry.loggedIn++;
+  }
+  return {
+    totalMembers: list.length,
+    loggedInCount: loggedBrushes.size,
+    totalLogins,
+    onlineCount,
+    lastLoginAt,
+    perCompany: Array.from(byCompany.values()).sort((a, b) => b.total - a.total || a.comp.localeCompare(b.comp))
+  };
+}
+/* Live Dashboard summary for Owner Control: today's logins, totals,
+   recent logins and per-company counts with bar percentages. */
+function ownerDashboard(members, loginRows, now) {
+  const stats = ownerStats(members, loginRows, now);
+  const t = now == null ? Date.now() : now;
+  const today = new Date(t).toDateString();
+  const rows = sortLoginRows((loginRows || []).filter(Boolean));
+  let todayLogins = 0;
+  for (const r of rows) {
+    const seen = Date.parse(r.last_seen) || 0;
+    if (seen && new Date(seen).toDateString() === today) todayLogins++;
+  }
+  const maxCompany = stats.perCompany.reduce((m, c) => Math.max(m, c.total), 0);
+  return {
+    totalMembers: stats.totalMembers,
+    loggedInCount: stats.loggedInCount,
+    totalLogins: stats.totalLogins,
+    onlineCount: stats.onlineCount,
+    lastLoginAt: stats.lastLoginAt,
+    todayLogins,
+    recentLogins: rows.slice(0, 5).map((r) => ({
+      name: r.name || '', brush: brushKey(r.brush), number: r.number || '',
+      lastSeen: r.last_seen || '', logins: Number(r.logins) || 0
+    })),
+    perCompany: stats.perCompany.map((c) => ({
+      comp: c.comp, total: c.total, loggedIn: c.loggedIn,
+      pct: maxCompany ? Math.round((c.total / maxCompany) * 100) : 0,
+      loggedPct: c.total ? Math.round((c.loggedIn / c.total) * 100) : 0
+    }))
+  };
+}
+/* Application records arrive in the owner inbox as notifications
+   titled আবেদন (older backend: title forced to the user-message
+   title, body still starts with the আবেদন marker). */
+const APPLICATION_RECORD_TITLE = 'আবেদন';
+function isApplicationRecord(n) {
+  if (!n) return false;
+  return String(n.title || '').trim() === APPLICATION_RECORD_TITLE ||
+    String(n.body || '').trim().startsWith(APPLICATION_RECORD_TITLE + ':');
+}
+function applicationRecords(list) {
+  return (list || []).filter(isApplicationRecord);
+}
+function applicationRecordBody(templateTitle, format) {
+  return APPLICATION_RECORD_TITLE + ': ' + String(templateTitle || '').trim() +
+    (format ? ' (' + String(format).trim() + ')' : '');
+}
+/* Member edit/add form validation. Phones are stored in the Sheet
+   separated by ';'. Returns { ok, member } or { ok:false, error }
+   where error is a UI-text key suffix: 'brush' | 'name' | 'phones'. */
+function validateMemberForm(fields) {
+  const f = fields || {};
+  const brush = brushKey(f.brush);
+  if (!brush) return { ok: false, error: 'brush' };
+  const fullName = String(f.fullName || '').trim();
+  if (!fullName) return { ok: false, error: 'name' };
+  const phones = String(f.phones || '')
+    .split(/[;,\n]+/)
+    .map((p) => normalizeMobileInput(p))
+    .filter((p) => p !== '');
+  if (phones.some((p) => !isValidBdMobile(p))) return { ok: false, error: 'phones' };
+  return {
+    ok: true,
+    member: {
+      brush,
+      fullName,
+      rank: String(f.rank || '').trim(),
+      phones: phones.join(';'),
+      blood: String(f.blood || '').trim(),
+      comp: String(f.comp || '').trim(),
+      bp: digitsOnly(f.bp || ''),
+      joinDate: String(f.joinDate || '').trim(),
+      batchTag: String(f.batchTag || '').trim()
+    }
+  };
 }
 function mapNotifications(objects) {
   const out = [];
@@ -1966,7 +2441,7 @@ function unreadNotificationCount(list, readIds) {
   return (list || []).filter((n) => !read.has(n.id)).length;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, isOwnerSession, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -1974,17 +2449,19 @@ if (typeof document !== 'undefined') {
   const $ = (id) => document.getElementById(id);
   const state = {
     data: { members: [], drivers: [], officers: [] },
-    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, latest_version: 0, update_text: '', welcome_text: '', news_text: '', update_link: '', notifications_url: '', updated_at: '' },
+    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, latest_version: 0, update_text: '', welcome_text: '', news_text: '', update_link: '', notifications_url: '', blocked_brushes: '', updated_at: '' },
     hash: '', lastSyncAt: 0, source: 'fallback',
     view: 'home', memberShown: 60, memberQuery: '', memberFilter: 'ALL',
     driverQuery: '', officerQuery: '', dialerDigits: '', dialerQuery: '',
     standbyShift: 'day', standbyNumber: 1, standbyResults: null,
+    standbySaved: { lists: [], selected: [], loaded: false },
     syncing: false, lightboxIndex: 0,
     abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
     emergency: { list: null, openUnit: null },
     phonebook: { data: null, loading: false, refreshing: false, error: '', query: '', mainKey: null, trail: [], exact: false, source: '', stale: true, promise: null },
     gallery: { openCategory: null },
     notifications: { list: [], loaded: false, loading: false, open: false, recipient: null, toAll: false, knownIds: null },
+    ownerLoginRows: null,
     session: null
   };
   function readPref(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
@@ -3255,6 +3732,8 @@ if (typeof document !== 'undefined') {
     return label + ' ' + String(state.standbyNumber).padStart(2, '0');
   }
   function renderStandby() {
+    renderStandbySelected();
+    renderSavedStandbyLists();
     const input = $('standby-input').value;
     const codes = extractBrushCodes(input);
     $('standby-generate').textContent = L('generate_btn', { n: D(codes.length) });
@@ -3287,6 +3766,229 @@ if (typeof document !== 'undefined') {
         renderMembers();
         toast(L('add_missing_toast'));
       });
+    });
+  }
+  /* ----- saved standby lists (shared via Apps Script, local fallback) ----- */
+  const STANDBY_LOCAL_KEY = 'pomeast_standby_lists_v1';
+  function readLocalStandbyLists() {
+    try {
+      const v = JSON.parse(localStorage.getItem(STANDBY_LOCAL_KEY) || '[]');
+      return Array.isArray(v) ? v.map(normalizeStandbyList).filter(Boolean) : [];
+    } catch (e) { return []; }
+  }
+  function persistLocalStandbyLists() {
+    try {
+      localStorage.setItem(STANDBY_LOCAL_KEY,
+        JSON.stringify(state.standbySaved.lists.filter((l) => !l.shared)));
+    } catch (e) {}
+  }
+  async function loadStandbyLists() {
+    state.standbySaved.lists = mergeStandbyLists([], readLocalStandbyLists());
+    renderSavedStandbyLists();
+    const url = ownerBackendUrl();
+    if (!url || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    try {
+      const res = await fetch(url + '?a=standby_list', { cache: 'no-store' });
+      const data = await res.json();
+      if (data && data.ok && Array.isArray(data.lists)) {
+        state.standbySaved.lists = mergeStandbyLists(data.lists, readLocalStandbyLists());
+        state.standbySaved.loaded = true;
+        renderSavedStandbyLists();
+      }
+    } catch (e) { /* local lists stay on screen */ }
+  }
+  function renderStandbyPickResults() {
+    const box = $('standby-pick-results');
+    if (!box) return;
+    const q = $('standby-pick-search').value.trim();
+    if (!q) { box.innerHTML = ''; box.hidden = true; return; }
+    const hits = searchMembers(state.data.members, q)
+      .filter((m) => !state.standbySaved.selected.includes(brushKey(m.brush))).slice(0, 8);
+    box.hidden = !hits.length;
+    box.innerHTML = hits.map((m) =>
+      '<button type="button" class="notif-recipient-row" data-standby-add="' + esc(brushKey(m.brush)) + '">' +
+        '<span class="notif-recipient-name">' + esc(m.fullName || '') + '</span>' +
+        '<span class="notif-recipient-sub">' + esc(L('session_rank_brush', { brush: D(brushKey(m.brush)) })) +
+        (m.comp ? ' · ' + esc(m.comp) : '') + '</span></button>').join('');
+    box.querySelectorAll('[data-standby-add]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const brush = el.getAttribute('data-standby-add');
+        if (brush && !state.standbySaved.selected.includes(brush)) {
+          state.standbySaved.selected.push(brush);
+        }
+        $('standby-pick-search').value = '';
+        box.innerHTML = ''; box.hidden = true;
+        renderStandbySelected();
+      });
+    });
+  }
+  function renderStandbySelected() {
+    const box = $('standby-selected');
+    const count = $('standby-selected-count');
+    if (!box || !count) return;
+    const selected = state.standbySaved.selected;
+    count.textContent = L('standby_selected', { n: D(selected.length) });
+    const dateInput = $('standby-save-date');
+    if (dateInput && !dateInput.value) {
+      const now = new Date();
+      dateInput.value = now.getFullYear() + '-' +
+        String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    }
+    box.innerHTML = selected.map((brush, i) => {
+      const m = state.data.members.find((x) => brushKey(x.brush) === brush);
+      return '<div class="standby-row"><span class="standby-serial">' + esc(D(i + 1)) + '</span>' +
+        '<span class="standby-line">' + esc(L('session_rank_brush', { brush: D(brush) })) +
+        (m ? ' ' + esc(m.fullName || '') : '') + '</span>' +
+        '<button type="button" class="add-missing-btn" data-standby-remove="' + esc(brush) + '">' +
+        esc(L('standby_remove')) + '</button></div>';
+    }).join('');
+    box.querySelectorAll('[data-standby-remove]').forEach((el) => {
+      el.addEventListener('click', () => {
+        state.standbySaved.selected = state.standbySaved.selected
+          .filter((b) => b !== el.getAttribute('data-standby-remove'));
+        renderStandbySelected();
+      });
+    });
+  }
+  async function saveStandbyList() {
+    const sess = state.session;
+    if (!sess) return;
+    const selected = state.standbySaved.selected.slice();
+    if (!selected.length) { toast(L('standby_need_members')); return; }
+    const date = $('standby-save-date').value || new Date().toISOString().slice(0, 10);
+    const title = $('standby-save-title').value.trim() ||
+      autoStandbyTitle(state.standbySaved.lists, date);
+    const list = {
+      id: 'sb' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
+      title, date, brushes: selected,
+      createdByBrush: brushKey(sess.brush), createdByName: sess.name || '',
+      createdAt: new Date().toISOString(), shared: false
+    };
+    const btn = $('standby-save-btn');
+    btn.disabled = true;
+    try {
+      const url = ownerBackendUrl();
+      if (url && !(typeof navigator !== 'undefined' && navigator.onLine === false)) {
+        const q = new URLSearchParams({
+          a: 'standby_save', title: list.title, date: list.date,
+          brushes: list.brushes.join(','),
+          by_brush: list.createdByBrush, by_name: list.createdByName
+        });
+        const res = await fetch(url + '?' + q.toString(), { cache: 'no-store' });
+        const data = await res.json();
+        if (data && data.ok) {
+          list.shared = true;
+          if (data.id) list.id = String(data.id);
+        }
+      }
+    } catch (e) { /* local fallback below */ } finally { btn.disabled = false; }
+    state.standbySaved.lists = mergeStandbyLists(
+      list.shared ? [list] : [], [...readLocalStandbyLists(), list]);
+    persistLocalStandbyLists();
+    state.standbySaved.selected = [];
+    $('standby-save-title').value = '';
+    renderStandbySelected();
+    renderSavedStandbyLists();
+    toast(L(list.shared ? 'standby_saved_shared' : 'standby_saved_local'));
+  }
+  async function deleteStandbyList(id) {
+    const list = state.standbySaved.lists.find((l) => l.id === id);
+    if (!list || !canDeleteStandbyList(list, state.session, isOwnerSession(state.session))) return;
+    if (list.shared) {
+      const url = ownerBackendUrl();
+      let done = false;
+      if (url) {
+        try {
+          const params = { a: 'standby_delete', id: list.id, by_brush: brushKey(state.session.brush) };
+          if (isOwnerSession(state.session)) {
+            params.k = OWNER_ADMIN_KEY;
+            params.n = state.session.number;
+          }
+          const res = await fetch(url + '?' + new URLSearchParams(params).toString(), { cache: 'no-store' });
+          const data = await res.json();
+          done = Boolean(data && data.ok);
+        } catch (e) { done = false; }
+      }
+      if (!done) { toast(L('standby_delete_failed')); return; }
+    }
+    state.standbySaved.lists = state.standbySaved.lists.filter((l) => l.id !== id);
+    persistLocalStandbyLists();
+    renderSavedStandbyLists();
+    toast(L('standby_deleted'));
+  }
+  async function shareStandbyList(list) {
+    const text = formatStandbyListText(list, state.data.members);
+    if (navigator.share) {
+      try { await navigator.share({ title: list.title, text }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    copyText(text, L('list_copied'));
+  }
+  function renderSavedStandbyLists() {
+    const box = $('standby-saved-list');
+    if (!box) return;
+    const query = $('standby-saved-search') ? $('standby-saved-search').value : '';
+    const lists = searchStandbyLists(state.standbySaved.lists, query, state.data.members);
+    if (!lists.length) {
+      box.innerHTML = '<p class="info-muted">' + esc(L('standby_saved_empty')) + '</p>';
+      return;
+    }
+    box.innerHTML = lists.map((list) => {
+      const membersHtml = list.brushes.map((brush, i) => {
+        const m = state.data.members.find((x) => brushKey(x.brush) === brush);
+        const phone = m && m.phones && m.phones[0] ? m.phones[0] : '';
+        return '<div class="standby-row"><span class="standby-serial">' + esc(D(i + 1)) + '</span>' +
+          '<button type="button" class="standby-member-btn" data-standby-profile="' + esc(brush) + '">' +
+            '<span class="standby-line">' + esc(L('session_rank_brush', { brush: D(brush) })) +
+            (m ? ' ' + esc(m.fullName || '') : '') +
+            (phone ? '<br><span class="info-muted">' + esc(D(phone)) + '</span>' : '') + '</span>' +
+          '</button>' +
+          (m ? copyInfoChip(formatMemberCopyInfo(m)) : '') +
+          (phone ? '<a class="mini-chip call" href="tel:' + esc(phone) + '">' + callSvg + esc(L('call')) + '</a>' : '') +
+          '</div>';
+      }).join('');
+      const canDelete = canDeleteStandbyList(list, state.session, isOwnerSession(state.session));
+      return '<div class="standby-saved-item" data-standby-id="' + esc(list.id) + '">' +
+        '<div class="standby-saved-head"><span class="standby-saved-title">' + esc(list.title) + '</span>' +
+        (list.shared ? '' : '<span class="standby-local-badge">' + esc(L('standby_local_badge')) + '</span>') + '</div>' +
+        '<p class="info-muted">' + esc(D(list.date)) + ' · ' + esc(L('standby_people', { n: D(list.brushes.length) })) +
+        (list.createdByName ? ' · ' + esc(L('standby_by', { name: list.createdByName })) : '') + '</p>' +
+        membersHtml +
+        '<div class="standby-saved-actions">' +
+          '<a class="gradient-btn grad-emerald standby-wa-btn" href="' + esc(standbyWhatsAppLink(list, state.data.members)) +
+            '" target="_blank" rel="noopener">' + esc(L('standby_whatsapp_btn')) + '</a>' +
+          '<button type="button" class="dark-outline-btn" data-standby-share="' + esc(list.id) + '">' + esc(L('standby_share_btn')) + '</button>' +
+          '<button type="button" class="dark-outline-btn" data-standby-copy="' + esc(list.id) + '">' + esc(L('copy')) + '</button>' +
+          (canDelete ? '<button type="button" class="dark-outline-btn standby-delete-btn" data-standby-delete="' +
+            esc(list.id) + '">' + esc(L('standby_delete_btn')) + '</button>' : '') +
+        '</div></div>';
+    }).join('');
+    bindCopyButtons(box);
+    box.querySelectorAll('[data-standby-profile]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const brush = el.getAttribute('data-standby-profile');
+        $('member-search').value = brush;
+        state.memberQuery = brush;
+        state.memberShown = 60;
+        $('member-search-clear').hidden = false;
+        location.hash = '/search';
+        renderMembers();
+      });
+    });
+    box.querySelectorAll('[data-standby-share]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const list = state.standbySaved.lists.find((l) => l.id === el.getAttribute('data-standby-share'));
+        if (list) shareStandbyList(list);
+      });
+    });
+    box.querySelectorAll('[data-standby-copy]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const list = state.standbySaved.lists.find((l) => l.id === el.getAttribute('data-standby-copy'));
+        if (list) copyText(formatStandbyListText(list, state.data.members), L('list_copied'));
+      });
+    });
+    box.querySelectorAll('[data-standby-delete]').forEach((el) => {
+      el.addEventListener('click', () => deleteStandbyList(el.getAttribute('data-standby-delete')));
     });
   }
   /* ----- manage / counts ----- */
@@ -3423,7 +4125,13 @@ if (typeof document !== 'undefined') {
   function readSession() {
     try {
       const v = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-      if (v && typeof v === 'object' && v.number && v.memberId) return v;
+      if (isValidSession(v)) return v;
+      /* Pre-v44 owner-claiming session (no session-version flag):
+         drop it so the owner must log in again via the password
+         path. Normal members' old sessions pass isValidSession. */
+      if (v && typeof v === 'object' && v.number && v.memberId) {
+        try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+      }
     } catch (e) {}
     return null;
   }
@@ -3459,10 +4167,11 @@ if (typeof document !== 'undefined') {
   }
   function showLoginError(mobileBad) {
     const err = $('login-error');
-    err.textContent = mobileBad ? t('login_error_mobile') : t('login_error');
+    err.textContent = mobileBad === 'blocked' ? L('login_blocked')
+      : mobileBad ? t('login_error_mobile') : t('login_error');
     err.hidden = false;
     const devHint = $('login-error-dev');
-    if (devHint) devHint.hidden = mobileBad;
+    if (devHint) devHint.hidden = mobileBad === true;
     const card = $('login-card');
     card.classList.remove('shake');
     void card.offsetWidth;
@@ -3541,14 +4250,22 @@ if (typeof document !== 'undefined') {
     try {
       await ensureLocalMembers();
       if (!isValidBdMobile(normalizeMobileInput($('login-mobile').value))) { showLoginError(true); noteLoginFailure(); return; }
-      const member = findLoginMember(state.data.members, $('login-mobile').value, $('login-brush').value);
+      /* Hash the password field for the owner check; normal members
+         never need it, and the plain value is never stored. Every
+         rejection below shows the same generic mismatch message. */
+      const passwordHashHex = await sha256Hex($('login-brush').value);
+      const member = findLoginMember(state.data.members, $('login-mobile').value, $('login-brush').value, passwordHashHex);
       if (!member) { showLoginError(false); noteLoginFailure(); return; }
+      if (isBlockedBrush(state.control.blocked_brushes, member.brush)) {
+        showLoginError('blocked'); noteLoginFailure(); return;
+      }
       saveLoginAttempts(recordLoginSuccess());
       const sess = {
         number: normalizeMobileInput($('login-mobile').value),
         name: member.fullName || '',
         brush: digitsOnly(member.brush || ''),
         memberId: member.id,
+        sv: SESSION_VERSION,
         at: Date.now()
       };
       saveSession(sess);
@@ -3580,14 +4297,12 @@ if (typeof document !== 'undefined') {
     if (!card) return;
     const sess = state.session;
     card.hidden = !sess;
-    const admin = $('admin-logins');
-    if (!sess) { if (admin) admin.hidden = true; renderNotifications(); return; }
+    applyOwnerGating();
+    if (!sess) { renderNotifications(); return; }
     $('session-info').innerHTML =
       '<span class="session-name">' + esc(sess.name) + '</span>' +
       '<span class="session-sub">' + esc(L('session_rank_brush', { brush: D(sess.brush) })) + ' · ' + esc(sess.number) + '</span>';
-    const isAdmin = isAdminNumber(sess.number);
-    admin.hidden = !isAdmin;
-    if (isAdmin) loadAdminLogins();
+    if (isOwnerSession(sess)) { loadAdminLogins(); renderOwnerControl(); }
     renderNotifications();
   }
   function fmtLoginTime(iso) {
@@ -3643,7 +4358,7 @@ if (typeof document !== 'undefined') {
   async function loadAdminLogins() {
     const meta = $('admin-logins-meta');
     const list = $('admin-logins-list');
-    if (!meta || !list || !state.session) return;
+    if (!meta || !list || !isOwnerSession(state.session)) return;
     if (!loginsBackendReady()) {
       meta.textContent = L('admin_not_connected');
       list.innerHTML = '';
@@ -3651,11 +4366,13 @@ if (typeof document !== 'undefined') {
     }
     meta.textContent = L('admin_loading');
     try {
-      const url = LOGINS_URL + '?a=list&n=' + encodeURIComponent(state.session.number) + '&k=2310476fe565434da93fd0767dbd972b';
+      const url = LOGINS_URL + '?a=list&n=' + encodeURIComponent(state.session.number) + '&k=' + OWNER_ADMIN_KEY;
       const res = await fetch(url, { cache: 'no-store' });
       const data = await res.json();
       if (!data || !data.ok || !Array.isArray(data.rows)) throw new Error('bad list');
       const rows = sortLoginRows(data.rows);
+      state.ownerLoginRows = rows;
+      renderOwnerStats();
       const totalLogins = rows.reduce((sum, r) => sum + (Number(r.logins) || 0), 0);
       meta.textContent = L('admin_meta', { r: D(rows.length), t: D(totalLogins) });
       renderAdminLoginRows(rows);
@@ -3663,6 +4380,284 @@ if (typeof document !== 'undefined') {
       meta.textContent = L('admin_failed');
       list.innerHTML = '';
     }
+  }
+
+  /* ----- Owner Control (protected owner session only) -----
+     Single gating structure: every owner-only block in the markup
+     carries data-owner-only and is shown/hidden here from the one
+     isOwnerSession check. Each owner action below re-checks the same
+     function before touching the backend, and the Apps Script
+     re-checks admin key + owner mobile server-side. Future
+     controllers only add the attribute + an action with the re-check. */
+  function applyOwnerGating() {
+    const owner = isOwnerSession(state.session);
+    document.querySelectorAll('[data-owner-only]').forEach((el) => { el.hidden = !owner; });
+    return owner;
+  }
+  function ownerBackendUrl() {
+    return (state.control.notifications_url || '').trim();
+  }
+  async function ownerAdminRequest(action, params) {
+    if (!isOwnerSession(state.session)) return { ok: false, error: 'not_owner' };
+    const url = ownerBackendUrl();
+    if (!url) return { ok: false, error: 'not_connected' };
+    const q = new URLSearchParams(Object.assign(
+      { a: action, k: OWNER_ADMIN_KEY, n: state.session.number }, params || {}));
+    try {
+      const res = await fetch(url + '?' + q.toString(), { cache: 'no-store' });
+      const data = await res.json();
+      return data && typeof data === 'object' ? data : { ok: false, error: 'bad_response' };
+    } catch (e) { return { ok: false, error: 'network' }; }
+  }
+  function ownerSaveToast(data) {
+    if (data && data.ok) { toast(L('owner_saved')); return true; }
+    if (data && data.error === 'not_connected') toast(L('notif_not_connected'));
+    else if (data && data.error === 'bad_action') toast(L('owner_backend_update_needed'));
+    else toast(L('owner_save_failed'));
+    return false;
+  }
+  async function postOwnerNotification(to, name, title, body) {
+    if (!isOwnerSession(state.session)) return { ok: false, error: 'not_owner' };
+    const url = ownerBackendUrl();
+    if (!url) return { ok: false, error: 'not_connected' };
+    const q = '?a=send&n=' + encodeURIComponent(state.session.number) +
+      '&k=' + OWNER_ADMIN_KEY +
+      '&sender=' + encodeURIComponent(state.session.name || 'Owner') +
+      '&to=' + encodeURIComponent(to) +
+      '&name=' + encodeURIComponent(name || '') +
+      '&title=' + encodeURIComponent(title) +
+      '&body=' + encodeURIComponent(body);
+    try {
+      const res = await fetch(url + q, { cache: 'no-store' });
+      const data = await res.json();
+      return data && typeof data === 'object' ? data : { ok: false, error: 'bad_response' };
+    } catch (e) { return { ok: false, error: 'network' }; }
+  }
+  function renderOwnerControl() {
+    if (!isOwnerSession(state.session)) return;
+    renderOwnerStats();
+    renderOwnerBlocked();
+    renderOwnerMaintenance();
+    renderOwnerApplications();
+    const notice = $('owner-notice-input');
+    if (notice && document.activeElement !== notice && !notice.dataset.dirty) {
+      notice.value = state.control.notice_text || '';
+    }
+  }
+  function renderOwnerDashboard() {
+    const box = $('owner-dashboard');
+    if (!box || !isOwnerSession(state.session)) return;
+    const dash = ownerDashboard(state.data.members, state.ownerLoginRows || []);
+    const tile = (value, label) =>
+      '<div class="owner-dash-tile"><span class="owner-dash-value">' + esc(D(value)) +
+      '</span><span class="owner-dash-label">' + esc(label) + '</span></div>';
+    let html = '<div class="owner-dash-grid">' +
+      tile(dash.todayLogins, L('owner_dash_today')) +
+      tile(dash.totalMembers, L('owner_dash_total')) +
+      tile(dash.loggedInCount, L('owner_dash_logged')) +
+      tile(dash.onlineCount, L('owner_dash_online')) + '</div>';
+    if (!state.ownerLoginRows) {
+      html += '<p class="info-muted">' + esc(L('owner_dash_empty')) + '</p>';
+    } else if (dash.recentLogins.length) {
+      html += '<h5 class="owner-dash-h">' + esc(L('owner_dash_recent')) + '</h5>' +
+        dash.recentLogins.map((r) =>
+          '<div class="admin-login-row owner-application-row">' +
+            '<span class="admin-login-main">' +
+              '<span class="admin-login-name">' + esc(r.name || '—') + '</span>' +
+              '<span class="admin-login-sub">' +
+                esc(L('session_rank_brush', { brush: D(r.brush || '—') })) +
+                (r.number ? ' · ' + esc(r.number) : '') + '</span>' +
+            '</span>' +
+            '<span class="admin-login-meta">' + esc(fmtLoginTime(r.lastSeen)) + '</span>' +
+          '</div>').join('');
+    }
+    if (dash.perCompany.length) {
+      html += '<h5 class="owner-dash-h">' + esc(L('owner_dash_company')) + '</h5>' +
+        dash.perCompany.map((c) =>
+          '<div class="owner-bar-row">' +
+            '<span class="owner-bar-label">' + esc(c.comp || L('owner_unknown_company')) + '</span>' +
+            '<span class="owner-bar-track"><span class="owner-bar-fill" style="width:' + c.pct + '%"></span></span>' +
+            '<span class="owner-bar-value">' + esc(D(c.total)) + ' · ' + esc(D(c.loggedIn)) + '</span>' +
+          '</div>').join('');
+    }
+    box.innerHTML = html;
+  }
+  function renderOwnerStats() {
+    const box = $('owner-stats');
+    if (!box || !isOwnerSession(state.session)) return;
+    renderOwnerDashboard();
+    const stats = ownerStats(state.data.members, state.ownerLoginRows || []);
+    const last = stats.lastLoginAt ? fmtLoginTime(new Date(stats.lastLoginAt).toISOString()) : '—';
+    let html = '<p>' + esc(L('owner_stats_line', {
+      m: D(stats.totalMembers), l: D(stats.loggedInCount), t: D(stats.totalLogins)
+    })) + '</p><p>' + esc(L('owner_stats_online', { o: D(stats.onlineCount), last })) + '</p>';
+    if (!state.ownerLoginRows) html += '<p class="info-muted">' + esc(L('owner_stats_empty')) + '</p>';
+    box.innerHTML = html;
+  }
+  function renderOwnerBlocked() {
+    const el = $('owner-blocked-list');
+    if (!el || !isOwnerSession(state.session)) return;
+    const list = parseBlockedBrushes(state.control.blocked_brushes);
+    el.textContent = list.length
+      ? L('owner_block_list', { list: list.map((b) => L('session_rank_brush', { brush: D(b) })).join(', ') })
+      : L('owner_block_none');
+  }
+  function renderOwnerMaintenance() {
+    const stateEl = $('owner-maintenance-state');
+    const btn = $('owner-maintenance-btn');
+    if (!stateEl || !btn || !isOwnerSession(state.session)) return;
+    const on = state.control.app_status === 'maintenance';
+    stateEl.textContent = L(on ? 'owner_maintenance_on' : 'owner_maintenance_off');
+    btn.textContent = L(on ? 'owner_maintenance_disable' : 'owner_maintenance_enable');
+  }
+  function renderOwnerApplications() {
+    const box = $('owner-applications');
+    if (!box || !isOwnerSession(state.session)) return;
+    const records = applicationRecords(state.notifications.list).slice(0, 30);
+    if (!records.length) {
+      box.innerHTML = '<p class="info-muted">' + esc(L('owner_applications_empty')) + '</p>';
+      return;
+    }
+    box.innerHTML = records.map((n) =>
+      '<div class="admin-login-row owner-application-row">' +
+        '<span class="admin-login-main">' +
+          '<span class="admin-login-name">' + esc(n.body || n.title || '') + '</span>' +
+          '<span class="admin-login-sub">' + esc(n.sender || '') + '</span>' +
+        '</span>' +
+        '<span class="admin-login-meta">' + esc(fmtLoginTime(n.createdAt)) + '</span>' +
+      '</div>').join('');
+  }
+  function ownerMemberField(id) { const el = $(id); return el ? el.value : ''; }
+  function fillOwnerMemberForm(m) {
+    const set = (id, v) => { const el = $(id); if (el) el.value = v == null ? '' : v; };
+    set('owner-m-brush', m ? digitsOnly(m.brush) : '');
+    set('owner-m-name', m ? m.fullName : '');
+    set('owner-m-rank', m ? m.rank : '');
+    set('owner-m-phones', m ? (m.phones || []).join('; ') : '');
+    set('owner-m-blood', m ? m.blood : '');
+    set('owner-m-comp', m ? m.comp : '');
+    set('owner-m-bp', m ? m.bp : '');
+    set('owner-m-join', m ? m.joinDate : '');
+    set('owner-m-batch', m ? m.batchTag : '');
+  }
+  function renderOwnerMemberResults() {
+    const box = $('owner-member-results');
+    if (!box || !isOwnerSession(state.session)) return;
+    const q = ownerMemberField('owner-member-search').trim();
+    if (!q) { box.innerHTML = ''; box.hidden = true; return; }
+    const hits = searchMembers(state.data.members, q).slice(0, 8);
+    box.hidden = !hits.length;
+    box.innerHTML = hits.map((m) =>
+      '<button type="button" class="notif-recipient-row" data-owner-brush="' + esc(digitsOnly(m.brush)) + '">' +
+        '<span class="notif-recipient-name">' + esc(m.fullName || '') + '</span>' +
+        '<span class="notif-recipient-sub">' + esc(L('session_rank_brush', { brush: D(digitsOnly(m.brush)) })) +
+        (m.comp ? ' · ' + esc(m.comp) : '') + '</span></button>').join('');
+    box.querySelectorAll('[data-owner-brush]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const m = state.data.members.find((x) => digitsOnly(x.brush) === el.getAttribute('data-owner-brush'));
+        if (!m) return;
+        fillOwnerMemberForm(m);
+        $('owner-member-search').value = '';
+        box.innerHTML = ''; box.hidden = true;
+      });
+    });
+  }
+  async function ownerMemberSave() {
+    if (!isOwnerSession(state.session)) return;
+    const result = validateMemberForm({
+      brush: ownerMemberField('owner-m-brush'), fullName: ownerMemberField('owner-m-name'),
+      rank: ownerMemberField('owner-m-rank'), phones: ownerMemberField('owner-m-phones'),
+      blood: ownerMemberField('owner-m-blood'), comp: ownerMemberField('owner-m-comp'),
+      bp: ownerMemberField('owner-m-bp'), joinDate: ownerMemberField('owner-m-join'),
+      batchTag: ownerMemberField('owner-m-batch')
+    });
+    if (!result.ok) {
+      toast(L(result.error === 'brush' ? 'owner_member_need_brush'
+        : result.error === 'name' ? 'owner_member_need_name' : 'owner_member_bad_phones'));
+      return;
+    }
+    const btn = $('owner-member-save');
+    btn.disabled = true;
+    try {
+      const m = result.member;
+      const data = await ownerAdminRequest('member', {
+        brush: m.brush, name: m.fullName, rank: m.rank, phones: m.phones,
+        blood: m.blood, comp: m.comp, bp: m.bp, join: m.joinDate, batch: m.batchTag
+      });
+      if (ownerSaveToast(data)) syncNow(false);
+    } finally { btn.disabled = false; }
+  }
+  async function ownerSetControl(key, value) {
+    const data = await ownerAdminRequest('control', { key, value });
+    if (ownerSaveToast(data)) {
+      state.control[key] = value;
+      saveCache();
+      applyControl();
+      renderOwnerControl();
+      syncNow(false);
+      return true;
+    }
+    return false;
+  }
+  async function ownerNoticeSave() {
+    if (!isOwnerSession(state.session)) return;
+    const input = $('owner-notice-input');
+    const btn = $('owner-notice-save');
+    btn.disabled = true;
+    try {
+      if (await ownerSetControl('notice_text', input.value.trim())) delete input.dataset.dirty;
+    } finally { btn.disabled = false; }
+  }
+  async function ownerBlockToggle(block) {
+    if (!isOwnerSession(state.session)) return;
+    const brush = brushKey(ownerMemberField('owner-block-brush'));
+    if (!brush || brush === OWNER_BRUSH) { toast(L('owner_block_need_brush')); return; }
+    const list = toggleBlockedBrush(state.control.blocked_brushes, brush, block);
+    if (await ownerSetControl('blocked_brushes', list.join(','))) $('owner-block-brush').value = '';
+  }
+  async function ownerMaintenanceToggle() {
+    if (!isOwnerSession(state.session)) return;
+    const next = state.control.app_status === 'maintenance' ? 'active' : 'maintenance';
+    const btn = $('owner-maintenance-btn');
+    btn.disabled = true;
+    try { await ownerSetControl('app_status', next); } finally { btn.disabled = false; }
+  }
+  async function ownerDutySend() {
+    if (!isOwnerSession(state.session)) return;
+    const input = $('owner-duty-input');
+    const body = input.value.trim();
+    if (!body) { toast(L('owner_duty_need_text')); return; }
+    const btn = $('owner-duty-send');
+    btn.disabled = true;
+    btn.textContent = L('notif_sending');
+    try {
+      const data = await postOwnerNotification('ALL', '', 'ডিউটি লিস্ট', body);
+      if (data && data.ok) {
+        input.value = '';
+        toast(L('notif_sent'));
+        setTimeout(syncNotifications, 1500);
+      } else if (data && data.error === 'not_connected') toast(L('notif_not_connected'));
+      else toast(L('notif_send_failed'));
+    } finally {
+      btn.disabled = false;
+      btn.textContent = L('owner_duty_send');
+    }
+  }
+  /* Record a generated application in the owner inbox (metadata
+     only — type + sender info, never the letter text). Fire and
+     forget: recording must never block the download/print. */
+  function recordApplication(tpl, format) {
+    const url = ownerBackendUrl();
+    if (!url || !tpl) return;
+    const sess = state.session || {};
+    const fields = collectAbedonFields();
+    const q = '?a=message' +
+      '&title=' + encodeURIComponent(APPLICATION_RECORD_TITLE) +
+      '&sender=' + encodeURIComponent(fields.name || sess.name || '') +
+      '&brush=' + encodeURIComponent(digitsOnly(fields.brush || sess.brush || '')) +
+      '&mobile=' + encodeURIComponent(fields.mobile || sess.number || '') +
+      '&body=' + encodeURIComponent(applicationRecordBody(tpl.title || tpl.id, format));
+    try { fetch(url + q, { cache: 'no-store' }).catch(() => {}); } catch (e) {}
   }
 
   /* ----- owner notifications inbox + compose ----- */
@@ -3739,7 +4734,8 @@ if (typeof document !== 'undefined') {
         });
       });
     }
-    $('notif-compose').hidden = !isOwnerSession(sess);
+    applyOwnerGating();
+    renderOwnerApplications();
   }
   async function syncNotifications() {
     if (!SheetConfig.NOTIFICATIONS_CSV_URL || state.notifications.loading) return;
@@ -3810,21 +4806,14 @@ if (typeof document !== 'undefined') {
     const body = $('notif-body-input').value.trim();
     if (!st.toAll && !st.recipient) { toast(L('notif_need_recipient')); return; }
     if (!title || !body) { toast(L('notif_need_text')); return; }
-    const url = (state.control.notifications_url || '').trim();
-    if (!url) { toast(L('notif_not_connected')); return; }
+    if (!ownerBackendUrl()) { toast(L('notif_not_connected')); return; }
     const btn = $('notif-send-btn');
     btn.disabled = true;
     btn.textContent = L('notif_sending');
     try {
-      const q = '?a=send&n=' + encodeURIComponent(sess.number) +
-        '&k=2310476fe565434da93fd0767dbd972b' +
-        '&sender=' + encodeURIComponent(sess.name || 'Owner') +
-        '&to=' + encodeURIComponent(st.toAll ? 'ALL' : st.recipient.brush) +
-        '&name=' + encodeURIComponent(st.toAll ? '' : st.recipient.name) +
-        '&title=' + encodeURIComponent(title) +
-        '&body=' + encodeURIComponent(body);
-      const res = await fetch(url + q, { cache: 'no-store' });
-      const data = await res.json();
+      const data = await postOwnerNotification(
+        st.toAll ? 'ALL' : st.recipient.brush,
+        st.toAll ? '' : st.recipient.name, title, body);
       if (!data || !data.ok) throw new Error('send failed');
       $('notif-title-input').value = '';
       $('notif-body-input').value = '';
@@ -4681,12 +5670,14 @@ if (typeof document !== 'undefined') {
   function downloadAbedonJpg() {
     const tpl = currentTemplate(); if (!tpl) return;
     if (!abedonGuard()) return;
+    recordApplication(tpl, 'JPG');
     const brush = collectAbedonFields().brush;
     abedonCanvasBlob((blob) => saveBlob(blob, applicationFileName(tpl.id, brush, 'jpg')));
   }
   async function downloadAbedonPdf() {
     const tpl = currentTemplate(); if (!tpl) return;
     if (!abedonGuard()) return;
+    recordApplication(tpl, 'PDF');
     const brush = collectAbedonFields().brush;
     abedonCanvasBlob(async (blob, canvas) => {
       try {
@@ -4698,6 +5689,7 @@ if (typeof document !== 'undefined') {
   }
   function printAbedon() {
     if (!abedonGuard()) return;
+    recordApplication(currentTemplate(), 'Print');
     const canvas = $('abedon-canvas');
     if (!canvas || typeof canvas.toDataURL !== 'function') { toast(L('print_failed')); return; }
     renderLetterPreview();
@@ -4709,7 +5701,17 @@ if (typeof document !== 'undefined') {
   /* ----- admin controls ----- */
   function applyControl() {
     const c = state.control;
-    const maintenance = c.app_status === 'maintenance';
+    /* A member blocked while logged in is signed out on next sync;
+       the owner can never be blocked. */
+    if (state.session && !isOwnerSession(state.session) &&
+        isBlockedBrush(c.blocked_brushes, state.session.brush)) {
+      clearSession();
+      applyLoginGate();
+      toast(L('login_blocked'));
+    }
+    /* Maintenance blocks everyone except the protected owner
+       session, so the owner can always turn it back off. */
+    const maintenance = c.app_status === 'maintenance' && !isOwnerSession(state.session);
     $('maintenance-overlay').hidden = !maintenance;
     if (maintenance) {
       $('maintenance-text').textContent = c.notice_text || L('maintenance_default');
@@ -5514,6 +6516,9 @@ if (typeof document !== 'undefined') {
     $('standby-clear').addEventListener('click', () => {
       $('standby-input').value = ''; state.standbyResults = null; renderStandby();
     });
+    $('standby-pick-search').addEventListener('input', renderStandbyPickResults);
+    $('standby-save-btn').addEventListener('click', saveStandbyList);
+    $('standby-saved-search').addEventListener('input', renderSavedStandbyLists);
     /* dialogs: close via backdrop click, back button, or Escape (no close buttons) */
     window.addEventListener('popstate', handleDialogPopState);
     $('dev-copy').addEventListener('click', () => copyText($('dev-copy').getAttribute('data-copy') || '', L('number_copied')));
@@ -5563,6 +6568,18 @@ if (typeof document !== 'undefined') {
     });
     $('notif-send-btn').addEventListener('click', sendNotification);
     $('dev-message-send').addEventListener('click', sendDevMessage);
+    /* Owner Control (buttons re-check isOwnerSession in handlers) */
+    $('owner-stats-refresh').addEventListener('click', () => { loadAdminLogins(); renderOwnerControl(); });
+    $('owner-member-search').addEventListener('input', renderOwnerMemberResults);
+    $('owner-member-new').addEventListener('click', () => fillOwnerMemberForm(null));
+    $('owner-member-save').addEventListener('click', ownerMemberSave);
+    $('owner-notice-input').addEventListener('input', (e) => { e.target.dataset.dirty = '1'; });
+    $('owner-notice-save').addEventListener('click', ownerNoticeSave);
+    $('owner-block-btn').addEventListener('click', () => ownerBlockToggle(true));
+    $('owner-unblock-btn').addEventListener('click', () => ownerBlockToggle(false));
+    $('owner-maintenance-btn').addEventListener('click', ownerMaintenanceToggle);
+    $('owner-duty-send').addEventListener('click', ownerDutySend);
+    $('owner-applications-refresh').addEventListener('click', () => { syncNotifications(); renderOwnerApplications(); });
     $('login-eye').addEventListener('click', () => {
       const f = $('login-brush');
       f.type = f.type === 'password' ? 'text' : 'password';
@@ -5687,7 +6704,10 @@ if (typeof document !== 'undefined') {
     } catch (e) {}
     renderNotifications();
     syncNotifications();
+    loadStandbyLists();
     setInterval(syncNotifications, 60000);
+    /* Live Dashboard auto-refresh (owner session only). */
+    setInterval(() => { if (isOwnerSession(state.session)) loadAdminLogins(); }, 60000);
     pingStats();
     pingLoginDaily();
   }
