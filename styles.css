@@ -1213,3 +1213,25 @@ input.dialer-digits::placeholder{font-size:13.5px;font-weight:400;color:var(--on
 .owner-bar-value{flex:none;color:var(--muted);font-weight:700}
 .owner-application-row{cursor:default;padding:8px 0}
 .login-error-dev{display:block;margin:2px auto 10px;background:none;border:none;color:#E5484D;font-weight:800;font-size:13.5px;text-decoration:underline;cursor:pointer;font-family:inherit}
+
+/* Owner Control menu (v45): entry -> separate control rows -> panel */
+.owner-entry{display:flex;align-items:center;gap:12px;width:100%;background:none;border:0;padding:4px 0;color:var(--ink);font-family:inherit;cursor:pointer;text-align:left}
+.owner-entry-text{flex:1;display:flex;flex-direction:column;gap:2px}
+.owner-entry-title{font-size:17px;font-weight:700}
+.owner-entry-sub{font-size:13px;color:var(--muted)}
+.owner-menu{display:flex;flex-direction:column;margin-top:10px}
+.owner-menu-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;background:var(--inset);border:1px solid var(--hairline);border-radius:14px;padding:14px 16px;margin-top:8px;color:var(--ink);font-family:inherit;font-size:15px;font-weight:600;cursor:pointer;text-align:left}
+.owner-menu-row:active{transform:scale(.99)}
+.owner-back-btn{align-self:flex-start;background:none;border:0;padding:2px 0 6px;color:var(--indigo);font-family:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.owner-control .owner-section{border-top:0;margin-top:6px}
+.owner-notice-preview{background:var(--inset);border:1px solid var(--hairline);border-radius:12px;padding:11px 13px;font-size:14px;white-space:pre-wrap}
+
+.owner-news-list{display:flex;flex-direction:column;gap:8px}
+.owner-news-row{display:flex;align-items:center;gap:8px;background:var(--inset);border:1px solid var(--hairline);border-radius:12px;padding:10px 12px}
+.owner-news-main{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.owner-news-title{font-weight:700;font-size:14px}
+.owner-news-body{font-size:13px;color:var(--muted);white-space:pre-wrap}
+.owner-news-btn{background:none;border:1px solid var(--hairline);border-radius:9px;padding:6px 10px;color:var(--indigo);font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.owner-news-btn.danger{color:#e5484d}
+.manage-news-item{display:flex;flex-direction:column;gap:2px;padding:6px 0}
+.manage-news-item+.manage-news-item{border-top:1px solid var(--hairline)}

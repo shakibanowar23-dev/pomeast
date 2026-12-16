@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 44; /* kept in sync with sw.js CACHE_NAME 'pomeast-v44' */
+const WEB_VERSION = 45; /* kept in sync with sw.js CACHE_NAME 'pomeast-v45' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -224,9 +224,55 @@ function resolveWelcomeText(control, lang) {
 function parseNewsItems(text) {
   return String(text == null ? '' : text).split('|').map((s) => s.trim()).filter((s) => s !== '');
 }
+/* Owner news list lives in control notice_text as a JSON array
+   [{id,title,body,at}] newest first. A legacy plain-text notice is
+   read as a single item, so old Sheets keep working. The Apps
+   Script caps control values at 1000 chars, so saves are checked. */
+const NEWS_VALUE_MAX = 950;
+function parseNewsList(raw) {
+  const text = String(raw == null ? '' : raw).trim();
+  if (!text) return [];
+  if (text.startsWith('[')) {
+    try {
+      const arr = JSON.parse(text);
+      if (Array.isArray(arr)) {
+        return arr.map((it, i) => ({
+          id: String((it && it.id) || ('n' + i)),
+          title: String((it && it.title) || '').trim(),
+          body: String((it && it.body) || '').trim(),
+          at: String((it && it.at) || '')
+        })).filter((it) => it.title || it.body);
+      }
+    } catch (e) { /* fall through to plain text */ }
+  }
+  return [{ id: 'legacy', title: '', body: text, at: '' }];
+}
+function serializeNewsList(list) {
+  return JSON.stringify((list || []).map((it) => ({
+    id: it.id, title: it.title || '', body: it.body || '', at: it.at || ''
+  })));
+}
+function newsItemText(item) {
+  if (!item) return '';
+  return item.title && item.body ? item.title + ' — ' + item.body
+    : (item.title || item.body || '');
+}
+function addNewsItem(list, title, body, id, at) {
+  return [{ id, title: String(title || '').trim(), body: String(body || '').trim(), at },
+    ...(list || [])];
+}
+function updateNewsItem(list, id, title, body) {
+  return (list || []).map((it) => it.id === id
+    ? Object.assign({}, it, { title: String(title || '').trim(), body: String(body || '').trim() })
+    : it);
+}
+function deleteNewsItem(list, id) {
+  return (list || []).filter((it) => it.id !== id);
+}
 /* Rotation order: welcome text first, then each news item, then loop. */
 function buildWelcomeItems(control, lang) {
-  return [resolveWelcomeText(control, lang), ...parseNewsItems(control && control.news_text)];
+  const news = parseNewsList(control && control.notice_text).map(newsItemText).filter(Boolean);
+  return [...new Set([resolveWelcomeText(control, lang), ...news, ...parseNewsItems(control && control.news_text)])];
 }
 function nextWelcomeIndex(index, length) {
   return length > 0 ? (index + 1) % length : 0;
@@ -1678,6 +1724,7 @@ const UI_TEXTS = {
     login_blocked: 'আপনার অ্যাকাউন্টটি বন্ধ করা হয়েছে। ডেভেলপারকে জানান।',
     owner_control_title: 'Owner Control',
     owner_control_sub: 'শুধু Owner-এর জন্য — অন্য কেউ এই অংশ দেখতে পাবে না।',
+    owner_menu_sub: 'কন্ট্রোল বেছে নিতে চাপ দিন', owner_back: '← ফিরে যান',
     owner_dashboard_title: 'Live Dashboard',
     owner_dash_today: 'আজ লগইন', owner_dash_total: 'মোট সদস্য',
     owner_dash_logged: 'লগইন করেছেন', owner_dash_online: '২৪ ঘণ্টায় সক্রিয়',
@@ -1700,9 +1747,11 @@ const UI_TEXTS = {
     owner_member_need_brush: 'সঠিক কং/ব্রাশ নম্বর দিন।',
     owner_member_need_name: 'সদস্যের পুরো নাম দিন।',
     owner_member_bad_phones: 'মোবাইল নম্বর সঠিক ১১ ডিজিটের হতে হবে।',
-    owner_notice_title: 'নোটিশ (সবার জন্য)',
+    owner_notice_title: 'নিউজ/নোটিস বদলান',
     owner_notice_ph: 'নোটিশের লেখা — খালি রাখলে নোটিশ মুছে যাবে',
     owner_notice_save: 'নোটিশ সেভ করুন',
+    owner_notice_preview: 'প্রিভিউ — সবার ফোনে এভাবে দেখাবে', owner_notice_clear: 'নিউজ/নোটিস মুছুন', owner_notice_none: '(কোনো নিউজ/নোটিস নেই)',
+    owner_news_count: 'মোট নিউজ: {n}টি', owner_news_title_ph: 'নিউজের শিরোনাম', owner_news_add: 'নতুন নিউজ যোগ করুন', owner_news_edit: 'সম্পাদনা', owner_news_delete: 'মুছুন', owner_news_need: 'শিরোনাম বা লেখা দিন।', owner_news_too_long: 'নিউজ অনেক বড় হয়ে গেছে — পুরনো নিউজ মুছে ছোট করুন।',
     owner_block_title: 'অ্যাকাউন্ট বন্ধ (Block)',
     owner_block_list: 'বন্ধ আছে: {list}', owner_block_none: 'কোনো অ্যাকাউন্ট বন্ধ নেই।',
     owner_block_ph: 'কং/ব্রাশ নম্বর',
@@ -1897,6 +1946,7 @@ const UI_TEXTS = {
     login_blocked: 'Your account has been blocked. Please contact the developer.',
     owner_control_title: 'Owner Control',
     owner_control_sub: 'Owner only — nobody else can see this section.',
+    owner_menu_sub: 'Tap to choose a control', owner_back: '← Back',
     owner_dashboard_title: 'Live Dashboard',
     owner_dash_today: 'Logins today', owner_dash_total: 'Total members',
     owner_dash_logged: 'Have logged in', owner_dash_online: 'Active in 24h',
@@ -1919,9 +1969,11 @@ const UI_TEXTS = {
     owner_member_need_brush: 'Enter a correct constable/brush number.',
     owner_member_need_name: 'Enter the member full name.',
     owner_member_bad_phones: 'Mobile numbers must be correct 11-digit numbers.',
-    owner_notice_title: 'Notice (for everyone)',
+    owner_notice_title: 'Change news / notice',
     owner_notice_ph: 'Notice text — leave empty to remove the notice',
     owner_notice_save: 'Save notice',
+    owner_notice_preview: 'Preview — how everyone will see it', owner_notice_clear: 'Clear news / notice', owner_notice_none: '(No news / notice)',
+    owner_news_count: 'Total news: {n}', owner_news_title_ph: 'News title', owner_news_add: 'Add new news', owner_news_edit: 'Edit', owner_news_delete: 'Delete', owner_news_need: 'Write a title or text.', owner_news_too_long: 'News list is too large — delete old news and keep it short.',
     owner_block_title: 'Block account',
     owner_block_list: 'Blocked: {list}', owner_block_none: 'No account is blocked.',
     owner_block_ph: 'Constable/brush number',
@@ -2441,7 +2493,7 @@ function unreadNotificationCount(list, readIds) {
   return (list || []).filter((n) => !read.has(n.id)).length;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -4392,7 +4444,30 @@ if (typeof document !== 'undefined') {
   function applyOwnerGating() {
     const owner = isOwnerSession(state.session);
     document.querySelectorAll('[data-owner-only]').forEach((el) => { el.hidden = !owner; });
+    if (!owner && ownerView !== 'closed') showOwnerView('closed');
     return owner;
+  }
+
+  /* Owner Control navigation: entry -> menu of separate controls ->
+     one panel at a time, back returns to the menu. */
+  let ownerView = 'closed'; /* closed | menu | panel key */
+  function showOwnerView(view) {
+    if (!isOwnerSession(state.session)) view = 'closed';
+    ownerView = view;
+    const menu = $('owner-menu');
+    if (menu) menu.hidden = view !== 'menu';
+    document.querySelectorAll('[data-owner-panel]').forEach((el) => {
+      el.hidden = el.getAttribute('data-owner-panel') !== view;
+    });
+    const entry = $('owner-entry');
+    if (entry) entry.setAttribute('aria-expanded', view === 'closed' ? 'false' : 'true');
+    if (view === 'dashboard' || view === 'stats' || view === 'logins') {
+      loadAdminLogins(); renderOwnerControl();
+    } else if (view === 'applications') {
+      syncNotifications(); renderOwnerApplications();
+    } else if (view !== 'closed' && view !== 'menu') {
+      renderOwnerControl();
+    }
   }
   function ownerBackendUrl() {
     return (state.control.notifications_url || '').trim();
@@ -4439,10 +4514,7 @@ if (typeof document !== 'undefined') {
     renderOwnerBlocked();
     renderOwnerMaintenance();
     renderOwnerApplications();
-    const notice = $('owner-notice-input');
-    if (notice && document.activeElement !== notice && !notice.dataset.dirty) {
-      notice.value = state.control.notice_text || '';
-    }
+    renderOwnerNewsList();
   }
   function renderOwnerDashboard() {
     const box = $('owner-dashboard');
@@ -4599,13 +4671,90 @@ if (typeof document !== 'undefined') {
     }
     return false;
   }
+  let editingNewsId = null;
+  function renderOwnerNoticePreview() {
+    const box = $('owner-notice-preview');
+    if (!box) return;
+    const list = parseNewsList(state.control.notice_text);
+    box.textContent = list.length
+      ? list.map(newsItemText).join('\n')
+      : L('owner_notice_none');
+  }
+  function renderOwnerNewsList() {
+    const count = $('owner-news-count');
+    const box = $('owner-news-list');
+    if (!count || !box) return;
+    const list = parseNewsList(state.control.notice_text);
+    count.textContent = L('owner_news_count', { n: D(list.length) });
+    box.innerHTML = list.map((it) =>
+      '<div class="owner-news-row">' +
+        '<span class="owner-news-main">' +
+          (it.title ? '<span class="owner-news-title">' + esc(it.title) + '</span>' : '') +
+          (it.body ? '<span class="owner-news-body">' + esc(it.body) + '</span>' : '') +
+        '</span>' +
+        '<button type="button" class="owner-news-btn" data-news-edit="' + esc(it.id) + '">' +
+          esc(L('owner_news_edit')) + '</button>' +
+        '<button type="button" class="owner-news-btn danger" data-news-delete="' + esc(it.id) + '">' +
+          esc(L('owner_news_delete')) + '</button>' +
+      '</div>').join('');
+    box.querySelectorAll('[data-news-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const item = parseNewsList(state.control.notice_text)
+          .find((it) => it.id === btn.getAttribute('data-news-edit'));
+        if (!item) return;
+        editingNewsId = item.id;
+        $('owner-news-title').value = item.title;
+        $('owner-notice-input').value = item.body;
+        $('owner-notice-save').textContent = L('owner_notice_save');
+      });
+    });
+    box.querySelectorAll('[data-news-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => ownerNewsDelete(btn.getAttribute('data-news-delete')));
+    });
+    renderOwnerNoticePreview();
+  }
+  async function ownerNewsWrite(list) {
+    const value = list.length ? serializeNewsList(list) : '';
+    if (value.length > NEWS_VALUE_MAX) { toast(L('owner_news_too_long')); return false; }
+    const ok = await ownerSetControl('notice_text', value);
+    if (ok) renderOwnerNewsList();
+    return ok;
+  }
+  async function ownerNewsDelete(id) {
+    if (!isOwnerSession(state.session)) return;
+    if (editingNewsId === id) editingNewsId = null;
+    await ownerNewsWrite(deleteNewsItem(parseNewsList(state.control.notice_text), id));
+  }
+  async function ownerNoticeClear() {
+    if (!isOwnerSession(state.session)) return;
+    const btn = $('owner-notice-clear');
+    btn.disabled = true;
+    try {
+      editingNewsId = null;
+      $('owner-news-title').value = '';
+      $('owner-notice-input').value = '';
+      await ownerNewsWrite([]);
+    } finally { btn.disabled = false; }
+  }
   async function ownerNoticeSave() {
     if (!isOwnerSession(state.session)) return;
-    const input = $('owner-notice-input');
+    const title = $('owner-news-title').value.trim();
+    const body = $('owner-notice-input').value.trim();
+    if (!title && !body) { toast(L('owner_news_need')); return; }
     const btn = $('owner-notice-save');
     btn.disabled = true;
     try {
-      if (await ownerSetControl('notice_text', input.value.trim())) delete input.dataset.dirty;
+      const current = parseNewsList(state.control.notice_text);
+      const list = editingNewsId
+        ? updateNewsItem(current, editingNewsId, title, body)
+        : addNewsItem(current, title, body,
+            'n' + Date.now().toString(36), new Date().toISOString());
+      if (await ownerNewsWrite(list)) {
+        editingNewsId = null;
+        $('owner-news-title').value = '';
+        $('owner-notice-input').value = '';
+        btn.textContent = L('owner_news_add');
+      }
     } finally { btn.disabled = false; }
   }
   async function ownerBlockToggle(block) {
@@ -5714,16 +5863,23 @@ if (typeof document !== 'undefined') {
     const maintenance = c.app_status === 'maintenance' && !isOwnerSession(state.session);
     $('maintenance-overlay').hidden = !maintenance;
     if (maintenance) {
-      $('maintenance-text').textContent = c.notice_text || L('maintenance_default');
+      $('maintenance-text').textContent = newsItemText(parseNewsList(c.notice_text)[0]) || L('maintenance_default');
     }
     const notice = c.notice_text || '';
+    const newsList = parseNewsList(notice);
     let dismissed = '';
     try { dismissed = localStorage.getItem(NOTICE_DISMISS_KEY) || ''; } catch (e) {}
-    const showNotice = !maintenance && notice !== '' && dismissed !== fnvHash(notice);
+    const showNotice = !maintenance && newsList.length > 0 && dismissed !== fnvHash(notice);
     $('notice-banner').hidden = !showNotice;
-    if (showNotice) $('notice-text').textContent = notice;
-    $('manage-notice').hidden = notice === '';
-    if (notice !== '') $('manage-notice-text').textContent = notice;
+    if (showNotice) $('notice-text').textContent = newsItemText(newsList[0]);
+    $('manage-notice').hidden = newsList.length === 0;
+    if (newsList.length) {
+      $('manage-notice-text').innerHTML = newsList.map((it) =>
+        '<span class="manage-news-item">' +
+        (it.title ? '<strong>' + esc(it.title) + '</strong>' : '') +
+        (it.body ? '<span>' + esc(it.body) + '</span>' : '') +
+        '</span>').join('');
+    }
     /* Web: latest_version is the Android versionCode and update_text is
        stale Android copy — neither may drive a web banner. Only the
        service-worker flow (soft) and min_version (force) apply here. */
@@ -6569,12 +6725,29 @@ if (typeof document !== 'undefined') {
     $('notif-send-btn').addEventListener('click', sendNotification);
     $('dev-message-send').addEventListener('click', sendDevMessage);
     /* Owner Control (buttons re-check isOwnerSession in handlers) */
+    document.querySelectorAll('[data-owner-panel]').forEach((panel) => {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'owner-back-btn';
+      back.setAttribute('data-owner-back', '');
+      back.setAttribute('data-i18n', 'owner_back');
+      back.textContent = L('owner_back');
+      back.addEventListener('click', () => showOwnerView('menu'));
+      panel.insertBefore(back, panel.firstChild);
+    });
+    $('owner-entry').addEventListener('click', () => {
+      showOwnerView(ownerView === 'closed' ? 'menu' : 'closed');
+    });
+    document.querySelectorAll('[data-owner-menu]').forEach((row) => {
+      row.addEventListener('click', () => showOwnerView(row.getAttribute('data-owner-menu')));
+    });
     $('owner-stats-refresh').addEventListener('click', () => { loadAdminLogins(); renderOwnerControl(); });
     $('owner-member-search').addEventListener('input', renderOwnerMemberResults);
     $('owner-member-new').addEventListener('click', () => fillOwnerMemberForm(null));
     $('owner-member-save').addEventListener('click', ownerMemberSave);
-    $('owner-notice-input').addEventListener('input', (e) => { e.target.dataset.dirty = '1'; });
+    
     $('owner-notice-save').addEventListener('click', ownerNoticeSave);
+    $('owner-notice-clear').addEventListener('click', ownerNoticeClear);
     $('owner-block-btn').addEventListener('click', () => ownerBlockToggle(true));
     $('owner-unblock-btn').addEventListener('click', () => ownerBlockToggle(false));
     $('owner-maintenance-btn').addEventListener('click', ownerMaintenanceToggle);

@@ -452,25 +452,35 @@ e.g. 38382, 37966, 9561"></textarea>
         <p id="session-info" class="session-info"></p>
         <button id="logout-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-text-key="logout_button">Logout</button>
       </div>
-      <div id="admin-logins" class="info-card admin-logins" data-owner-only hidden>
-        <h3 data-text-key="login_list_title">Login List</h3>
-        <p id="admin-logins-meta" class="info-muted"></p>
-        <div id="admin-logins-list"></div>
-        <button id="admin-logins-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
-      </div>
       <div id="owner-control" class="info-card owner-control" data-owner-only hidden>
-        <h3 data-i18n="owner_control_title">Owner Control</h3>
-        <p class="info-muted" data-i18n="owner_control_sub">Owner only — nobody else can see this section.</p>
-        <div class="owner-section">
+        <button id="owner-entry" class="owner-entry" type="button" aria-expanded="false">
+          <span class="owner-entry-text">
+            <span class="owner-entry-title" data-i18n="owner_control_title">Owner Control</span>
+            <span class="owner-entry-sub" data-i18n="owner_menu_sub">Tap to choose a control</span>
+          </span>
+          <svg class="guide-card-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+        </button>
+        <div id="owner-menu" class="owner-menu" hidden>
+          <button class="owner-menu-row" type="button" data-owner-menu="dashboard"><span data-i18n="owner_dashboard_title">Live Dashboard</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+          <button class="owner-menu-row" type="button" data-owner-menu="member"><span data-i18n="owner_member_title">Add / edit member</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+          <button class="owner-menu-row" type="button" data-owner-menu="notice"><span data-i18n="owner_notice_title">Notice (for everyone)</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+          <button class="owner-menu-row" type="button" data-owner-menu="duty"><span data-i18n="owner_duty_title">Send duty list (to everyone)</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+          <button class="owner-menu-row" type="button" data-owner-menu="block"><span data-i18n="owner_block_title">Block account</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+          <button class="owner-menu-row" type="button" data-owner-menu="maintenance"><span data-i18n="owner_maintenance_title">Maintenance</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+          <button class="owner-menu-row" type="button" data-owner-menu="applications"><span data-i18n="owner_applications_title">Applications</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+          <button class="owner-menu-row" type="button" data-owner-menu="stats"><span data-i18n="owner_stats_title">Statistics</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+          <button class="owner-menu-row" type="button" data-owner-menu="logins"><span data-text-key="login_list_title">Login List</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+        </div>
+        <div class="owner-section" data-owner-panel="dashboard" hidden>
           <h4 data-i18n="owner_dashboard_title">Live Dashboard</h4>
           <div id="owner-dashboard"></div>
         </div>
-        <div class="owner-section">
+        <div class="owner-section" data-owner-panel="stats" hidden>
           <h4 data-i18n="owner_stats_title">Statistics</h4>
           <div id="owner-stats"></div>
           <button id="owner-stats-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
         </div>
-        <div class="owner-section">
+        <div class="owner-section" data-owner-panel="member" hidden>
           <h4 data-i18n="owner_member_title">Add / edit member</h4>
           <input id="owner-member-search" type="search" data-i18n-ph="owner_member_search_ph" placeholder="Search member name or constable number" autocomplete="off">
           <div id="owner-member-results" class="notif-recipient-results" hidden></div>
@@ -486,33 +496,45 @@ e.g. 38382, 37966, 9561"></textarea>
           <button id="owner-member-new" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_member_new">New member</button>
           <button id="owner-member-save" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_member_save">Save member</button>
         </div>
-        <div class="owner-section">
+        <div class="owner-section" data-owner-panel="notice" hidden>
           <h4 data-i18n="owner_notice_title">Notice (for everyone)</h4>
-          <textarea id="owner-notice-input" rows="3" data-i18n-ph="owner_notice_ph" placeholder="Notice text — leave empty to remove the notice" maxlength="1000"></textarea>
-          <button id="owner-notice-save" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_notice_save">Save notice</button>
+          <p id="owner-news-count" class="info-muted"></p>
+          <input id="owner-news-title" type="text" data-i18n-ph="owner_news_title_ph" placeholder="News title" maxlength="120" autocomplete="off">
+          <textarea id="owner-notice-input" rows="3" data-i18n-ph="owner_notice_ph" placeholder="Write the news" maxlength="600"></textarea>
+          <div id="owner-news-list" class="owner-news-list"></div>
+          <p class="info-muted" data-i18n="owner_notice_preview">Preview — how everyone will see it</p>
+          <div id="owner-notice-preview" class="owner-notice-preview"></div>
+          <button id="owner-notice-save" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_news_add">Add new news</button>
+          <button id="owner-notice-clear" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_notice_clear">Clear news / notice</button>
         </div>
-        <div class="owner-section">
+        <div class="owner-section" data-owner-panel="block" hidden>
           <h4 data-i18n="owner_block_title">Block account</h4>
           <p id="owner-blocked-list" class="info-muted"></p>
           <input id="owner-block-brush" type="text" inputmode="numeric" data-i18n-ph="owner_block_ph" placeholder="Constable/brush number" autocomplete="off">
           <button id="owner-block-btn" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_block_btn">Block</button>
           <button id="owner-unblock-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_unblock_btn">Unblock</button>
         </div>
-        <div class="owner-section">
+        <div class="owner-section" data-owner-panel="maintenance" hidden>
           <h4 data-i18n="owner_maintenance_title">Maintenance</h4>
           <p id="owner-maintenance-state" class="info-muted"></p>
           <button id="owner-maintenance-btn" class="gradient-btn grad-amber logout-btn" type="button">Maintenance</button>
         </div>
-        <div class="owner-section">
+        <div class="owner-section" data-owner-panel="duty" hidden>
           <h4 data-i18n="owner_duty_title">Send duty list (to everyone)</h4>
           <textarea id="owner-duty-input" rows="5" data-i18n-ph="owner_duty_ph" placeholder="Write or paste the duty list here" maxlength="4000"></textarea>
           <button id="owner-duty-send" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_duty_send">Send duty list</button>
         </div>
-        <div class="owner-section">
+        <div class="owner-section" data-owner-panel="applications" hidden>
           <h4 data-i18n="owner_applications_title">Applications</h4>
           <div id="owner-applications"></div>
           <button id="owner-applications-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
         </div>
+        <div id="admin-logins" class="owner-section admin-logins" data-owner-panel="logins" hidden>
+        <h3 data-text-key="login_list_title">Login List</h3>
+        <p id="admin-logins-meta" class="info-muted"></p>
+        <div id="admin-logins-list"></div>
+        <button id="admin-logins-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
+      </div>
       </div>
       <div id="notif-card" class="info-card notif-card" hidden>
         <button id="notif-entry" class="notif-entry" type="button">
@@ -606,7 +628,7 @@ e.g. 38382, 37966, 9561"></textarea>
       <div class="info-card">
         <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪৪</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
+        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪৫</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>
