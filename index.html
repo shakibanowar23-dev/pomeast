@@ -471,7 +471,11 @@ e.g. 38382, 37966, 9561"></textarea>
           </button>
           <button class="manage-tile owner-tile" type="button" data-owner-menu="notice">
             <span class="tile-icon grad-amber"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-9 14H7v-2h3v2zm0-4H7v-2h3v2zm7 4h-5v-2h5v2zm0-4h-5v-2h5v2zm0-4H7V7h10v2z"/></svg></span>
-            <span class="tile-title" data-i18n="owner_notice_title">Notice (for everyone)</span><span class="tile-sub" data-i18n="owner_notice_sub">Add, edit or delete news</span>
+            <span class="tile-title" data-i18n="owner_notice_title">Notice (for everyone)</span><span class="tile-sub" data-i18n="owner_notice_sub">Notice banner &amp; Update-tab news</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="homeloop">
+            <span class="tile-icon grad-cyan"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 6v3l4-4-4-4v3c-4.42 0-8 3.58-8 8 0 1.57.46 3.03 1.24 4.26L6.7 14.8A6 6 0 0 1 12 6zm6.76 1.74L17.3 9.2A6 6 0 0 1 12 18c-1.66 0-3.14-.69-4.22-1.78l-1.46 1.46A8 8 0 0 0 20 12c0-1.57-.46-3.03-1.24-4.26z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_homeloop_title">Home news (loop)</span><span class="tile-sub" data-i18n="owner_homeloop_sub">Change the rotating home-card news</span>
           </button>
           <button class="manage-tile owner-tile" type="button" data-owner-menu="duty">
             <span class="tile-icon grad-cyan"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M18 16.08a2.92 2.92 0 0 0-1.96.77L8.91 12.7a3.27 3.27 0 0 0 0-1.39l7.12-4.11A2.99 2.99 0 1 0 15 5c0 .24.04.48.1.69l-7.1 4.11a2.99 2.99 0 1 0 0 4.4l7.12 4.16c-.05.21-.08.43-.08.66a2.92 2.92 0 1 0 2.96-2.94z"/></svg></span>
@@ -533,6 +537,15 @@ e.g. 38382, 37966, 9561"></textarea>
           <div id="owner-notice-preview" class="owner-notice-preview"></div>
           <button id="owner-notice-save" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_news_add">Add new news</button>
           <button id="owner-notice-clear" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_notice_clear">Clear news / notice</button>
+        </div>
+        <div class="owner-section" data-owner-panel="homeloop" hidden>
+          <h4 data-i18n="owner_homeloop_title">Home news (loop)</h4>
+          <p id="owner-homeloop-count" class="info-muted"></p>
+          <textarea id="owner-homeloop-input" rows="3" data-i18n-ph="owner_homeloop_ph" placeholder="Write the news text"></textarea>
+          <button id="owner-homeloop-add" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_homeloop_add">Add new news</button>
+          <p class="info-muted" data-i18n="owner_homeloop_preview">Preview — loops on Home in this order</p>
+          <div id="owner-homeloop-list" class="owner-news-list"></div>
+          <button id="owner-homeloop-save" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_homeloop_save">Save — goes to everyone</button>
         </div>
         <div class="owner-section" data-owner-panel="block" hidden>
           <h4 data-i18n="owner_block_title">Block account</h4>

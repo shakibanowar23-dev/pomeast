@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 46; /* kept in sync with sw.js CACHE_NAME 'pomeast-v46' */
+const WEB_VERSION = 47; /* kept in sync with sw.js CACHE_NAME 'pomeast-v47' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -269,10 +269,40 @@ function updateNewsItem(list, id, title, body) {
 function deleteNewsItem(list, id) {
   return (list || []).filter((it) => it.id !== id);
 }
-/* Rotation order: welcome text first, then each news item, then loop. */
+/* Home news (loop) items: control welcome_text is the first item,
+   control news_text (" | "-separated) holds the rest, in loop order.
+   This is a separate Owner Control option from the notice list
+   (notice_text), which shows in the banner / আপডেট tab only and no
+   longer joins the home loop. Blank welcome_text shows the built-in
+   fallback as the first item, exactly as the home card does. */
+function parseHomeLoopItems(control) {
+  const first = control && control.welcome_text != null
+    ? String(control.welcome_text).trim() : '';
+  return [first !== '' ? first : WELCOME_FALLBACK_TEXT,
+    ...parseNewsItems(control && control.news_text)];
+}
+/* Validates a home-loop draft and splits it back into the two
+   control values: first item -> welcome_text, the rest joined with
+   " | " -> news_text. At least one item is required, "|" inside an
+   item would break the separator, and each control value must stay
+   within NEWS_VALUE_MAX (the Apps Script caps values at 1000). */
+function validateHomeLoopItems(items) {
+  const cleaned = (items || []).map((t) => String(t == null ? '' : t).trim())
+    .filter((t) => t !== '');
+  if (!cleaned.length) return { ok: false, error: 'empty' };
+  if (cleaned.some((t) => t.includes('|'))) return { ok: false, error: 'pipe' };
+  const welcomeText = cleaned[0];
+  const newsText = cleaned.slice(1).join(' | ');
+  if (welcomeText.length > NEWS_VALUE_MAX || newsText.length > NEWS_VALUE_MAX) {
+    return { ok: false, error: 'too_long' };
+  }
+  return { ok: true, items: cleaned, welcome_text: welcomeText, news_text: newsText };
+}
+/* Rotation order: the home-loop list exactly as the owner arranged
+   it (welcome_text first, then news_text items), then loop. */
 function buildWelcomeItems(control, lang) {
-  const news = parseNewsList(control && control.notice_text).map(newsItemText).filter(Boolean);
-  return [...new Set([resolveWelcomeText(control, lang), ...news, ...parseNewsItems(control && control.news_text)])];
+  return [resolveWelcomeText(control, lang),
+    ...parseNewsItems(control && control.news_text)];
 }
 function nextWelcomeIndex(index, length) {
   return length > 0 ? (index + 1) % length : 0;
@@ -1727,7 +1757,8 @@ const UI_TEXTS = {
     owner_menu_sub: 'কন্ট্রোল বেছে নিতে চাপ দিন', owner_back: '← ফিরে যান',
         owner_dashboard_sub: 'আজকের লগইন ও মোট হিসাব',
     owner_member_sub: 'যেকোনো সদস্যের তথ্য বদলান',
-    owner_notice_sub: 'নিউজ যোগ, বদল বা মুছুন',
+    owner_notice_sub: 'নোটিস ব্যানার ও আপডেট ট্যাবের নিউজ',
+    owner_homeloop_sub: 'স্বাগতম কার্ডে ঘূর্ণায়মান নিউজ বদলান',
     owner_duty_sub: 'একসাথে সবার কাছে পাঠান',
     owner_block_sub: 'সদস্য বন্ধ বা খুলে দিন',
     owner_maintenance_sub: 'সবার জন্য অ্যাপ বন্ধ রাখুন',
@@ -1761,6 +1792,18 @@ owner_dashboard_title: 'Live Dashboard',
     owner_notice_save: 'নোটিশ সেভ করুন',
     owner_notice_preview: 'প্রিভিউ — সবার ফোনে এভাবে দেখাবে', owner_notice_clear: 'নিউজ/নোটিস মুছুন', owner_notice_none: '(কোনো নিউজ/নোটিস নেই)',
     owner_news_count: 'মোট নিউজ: {n}টি', owner_news_title_ph: 'নিউজের শিরোনাম', owner_news_add: 'নতুন নিউজ যোগ করুন', owner_news_edit: 'সম্পাদনা', owner_news_delete: 'মুছুন', owner_news_need: 'শিরোনাম বা লেখা দিন।', owner_news_too_long: 'নিউজ অনেক বড় হয়ে গেছে — পুরনো নিউজ মুছে ছোট করুন।',
+    owner_homeloop_title: 'হোম নিউজ (লুপ)',
+    owner_homeloop_count: 'মোট হোম নিউজ: {n}টি',
+    owner_homeloop_ph: 'নিউজের লেখা লিখুন',
+    owner_homeloop_add: 'নতুন নিউজ যোগ করুন',
+    owner_homeloop_preview: 'প্রিভিউ — হোম স্ক্রিনে এই ক্রমেই ঘুরবে',
+    owner_homeloop_save: 'সেভ করুন — সবার ফোনে যাবে',
+    owner_homeloop_need_text: 'আগে নিউজের লেখা লিখুন।',
+    owner_homeloop_need_one: 'কমপক্ষে একটা নিউজ রাখতে হবে।',
+    owner_homeloop_pipe: '"|" চিহ্ন দেওয়া যাবে না — ওটা নিউজ আলাদা করার চিহ্ন।',
+    owner_homeloop_too_long: 'নিউজ অনেক বড় হয়ে গেছে — ছোট করে লিখুন।',
+    owner_homeloop_partial_first: 'প্রথম নিউজটা সেভ হয়েছে, বাকিগুলো হয়নি। আবার সেভ চাপুন।',
+    owner_homeloop_partial_rest: 'বাকি নিউজগুলো সেভ হয়েছে, প্রথমটা হয়নি। আবার সেভ চাপুন।',
     owner_block_title: 'অ্যাকাউন্ট বন্ধ (Block)',
     owner_block_list: 'বন্ধ আছে: {list}', owner_block_none: 'কোনো অ্যাকাউন্ট বন্ধ নেই।',
     owner_block_ph: 'কং/ব্রাশ নম্বর',
@@ -1958,7 +2001,8 @@ owner_dashboard_title: 'Live Dashboard',
     owner_menu_sub: 'Tap to choose a control', owner_back: '← Back',
         owner_dashboard_sub: "Today's logins & totals",
     owner_member_sub: "Change any member's data",
-    owner_notice_sub: 'Add, edit or delete news',
+    owner_notice_sub: 'Notice banner & Update-tab news',
+    owner_homeloop_sub: 'Change the rotating home-card news',
     owner_duty_sub: 'Send to everyone at once',
     owner_block_sub: 'Block or unblock a member',
     owner_maintenance_sub: 'Pause the app for everyone',
@@ -1992,6 +2036,18 @@ owner_dashboard_title: 'Live Dashboard',
     owner_notice_save: 'Save notice',
     owner_notice_preview: 'Preview — how everyone will see it', owner_notice_clear: 'Clear news / notice', owner_notice_none: '(No news / notice)',
     owner_news_count: 'Total news: {n}', owner_news_title_ph: 'News title', owner_news_add: 'Add new news', owner_news_edit: 'Edit', owner_news_delete: 'Delete', owner_news_need: 'Write a title or text.', owner_news_too_long: 'News list is too large — delete old news and keep it short.',
+    owner_homeloop_title: 'Home news (loop)',
+    owner_homeloop_count: 'Total home news: {n}',
+    owner_homeloop_ph: 'Write the news text',
+    owner_homeloop_add: 'Add new news',
+    owner_homeloop_preview: 'Preview — loops on Home in this order',
+    owner_homeloop_save: 'Save — goes to everyone',
+    owner_homeloop_need_text: 'Write the news text first.',
+    owner_homeloop_need_one: 'Keep at least one news item.',
+    owner_homeloop_pipe: 'The "|" character cannot be used — it separates news items.',
+    owner_homeloop_too_long: 'The news is too long — please keep it shorter.',
+    owner_homeloop_partial_first: 'The first news saved, the rest did not. Tap Save again.',
+    owner_homeloop_partial_rest: 'The rest saved, the first news did not. Tap Save again.',
     owner_block_title: 'Block account',
     owner_block_list: 'Blocked: {list}', owner_block_none: 'No account is blocked.',
     owner_block_ph: 'Constable/brush number',
@@ -2511,7 +2567,7 @@ function unreadNotificationCount(list, readIds) {
   return (list || []).filter((n) => !read.has(n.id)).length;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -4486,6 +4542,10 @@ if (typeof document !== 'undefined') {
         try { target.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
       }
     }
+    if (view === 'homeloop') {
+      homeLoopDraft = parseHomeLoopItems(state.control);
+      editingHomeLoopIndex = null;
+    }
     if (view === 'dashboard' || view === 'stats' || view === 'logins') {
       loadAdminLogins(); renderOwnerControl();
     } else if (view === 'applications') {
@@ -4540,6 +4600,7 @@ if (typeof document !== 'undefined') {
     renderOwnerMaintenance();
     renderOwnerApplications();
     renderOwnerNewsList();
+    renderOwnerHomeLoop();
   }
   function renderOwnerDashboard() {
     const box = $('owner-dashboard');
@@ -4779,6 +4840,107 @@ if (typeof document !== 'undefined') {
         $('owner-news-title').value = '';
         $('owner-notice-input').value = '';
         btn.textContent = L('owner_news_add');
+      }
+    } finally { btn.disabled = false; }
+  }
+  /* ----- Home news (loop): separate from the notice list ----- */
+  let homeLoopDraft = null;
+  let editingHomeLoopIndex = null;
+  function renderOwnerHomeLoop() {
+    const count = $('owner-homeloop-count');
+    const box = $('owner-homeloop-list');
+    if (!count || !box) return;
+    if (!homeLoopDraft) homeLoopDraft = parseHomeLoopItems(state.control);
+    count.textContent = L('owner_homeloop_count', { n: D(homeLoopDraft.length) });
+    box.innerHTML = homeLoopDraft.map((text, i) =>
+      '<div class="owner-news-row">' +
+        '<span class="owner-news-main">' +
+          '<span class="owner-news-title">' + esc(D(i + 1)) + '. ' + esc(text) + '</span>' +
+        '</span>' +
+        '<button type="button" class="owner-news-btn" data-homeloop-edit="' + i + '">' +
+          esc(L('owner_news_edit')) + '</button>' +
+        '<button type="button" class="owner-news-btn danger" data-homeloop-delete="' + i + '">' +
+          esc(L('owner_news_delete')) + '</button>' +
+      '</div>').join('');
+    box.querySelectorAll('[data-homeloop-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.getAttribute('data-homeloop-edit'));
+        if (!homeLoopDraft[i]) return;
+        editingHomeLoopIndex = i;
+        $('owner-homeloop-input').value = homeLoopDraft[i];
+        $('owner-homeloop-add').textContent = L('owner_notice_save');
+      });
+    });
+    box.querySelectorAll('[data-homeloop-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!isOwnerSession(state.session)) return;
+        const i = Number(btn.getAttribute('data-homeloop-delete'));
+        homeLoopDraft.splice(i, 1);
+        if (editingHomeLoopIndex === i) {
+          editingHomeLoopIndex = null;
+          $('owner-homeloop-input').value = '';
+          $('owner-homeloop-add').textContent = L('owner_homeloop_add');
+        }
+        renderOwnerHomeLoop();
+      });
+    });
+  }
+  function ownerHomeLoopAdd() {
+    if (!isOwnerSession(state.session)) return;
+    const text = $('owner-homeloop-input').value.trim();
+    if (!text) { toast(L('owner_homeloop_need_text')); return; }
+    if (!homeLoopDraft) homeLoopDraft = parseHomeLoopItems(state.control);
+    if (editingHomeLoopIndex != null && homeLoopDraft[editingHomeLoopIndex] != null) {
+      homeLoopDraft[editingHomeLoopIndex] = text;
+    } else {
+      homeLoopDraft.push(text);
+    }
+    editingHomeLoopIndex = null;
+    $('owner-homeloop-input').value = '';
+    $('owner-homeloop-add').textContent = L('owner_homeloop_add');
+    renderOwnerHomeLoop();
+  }
+  async function ownerHomeLoopSave() {
+    if (!isOwnerSession(state.session)) return;
+    const result = validateHomeLoopItems(homeLoopDraft || parseHomeLoopItems(state.control));
+    if (!result.ok) {
+      toast(L(result.error === 'empty' ? 'owner_homeloop_need_one'
+        : result.error === 'pipe' ? 'owner_homeloop_pipe' : 'owner_homeloop_too_long'));
+      return;
+    }
+    const btn = $('owner-homeloop-save');
+    btn.disabled = true;
+    try {
+      const first = await ownerAdminRequest('control',
+        { key: 'welcome_text', value: result.welcome_text });
+      const rest = await ownerAdminRequest('control',
+        { key: 'news_text', value: result.news_text });
+      const firstOk = !!(first && first.ok);
+      const restOk = !!(rest && rest.ok);
+      if (firstOk) state.control.welcome_text = result.welcome_text;
+      if (restOk) state.control.news_text = result.news_text;
+      if (firstOk || restOk) {
+        saveCache();
+        applyControl();
+        setupWelcomeRotation();
+      }
+      if (firstOk && restOk) {
+        homeLoopDraft = result.items.slice();
+        editingHomeLoopIndex = null;
+        renderOwnerHomeLoop();
+        toast(L('owner_saved'));
+        syncNow(false);
+      } else if (firstOk) {
+        toast(L('owner_homeloop_partial_first'));
+      } else if (restOk) {
+        toast(L('owner_homeloop_partial_rest'));
+      } else if ((first && first.error === 'bad_key') || (rest && rest.error === 'bad_key')) {
+        toast(L('owner_backend_update_needed'));
+      } else if ((first && first.error === 'not_connected') ||
+          (rest && rest.error === 'not_connected')) {
+        toast(L('notif_not_connected'));
+      } else {
+        toast(L('owner_save_failed'));
       }
     } finally { btn.disabled = false; }
   }
@@ -6772,6 +6934,8 @@ if (typeof document !== 'undefined') {
     $('owner-member-save').addEventListener('click', ownerMemberSave);
     
     $('owner-notice-save').addEventListener('click', ownerNoticeSave);
+    $('owner-homeloop-add').addEventListener('click', ownerHomeLoopAdd);
+    $('owner-homeloop-save').addEventListener('click', ownerHomeLoopSave);
     $('owner-notice-clear').addEventListener('click', ownerNoticeClear);
     $('owner-block-btn').addEventListener('click', () => ownerBlockToggle(true));
     $('owner-unblock-btn').addEventListener('click', () => ownerBlockToggle(false));
