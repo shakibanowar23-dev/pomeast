@@ -461,15 +461,42 @@ e.g. 38382, 37966, 9561"></textarea>
           <svg class="guide-card-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
         </button>
         <div id="owner-menu" class="owner-menu" hidden>
-          <button class="owner-menu-row" type="button" data-owner-menu="dashboard"><span data-i18n="owner_dashboard_title">Live Dashboard</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
-          <button class="owner-menu-row" type="button" data-owner-menu="member"><span data-i18n="owner_member_title">Add / edit member</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
-          <button class="owner-menu-row" type="button" data-owner-menu="notice"><span data-i18n="owner_notice_title">Notice (for everyone)</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
-          <button class="owner-menu-row" type="button" data-owner-menu="duty"><span data-i18n="owner_duty_title">Send duty list (to everyone)</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
-          <button class="owner-menu-row" type="button" data-owner-menu="block"><span data-i18n="owner_block_title">Block account</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
-          <button class="owner-menu-row" type="button" data-owner-menu="maintenance"><span data-i18n="owner_maintenance_title">Maintenance</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
-          <button class="owner-menu-row" type="button" data-owner-menu="applications"><span data-i18n="owner_applications_title">Applications</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
-          <button class="owner-menu-row" type="button" data-owner-menu="stats"><span data-i18n="owner_stats_title">Statistics</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
-          <button class="owner-menu-row" type="button" data-owner-menu="logins"><span data-text-key="login_list_title">Login List</span><svg class="guide-card-arrow" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg></button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="dashboard">
+            <span class="tile-icon grad-emerald"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_dashboard_title">Live Dashboard</span><span class="tile-sub" data-i18n="owner_dashboard_sub">Today's logins & totals</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="member">
+            <span class="tile-icon grad-indigo"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M15 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_member_title">Add / edit member</span><span class="tile-sub" data-i18n="owner_member_sub">Change any member's data</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="notice">
+            <span class="tile-icon grad-amber"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-9 14H7v-2h3v2zm0-4H7v-2h3v2zm7 4h-5v-2h5v2zm0-4h-5v-2h5v2zm0-4H7V7h10v2z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_notice_title">Notice (for everyone)</span><span class="tile-sub" data-i18n="owner_notice_sub">Add, edit or delete news</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="duty">
+            <span class="tile-icon grad-cyan"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M18 16.08a2.92 2.92 0 0 0-1.96.77L8.91 12.7a3.27 3.27 0 0 0 0-1.39l7.12-4.11A2.99 2.99 0 1 0 15 5c0 .24.04.48.1.69l-7.1 4.11a2.99 2.99 0 1 0 0 4.4l7.12 4.16c-.05.21-.08.43-.08.66a2.92 2.92 0 1 0 2.96-2.94z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_duty_title">Send duty list (to everyone)</span><span class="tile-sub" data-i18n="owner_duty_sub">Send to everyone at once</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="block">
+            <span class="tile-icon grad-red"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm4.24 14.24A8 8 0 0 1 5.76 9.76l10.48 6.48zM7.76 5.76A8 8 0 0 1 18.24 14.24L7.76 5.76z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_block_title">Block account</span><span class="tile-sub" data-i18n="owner_block_sub">Block or unblock a member</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="maintenance">
+            <span class="tile-icon grad-purple"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_maintenance_title">Maintenance</span><span class="tile-sub" data-i18n="owner_maintenance_sub">Pause the app for everyone</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="applications">
+            <span class="tile-icon grad-gold"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_applications_title">Applications</span><span class="tile-sub" data-i18n="owner_applications_sub">See submitted applications</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="stats">
+            <span class="tile-icon grad-emerald"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_stats_title">Statistics</span><span class="tile-sub" data-i18n="owner_stats_sub">Members & login totals</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="logins">
+            <span class="tile-icon grad-indigo"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></svg></span>
+            <span class="tile-title" data-text-key="login_list_title">Login List</span><span class="tile-sub" data-i18n="owner_logins_sub">Who logged in</span>
+          </button>
         </div>
         <div class="owner-section" data-owner-panel="dashboard" hidden>
           <h4 data-i18n="owner_dashboard_title">Live Dashboard</h4>
@@ -628,7 +655,7 @@ e.g. 38382, 37966, 9561"></textarea>
       <div class="info-card">
         <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪৫</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
+        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪৬</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>

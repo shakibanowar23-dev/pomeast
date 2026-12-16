@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 45; /* kept in sync with sw.js CACHE_NAME 'pomeast-v45' */
+const WEB_VERSION = 46; /* kept in sync with sw.js CACHE_NAME 'pomeast-v46' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -1725,7 +1725,16 @@ const UI_TEXTS = {
     owner_control_title: 'Owner Control',
     owner_control_sub: 'শুধু Owner-এর জন্য — অন্য কেউ এই অংশ দেখতে পাবে না।',
     owner_menu_sub: 'কন্ট্রোল বেছে নিতে চাপ দিন', owner_back: '← ফিরে যান',
-    owner_dashboard_title: 'Live Dashboard',
+        owner_dashboard_sub: 'আজকের লগইন ও মোট হিসাব',
+    owner_member_sub: 'যেকোনো সদস্যের তথ্য বদলান',
+    owner_notice_sub: 'নিউজ যোগ, বদল বা মুছুন',
+    owner_duty_sub: 'একসাথে সবার কাছে পাঠান',
+    owner_block_sub: 'সদস্য বন্ধ বা খুলে দিন',
+    owner_maintenance_sub: 'সবার জন্য অ্যাপ বন্ধ রাখুন',
+    owner_applications_sub: 'জমা দেওয়া আবেদন দেখুন',
+    owner_stats_sub: 'সদস্য ও লগইনের হিসাব',
+    owner_logins_sub: 'কে লগইন করেছে দেখুন',
+owner_dashboard_title: 'Live Dashboard',
     owner_dash_today: 'আজ লগইন', owner_dash_total: 'মোট সদস্য',
     owner_dash_logged: 'লগইন করেছেন', owner_dash_online: '২৪ ঘণ্টায় সক্রিয়',
     owner_dash_recent: 'সাম্প্রতিক লগইন', owner_dash_company: 'কোম্পানি অনুযায়ী সদস্য',
@@ -1947,7 +1956,16 @@ const UI_TEXTS = {
     owner_control_title: 'Owner Control',
     owner_control_sub: 'Owner only — nobody else can see this section.',
     owner_menu_sub: 'Tap to choose a control', owner_back: '← Back',
-    owner_dashboard_title: 'Live Dashboard',
+        owner_dashboard_sub: "Today's logins & totals",
+    owner_member_sub: "Change any member's data",
+    owner_notice_sub: 'Add, edit or delete news',
+    owner_duty_sub: 'Send to everyone at once',
+    owner_block_sub: 'Block or unblock a member',
+    owner_maintenance_sub: 'Pause the app for everyone',
+    owner_applications_sub: 'See submitted applications',
+    owner_stats_sub: 'Members & login totals',
+    owner_logins_sub: 'Who logged in',
+owner_dashboard_title: 'Live Dashboard',
     owner_dash_today: 'Logins today', owner_dash_total: 'Total members',
     owner_dash_logged: 'Have logged in', owner_dash_online: 'Active in 24h',
     owner_dash_recent: 'Recent logins', owner_dash_company: 'Members by company',
@@ -4461,6 +4479,13 @@ if (typeof document !== 'undefined') {
     });
     const entry = $('owner-entry');
     if (entry) entry.setAttribute('aria-expanded', view === 'closed' ? 'false' : 'true');
+    if (view !== 'closed') {
+      const target = view === 'menu' ? menu
+        : document.querySelector('[data-owner-panel="' + view + '"]');
+      if (target && target.scrollIntoView) {
+        try { target.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
+      }
+    }
     if (view === 'dashboard' || view === 'stats' || view === 'logins') {
       loadAdminLogins(); renderOwnerControl();
     } else if (view === 'applications') {
