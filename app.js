@@ -21,7 +21,7 @@ const SheetConfig = {
    with the deployed /exec URL to enable login pings + the admin list. */
 const LOGINS_URL = 'https://script.google.com/macros/s/AKfycbyX-W1q8LFGJRB4iYAB4f_3q-qGETEttoaD6Qt-PuUa8HvtxHoe2ZvBmwVxTrHtrJZW/exec';
 const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
-const WEB_VERSION = 41; /* kept in sync with sw.js CACHE_NAME 'pomeast-v41' */
+const WEB_VERSION = 42; /* kept in sync with sw.js CACHE_NAME 'pomeast-v42' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -1269,6 +1269,111 @@ function parsePhonebookCsv(text) {
   return raw.entries.length ? raw : null;
 }
 
+/* ---- Copy-information text (pure, unit-tested) ----
+   Owner's exact member format; non-members keep the same block style
+   (title / blank / unit-or-path / blank / detail block / blank /
+   contact block) with only the fields their data actually has.
+   Missing fields omit their line cleanly — never a blank gap.
+   Note the trailing space after the quoted company line and after
+   the Blood line: reproduced exactly from the owner's example. */
+const COPY_INFO_UNIT = 'পিওএম পূর্ব বিভাগ, ডেমরা পুলিশ লাইন্স, ডিএমপি, ঢাকা।';
+function copyInfoText(v) { return String(v == null ? '' : v).trim(); }
+function copyInfoBlocks(blocks) {
+  return (blocks || [])
+    .map((b) => (b || []).filter((l) => l != null && String(l) !== ''))
+    .filter((b) => b.length)
+    .map((b) => b.join('\n'))
+    .join('\n\n');
+}
+function copyInfoPhoneList(phones) {
+  const list = Array.isArray(phones) ? phones : splitPhones(phones);
+  return list.map((x) => copyInfoText(x)).filter(Boolean);
+}
+function copyInfoMobileLines(phones) {
+  return copyInfoPhoneList(phones).map((ph) => 'মোবাইল -' + toBnDigits(ph));
+}
+/* "বি কোম্পানী" -> "\"বি\" কোম্পানি " (letter part quoted, কোম্পানি
+   spelling + trailing space exactly as the owner's example). A bare
+   letter ("বি") gets the same treatment; any other company text
+   (e.g. "লাইন ওয়ার") is kept as written. */
+function copyInfoCompanyLine(comp) {
+  const c = copyInfoText(comp);
+  if (!c) return '';
+  const m = c.match(/^"?(.+?)"?\s+কোম্পান[ীি]$/);
+  if (m) return '"' + m[1].trim() + '" কোম্পানি ';
+  if (!c.includes('কোম্পান') && c.length <= 3) return '"' + c + '" কোম্পানি ';
+  return c;
+}
+function copyInfoBloodLine(blood) {
+  const b = copyInfoText(blood).replace(/^\(/, '').replace(/\)$/, '').trim();
+  return b ? 'Blood- (' + b + ') ' : '';
+}
+function formatMemberCopyInfo(m) {
+  const member = m || {};
+  const rank = copyInfoText(member.rank);
+  const brush = copyInfoText(member.brush);
+  const head = (rank && brush) ? rank + '/' + toBnDigits(brush)
+    : (brush ? toBnDigits(brush) : rank);
+  const title = [head, copyInfoText(member.fullName || member.name)].filter(Boolean).join(' ');
+  const bp = copyInfoText(member.bp);
+  return copyInfoBlocks([
+    [title],
+    [COPY_INFO_UNIT],
+    [copyInfoCompanyLine(member.comp || member.company), copyInfoBloodLine(member.blood)],
+    [bp ? 'বিপি - ' + toBnDigits(bp) : '', ...copyInfoMobileLines(member.phones)]
+  ]);
+}
+function formatDriverCopyInfo(dr) {
+  const driver = dr || {};
+  const type = copyInfoText(driver.type);
+  const code = copyInfoText(driver.code);
+  const detail = (type && code) ? type + ' · গাড়ির নম্বর ' + toBnDigits(code)
+    : (code ? 'গাড়ির নম্বর ' + toBnDigits(code) : type);
+  return copyInfoBlocks([
+    [copyInfoText(driver.name)],
+    [COPY_INFO_UNIT],
+    [detail],
+    copyInfoMobileLines(driver.phones)
+  ]);
+}
+/* path: a path string, a prepared-phonebook path object ({bn}), or
+   omitted to fall back to entry.pathBn / entry.path. */
+function formatPhonebookCopyInfo(entry, path) {
+  const e = entry || {};
+  const pathText = copyInfoText(
+    (path && typeof path === 'object') ? path.bn : (path || e.pathBn || e.path));
+  const emails = (Array.isArray(e.emails) ? e.emails : splitPhonebookEmails(e.emails))
+    .map((x) => copyInfoText(x)).filter(Boolean)
+    .map((em) => 'ইমেইল - ' + em);
+  return copyInfoBlocks([
+    [copyInfoText(e.titleBn || e.titleEn)],
+    [pathText],
+    [...copyInfoMobileLines(e.phones), ...emails]
+  ]);
+}
+function formatOfficerCopyInfo(o) {
+  const officer = o || {};
+  const bcs = copyInfoText(officer.bcsBatch);
+  const bcsLine = !bcs ? ''
+    : (bcs.includes('বিসিএস') ? toBnDigits(bcs) : toBnDigits(bcs) + ' তম বিসিএস');
+  return copyInfoBlocks([
+    [copyInfoText(officer.name)],
+    [copyInfoText(officer.designationAndPosting || officer.designation)],
+    [bcsLine]
+  ]);
+}
+function formatEmergencyCopyInfo(e) {
+  const em = e || {};
+  const title = copyInfoText(em.title);
+  let unit = copyInfoText(emergencyUnit(em));
+  if (!unit || unit === title) unit = copyInfoText(em.category);
+  if (unit === title) unit = '';
+  const number = copyInfoText(em.number);
+  const numberLine = !number ? ''
+    : ((digitsOnly(number).length <= 6 ? 'নম্বর -' : 'মোবাইল -') + toBnDigits(number));
+  return copyInfoBlocks([[title], [unit], [numberLine]]);
+}
+
 /* App texts live in the Sheet "texts" tab so wording can change without an
    app update; every key falls back to the built-in text below. */
 const TEXTS_FALLBACK = {
@@ -1396,6 +1501,7 @@ const UI_TEXTS = {
     view_large: 'বড় করে দেখুন', all_categories: '← সব বিভাগ', gallery_fallback_cat: 'গ্যালারি',
     dialer_placeholder: 'নাম, ব্রাশ বা যেকোনো নম্বর লিখুন', dialer_source_member: 'সদস্য', dialer_source_driver: 'ড্রাইভার', dialer_source_phonebook: 'ফোনবুক', dialer_loading_phonebook: 'ফোনবুক লোড হচ্ছে…', call_now: 'কল করুন', call_now_num: 'কল করুন ({d})',
     matched: 'মিলেছে', call_with_num: 'কল করুন · {n}', copy_number: 'নম্বর কপি করুন',
+    copy_info: 'তথ্য কপি করুন', info_copied: 'তথ্য কপি হয়েছে',
     no_mobile_member: 'এই সদস্যের কোনো মোবাইল নম্বর সংরক্ষিত নেই', no_mobile_driver: 'এই ড্রাইভারের কোনো মোবাইল নম্বর সংরক্ষিত নেই',
     blood_prefix: 'রক্ত: {b}', driver_sub: 'ড্রাইভার · গাড়ির নম্বর {c}', compact_driver_sub: 'ড্রাইঃ · গাড়ি {c}',
     dialer_idle_title: 'সব নম্বর এক ডায়ালারে',
@@ -1530,6 +1636,7 @@ const UI_TEXTS = {
     view_large: 'View larger', all_categories: '← All categories', gallery_fallback_cat: 'Gallery',
     dialer_placeholder: 'Type a name, brush or any number', dialer_source_member: 'Member', dialer_source_driver: 'Driver', dialer_source_phonebook: 'Phonebook', dialer_loading_phonebook: 'Loading phonebook…', call_now: 'Call', call_now_num: 'Call ({d})',
     matched: 'Matched', call_with_num: 'Call · {n}', copy_number: 'Copy number',
+    copy_info: 'Copy Information', info_copied: 'Information copied',
     no_mobile_member: 'No mobile number is saved for this member', no_mobile_driver: 'No mobile number is saved for this driver',
     blood_prefix: 'Blood: {b}', driver_sub: 'Driver · Vehicle no. {c}', compact_driver_sub: 'Driver · Vehicle {c}',
     dialer_idle_title: 'Every number, one dialer',
@@ -1755,7 +1862,7 @@ function loginWaitMessage(lang, remainingMs) {
   return uiText(lang, 'login_wait', { s: fmtDigits(s, lang) });
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -2585,13 +2692,26 @@ if (typeof document !== 'undefined') {
     });
   }
   /* ----- shared card pieces ----- */
-  function phoneBox(phones) {
+  /* Copy-information: the copy chip beside a number copies the whole
+     formatted info block (data-copy-info), not just the number.
+     Plain data-copy stays for raw numbers / e-mail-only chips. */
+  function copyInfoChip(infoText) {
+    return `<button type="button" class="mini-chip" data-copy-info="${esc(infoText)}" aria-label="${esc(L('copy_info'))}" title="${esc(L('copy_info'))}">${copySvg}${L('copy')}</button>`;
+  }
+  function copyInfoButton(infoText, cls) {
+    return `<button type="button" class="${cls || 'copy-info-btn'}" data-copy-info="${esc(infoText)}">${copySvg}${L('copy_info')}</button>`;
+  }
+  function copyInfoCircle(infoText) {
+    return `<button type="button" class="copy-circle" data-copy-info="${esc(infoText)}" aria-label="${esc(L('copy_info'))}" title="${esc(L('copy_info'))}">${copySvg}</button>`;
+  }
+  function phoneBox(phones, infoText) {
     if (!phones || phones.length === 0) {
       return '<div class="phone-box"><div class="phone-box-label">' + L('mobile_label') + '</div><span class="no-phone">' + L('no_number') + '</span></div>';
     }
     const rows = phones.map((p) =>
       `<div class="phone-row"><span class="phone-num">${esc(p)}</span>` +
-      `<button type="button" class="mini-chip" data-copy="${esc(p)}">${copySvg}${L('copy')}</button>` +
+      (infoText ? copyInfoChip(infoText)
+        : `<button type="button" class="mini-chip" data-copy="${esc(p)}">${copySvg}${L('copy')}</button>`) +
       `<a class="mini-chip call" href="tel:${esc(p)}">${callSvg}${L('call')}</a></div>`
     ).join('');
     return `<div class="phone-box"><div class="phone-box-label">${L('mobile_label')}</div>${rows}</div>`;
@@ -2599,6 +2719,9 @@ if (typeof document !== 'undefined') {
   function bindCopyButtons(root) {
     root.querySelectorAll('[data-copy]').forEach((b) => {
       b.addEventListener('click', () => copyText(b.getAttribute('data-copy'), L('number_copied')));
+    });
+    root.querySelectorAll('[data-copy-info]').forEach((b) => {
+      b.addEventListener('click', () => copyText(b.getAttribute('data-copy-info'), L('info_copied')));
     });
   }
   function infoCell(label, value, isBlood) {
@@ -2622,7 +2745,8 @@ if (typeof document !== 'undefined') {
         ${infoCell(L('company_label'), m.comp)}
         ${infoCell(L('joined_label'), m.joinDate ? D(m.joinDate) : '')}
       </div>
-      ${phoneBox(m.phones)}
+      ${phoneBox(m.phones, formatMemberCopyInfo(m))}
+      ${copyInfoButton(formatMemberCopyInfo(m))}
     </article>`;
   }
   function driverCard(dr) {
@@ -2630,7 +2754,8 @@ if (typeof document !== 'undefined') {
     return `<article class="card">
       <div class="card-top">${policeAvatarHtml(null, 'avatar-md')}<span class="rank-badge grad-purple">${L('driver_badge')}</span><span class="card-brush">${esc(L('code_label', { c: D(dr.code) }))}</span></div>
       <h3 class="card-name">${esc(dr.name || L('no_name'))}</h3>${type}
-      ${phoneBox(dr.phones)}
+      ${phoneBox(dr.phones, formatDriverCopyInfo(dr))}
+      ${copyInfoButton(formatDriverCopyInfo(dr))}
     </article>`;
   }
   /* ----- home ----- */
@@ -2824,6 +2949,13 @@ if (typeof document !== 'undefined') {
     $('officer-modal-name2').textContent = o.name;
     $('officer-modal-batch').textContent = o.bcsBatch ? L('officer_batch_value', { b: D(o.bcsBatch) }) : '—';
     $('officer-modal-post').textContent = o.designationAndPosting || '—';
+    const officerCopyBtn = $('officer-copy-info');
+    if (officerCopyBtn) {
+      officerCopyBtn.setAttribute('data-copy-info', formatOfficerCopyInfo(o));
+      /* onclick (not addEventListener): this static button is re-wired
+         on every open and must never stack duplicate handlers. */
+      officerCopyBtn.onclick = () => copyText(officerCopyBtn.getAttribute('data-copy-info'), L('info_copied'));
+    }
     openDialog('officer-overlay');
   }
   /* ----- gallery ----- */
@@ -2909,39 +3041,42 @@ if (typeof document !== 'undefined') {
       const m = match.member;
       const pair = rankAccentPair(m.rank);
       const sub = [rankBrushLabel(m), m.blood ? L('blood_prefix', { b: m.blood }) : '', m.comp].filter(Boolean).join(' · ');
+      const info = formatMemberCopyInfo(m);
       const callRow = m.phones.length
-        ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(m.phones[0])}">${callSvg}${L('call_with_num', { n: esc(m.phones[0]) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(m.phones[0])}">${copySvg}${L('copy_number')}</button></div>`
-        : '<p class="no-phone-note">' + L('no_mobile_member') + '</p>';
+        ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(m.phones[0])}">${callSvg}${L('call_with_num', { n: esc(m.phones[0]) })}</a>${copyInfoButton(info, 'match-copy-btn')}</div>`
+        : '<p class="no-phone-note">' + L('no_mobile_member') + '</p>' + `<div class="match-call-row">${copyInfoButton(info, 'match-copy-btn')}</div>`;
       return `<article class="card match-hero">
         <div class="card-top">${policeAvatarHtml(m.rank, 'avatar-md')}<span class="match-badge">${starSvg}${dialerSourceLabel(match.kind)}</span></div>
         <h3 class="card-name">${esc(m.fullName || L('no_name'))}</h3>
         <p class="match-sub">${esc(sub)}</p>
-        ${phoneBox(m.phones)}${callRow}
+        ${phoneBox(m.phones, info)}${callRow}
       </article>`;
     }
     if (match.kind === 'phonebook') {
       const e = match.entry;
       const path = state.phonebook.data && state.phonebook.data.paths[e.pathIdx];
       const sub = path ? (state.lang === 'en' ? (path.en || path.bn) : path.bn) : '';
+      const info = formatPhonebookCopyInfo(e, path);
       const callRow = e.phones.length
-        ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(e.phones[0])}">${callSvg}${L('call_with_num', { n: esc(e.phones[0]) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(e.phones[0])}">${copySvg}${L('copy_number')}</button></div>`
-        : '';
+        ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(e.phones[0])}">${callSvg}${L('call_with_num', { n: esc(e.phones[0]) })}</a>${copyInfoButton(info, 'match-copy-btn')}</div>`
+        : `<div class="match-call-row">${copyInfoButton(info, 'match-copy-btn')}</div>`;
       return `<article class="card match-hero">
         <div class="card-top">${policeAvatarHtml(null, 'avatar-md')}<span class="match-badge">${starSvg}${dialerSourceLabel(match.kind)}</span></div>
         <h3 class="card-name">${esc(state.lang === 'en' ? (e.titleEn || e.titleBn) : e.titleBn)}</h3>
         <p class="match-sub">${esc(sub)}</p>
-        ${phoneBox(e.phones)}${callRow}
+        ${phoneBox(e.phones, info)}${callRow}
       </article>`;
     }
     const dr = match.driver;
+    const info = formatDriverCopyInfo(dr);
     const callRow = dr.phones.length
-      ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(dr.phones[0])}">${callSvg}${L('call_with_num', { n: esc(dr.phones[0]) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(dr.phones[0])}">${copySvg}${L('copy_number')}</button></div>`
-      : '<p class="no-phone-note">' + L('no_mobile_driver') + '</p>';
+      ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(dr.phones[0])}">${callSvg}${L('call_with_num', { n: esc(dr.phones[0]) })}</a>${copyInfoButton(info, 'match-copy-btn')}</div>`
+      : '<p class="no-phone-note">' + L('no_mobile_driver') + '</p>' + `<div class="match-call-row">${copyInfoButton(info, 'match-copy-btn')}</div>`;
     return `<article class="card match-hero">
       <div class="card-top">${policeAvatarHtml(null, 'avatar-md')}<span class="match-badge">${starSvg}${dialerSourceLabel(match.kind)}</span></div>
       <h3 class="card-name">${esc(dr.name || L('no_name'))}</h3>
       <p class="match-sub">${esc(L('driver_sub', { c: D(dr.code) }))}${dr.type ? ' · ' + esc(dr.type) : ''}</p>
-      ${phoneBox(dr.phones)}${callRow}
+      ${phoneBox(dr.phones, info)}${callRow}
     </article>`;
   }
   function compactRow(match) {
@@ -2950,18 +3085,18 @@ if (typeof document !== 'undefined') {
       const pair = rankAccentPair(m.rank);
       const sub = [dialerSourceLabel('member'), rankBrushLabel(m), m.comp].filter(Boolean).join(' · ');
       const call = m.phones.length ? `<a class="call-circle" href="tel:${esc(m.phones[0])}" aria-label="${L('aria_call')}">${callSvg}</a>` : '';
-      return `<div class="compact-row">${policeAvatarHtml(m.rank)}<span class="compact-main"><span class="compact-name">${esc(m.fullName || L('no_name'))}</span><span class="compact-sub">${esc(sub)}</span></span>${call}</div>`;
+      return `<div class="compact-row">${policeAvatarHtml(m.rank)}<span class="compact-main"><span class="compact-name">${esc(m.fullName || L('no_name'))}</span><span class="compact-sub">${esc(sub)}</span></span>${copyInfoCircle(formatMemberCopyInfo(m))}${call}</div>`;
     }
     if (match.kind === 'phonebook') {
       const e = match.entry;
       const path = state.phonebook.data && state.phonebook.data.paths[e.pathIdx];
       const sub = [dialerSourceLabel('phonebook'), path ? (state.lang === 'en' ? (path.en || path.bn) : path.bn) : '', e.phones[0] || ''].filter(Boolean).join(' · ');
       const call = e.phones.length ? `<a class="call-circle" href="tel:${esc(e.phones[0])}" aria-label="${L('aria_call')}">${callSvg}</a>` : '';
-      return `<div class="compact-row">${policeAvatarHtml(null)}<span class="compact-main"><span class="compact-name">${esc(state.lang === 'en' ? (e.titleEn || e.titleBn) : e.titleBn)}</span><span class="compact-sub">${esc(sub)}</span></span>${call}</div>`;
+      return `<div class="compact-row">${policeAvatarHtml(null)}<span class="compact-main"><span class="compact-name">${esc(state.lang === 'en' ? (e.titleEn || e.titleBn) : e.titleBn)}</span><span class="compact-sub">${esc(sub)}</span></span>${copyInfoCircle(formatPhonebookCopyInfo(e, path))}${call}</div>`;
     }
     const dr = match.driver;
     const call = dr.phones.length ? `<a class="call-circle" href="tel:${esc(dr.phones[0])}" aria-label="${L('aria_call')}">${callSvg}</a>` : '';
-    return `<div class="compact-row">${policeAvatarHtml(null)}<span class="compact-main"><span class="compact-name">${esc(dr.name || L('no_name'))}</span><span class="compact-sub">${esc(dialerSourceLabel('driver') + ' · ' + L('compact_driver_sub', { c: D(dr.code) }))}</span></span>${call}</div>`;
+    return `<div class="compact-row">${policeAvatarHtml(null)}<span class="compact-main"><span class="compact-name">${esc(dr.name || L('no_name'))}</span><span class="compact-sub">${esc(dialerSourceLabel('driver') + ' · ' + L('compact_driver_sub', { c: D(dr.code) }))}</span></span>${copyInfoCircle(formatDriverCopyInfo(dr))}${call}</div>`;
   }
   function renderDialer() {
     const q = state.dialerQuery;
@@ -3415,7 +3550,7 @@ if (typeof document !== 'undefined') {
       </span>
       <span class="em-actions">
         <a class="em-call-btn" href="tel:${esc(e.number)}" aria-label="${esc(L('em_call_aria', { title: e.title }))}">${callSvg}${L('call')}</a>
-        <button type="button" class="mini-chip" data-copy="${esc(e.number)}">${copySvg}${L('copy')}</button>
+        ${copyInfoChip(formatEmergencyCopyInfo(e))}
       </span>
     </div>`;
   }
@@ -3621,13 +3756,14 @@ if (typeof document !== 'undefined') {
   function pbEntryCard(e, showHeader) {
     const book = state.phonebook.data;
     const path = (book && book.paths[e.pathIdx]) || null;
+    const info = formatPhonebookCopyInfo(e, path);
     const phones = e.phones.map((ph) => {
       const tel = ph.replace(/[^0-9+]/g, '');
       return `<div class="pb-phone-row">
         <span class="em-number pb-number">${esc(D(ph))}</span>
         <span class="pb-row-actions">
           <a class="em-call-btn pb-call-btn" href="tel:${esc(tel)}" aria-label="${esc(L('em_call_aria', { title: e.titleBn }))}">${callSvg}${L('call')}</a>
-          <button type="button" class="mini-chip" data-copy="${esc(ph)}">${copySvg}${L('copy')}</button>
+          ${copyInfoChip(info)}
         </span>
       </div>`;
     }).join('');
@@ -3643,6 +3779,7 @@ if (typeof document !== 'undefined') {
       ${path ? `<p class="pb-entry-path">${esc(path.bn)}</p>` : ''}
       ${showHeader && e.header ? `<p class="pb-entry-header">${esc(e.header)}</p>` : ''}
       ${phones}${emails}
+      ${copyInfoButton(info)}
     </article>`;
   }
   /* Drill-down state: pb.mainKey (category) + pb.trail (node keys from

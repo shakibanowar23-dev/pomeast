@@ -307,6 +307,21 @@ a{color:var(--indigo-fg)}
 }
 .mini-chip:active{transform:scale(.93)}
 .mini-chip.call{background:var(--call-bg);border-color:rgba(16,152,104,.4);color:var(--call-fg)}
+/* Copy-information button (member/driver/phonebook cards + officer dialog) */
+.copy-info-btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-top:9px;
+  border:1px solid var(--hairline);background:var(--chip-bg);color:var(--chip-fg);
+  font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:999px;
+  transition:transform .12s var(--ease);
+}
+.copy-info-btn:active{transform:scale(.96)}
+.officer-dialog .copy-info-btn{margin-top:14px}
+.copy-circle{
+  flex:none;width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:var(--chip-bg);border:1px solid var(--hairline);color:var(--chip-fg);
+  transition:transform .12s var(--ease);
+}
+.copy-circle:active{transform:scale(.9)}
 .no-phone{color:var(--muted);font-size:13px}
 .more-btn{
   display:block;margin:13px auto 0;padding:10px 22px;border-radius:13px;font-size:14px;font-weight:700;
