@@ -98,6 +98,28 @@
 </div>
 
 <main id="main">
+  <button id="back-to-top" type="button" aria-label="উপরে যান">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+  </button>
+  <div id="lp-menu" hidden>
+    <div class="lp-sheet">
+      <div class="lp-title" id="lp-title"></div>
+      <button type="button" data-lp-action="copy-info">তথ্য কপি করুন</button>
+      <button type="button" data-lp-action="copy-number">নম্বর কপি করুন</button>
+      <button type="button" data-lp-action="call">কল করুন</button>
+      <button type="button" data-lp-action="whatsapp">WhatsApp</button>
+    </div>
+  </div>
+  <div id="login-welcome" hidden>
+    <div class="login-welcome-card">
+      <span class="login-welcome-tick"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg></span>
+      <span id="login-welcome-name"></span>
+    </div>
+  </div>
+  <div id="pull-refresh-indicator" class="pull-refresh-indicator" hidden>
+    <span class="bp-loader" aria-hidden="true"><span class="bp-b">B</span><span class="bp-p">P</span></span>
+    <span id="pull-refresh-text"></span>
+  </div>
 
   <!-- ================= HOME ================= -->
   <section id="view-home" class="view active" aria-label="Home" data-i18n-aria="sub_home">
@@ -127,6 +149,14 @@
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
+      <div id="weather-card" class="weather-card" hidden>
+        <span class="tile-icon grad-cyan weather-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M6.76 18.24A4 4 0 0 1 6 10.6 6 6 0 0 1 17.6 9.2 4.5 4.5 0 0 1 17.5 18.24H6.76zM17 4.5a.75.75 0 0 1 .75.75v1.5a.75.75 0 1 1-1.5 0v-1.5A.75.75 0 0 1 17 4.5zM21.53 7.72a.75.75 0 0 1 0 1.06l-1.06 1.06a.75.75 0 1 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0zM12.47 7.72a.75.75 0 0 1 0 1.06l-1.06 1.06a.75.75 0 1 1-1.06-1.06l1.06-1.06a.75.75 0 0 1 1.06 0z"/></svg></span>
+        <div class="weather-text">
+          <h3 data-i18n="weather_title">Today's weather &amp; kit</h3>
+          <p id="weather-message"></p>
+        </div>
+        <button id="weather-dismiss" class="weather-dismiss" type="button" aria-label="Dismiss for today" data-i18n-aria="weather_dismiss">✕</button>
+      </div>
       <button id="home-big-search" class="big-search-card" type="button">
         <span class="tile-icon grad-emerald">
           <svg viewBox="0 0 24 24" width="25" height="25" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
@@ -193,7 +223,9 @@
   <section id="view-dialer" class="view" aria-label="Dialer" data-i18n-aria="sub_dialer">
     <div class="hero">
       <div class="dialer-display">
+        <span class="dialer-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg></span>
         <input id="dialer-digits" class="dialer-digits" type="search" placeholder="Type a name, brush or any number" data-i18n-ph="dialer_placeholder" autocomplete="off">
+        <button id="dialer-mic" class="mic-btn" type="button" aria-label="Voice search" aria-pressed="false" data-i18n-aria="voice_search"><svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg></button>
         <button id="dialer-clear" class="dialer-clear" type="button" aria-label="Clear number" data-i18n-aria="aria_clear_number" hidden>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
         </button>
@@ -225,7 +257,6 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>
           <span id="dialer-call-label">Call</span>
         </a>
-        <p class="dialpad-hint" data-i18n="dialer_placeholder">Type a name, brush or any number</p>
       </div>
     </div>
   </section>
@@ -282,6 +313,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
       <div class="search-box dark">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
         <input id="member-search" type="search" data-i18n-ph="member_search_placeholder" placeholder="Name, brush/BP, batch (23A/25/26), mobile, blood" autocomplete="off">
+        <button id="member-mic" class="mic-btn" type="button" aria-label="Voice search" aria-pressed="false" data-i18n-aria="voice_search"><svg viewBox="0 0 24 24" width="21" height="21" fill="currentColor" aria-hidden="true"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.91-3c-.49 0-.9.36-.98.85C16.52 14.2 14.47 16 12 16s-4.52-1.8-4.93-4.15c-.08-.49-.49-.85-.98-.85-.61 0-1.09.54-1 1.14.49 3 2.89 5.35 5.91 5.78V20c0 .55.45 1 1 1s1-.45 1-1v-2.08c3.02-.43 5.42-2.78 5.91-5.78.1-.6-.39-1.14-1-1.14z"/></svg></button>
         <button id="member-search-clear" class="search-clear" type="button" aria-label="Clear search" data-i18n-aria="aria_clear_search" hidden>✕</button>
       </div>
       <div id="member-filters" class="filter-row" role="group" aria-label="Designation filter" data-i18n-aria="aria_filter"></div>
@@ -461,6 +493,31 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
         <p id="session-info" class="session-info"></p>
         <button id="logout-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-text-key="logout_button">Logout</button>
       </div>
+      <div id="profile-card" class="info-card profile-card" hidden>
+        <h3 data-i18n="profile_title">My profile</h3>
+        <div class="profile-head">
+          <span id="profile-avatar"></span>
+          <span class="profile-head-text">
+            <span id="profile-name" class="profile-name"></span>
+            <span id="profile-sub" class="profile-sub"></span>
+          </span>
+        </div>
+        <input id="profile-photo-input" type="file" accept="image/*" hidden>
+        <div id="profile-photo-preview" class="profile-photo-preview" hidden>
+          <img id="profile-photo-preview-img" alt="">
+          <div class="profile-photo-preview-actions">
+            <button id="profile-photo-confirm" class="gradient-btn grad-indigo" type="button" data-i18n="profile_photo_confirm">Confirm</button>
+            <button id="profile-photo-cancel" class="dark-outline-btn" type="button" data-i18n="profile_photo_cancel">Cancel</button>
+          </div>
+        </div>
+        <div class="profile-actions">
+          <button id="profile-photo-upload" class="gradient-btn grad-indigo" type="button" data-i18n="profile_photo_upload">Add profile photo</button>
+          <button id="profile-photo-remove" class="dark-outline-btn" type="button" data-i18n="profile_photo_remove" hidden>Remove photo</button>
+        </div>
+        <p id="profile-photo-status" class="ai-abedon-status" role="status"></p>
+        <p class="info-muted" data-i18n="profile_info_lock">Name, numbers and other information cannot be changed by yourself.</p>
+        <button id="profile-info-dev" class="login-error-dev profile-info-dev" type="button" data-i18n="profile_info_dev">To change information, contact the developer</button>
+      </div>
       <div id="owner-control" class="info-card owner-control" data-owner-only hidden>
         <button id="owner-entry" class="owner-entry" type="button" aria-expanded="false">
           <span class="owner-entry-text">
@@ -505,6 +562,10 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
           <button class="manage-tile owner-tile" type="button" data-owner-menu="stats">
             <span class="tile-icon grad-emerald"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg></span>
             <span class="tile-title" data-i18n="owner_stats_title">Statistics</span><span class="tile-sub" data-i18n="owner_stats_sub">Members & login totals</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="photos">
+            <span class="tile-icon grad-purple"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_photos_title">Profile photos</span><span class="tile-sub" data-i18n="owner_photos_sub">Remove someone's photo</span>
           </button>
           <button class="manage-tile owner-tile" type="button" data-owner-menu="logins">
             <span class="tile-icon grad-indigo"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></svg></span>
@@ -578,6 +639,10 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
           <div id="owner-applications"></div>
           <button id="owner-applications-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
         </div>
+        <div class="owner-section" data-owner-panel="photos" hidden>
+          <h4 data-i18n="owner_photos_title">Profile photos</h4>
+          <div id="owner-photos-list"></div>
+        </div>
         <div id="admin-logins" class="owner-section admin-logins" data-owner-panel="logins" hidden>
         <h3 data-text-key="login_list_title">Login List</h3>
         <p id="admin-logins-meta" class="info-muted"></p>
@@ -626,6 +691,31 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
             <button id="ai-qa-send" class="gradient-btn grad-indigo" type="button" data-i18n="ai_qa_send">Send</button>
           </div>
           <button id="ai-qa-clear" class="recent-clear ai-qa-clear" type="button" data-i18n="ai_qa_clear">Clear conversation</button>
+        </div>
+      </div>
+      <div id="weather-toggle-card" class="info-card weather-toggle-card">
+        <div class="notif-entry">
+          <span class="tile-icon grad-cyan notif-entry-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M6.76 18.24A4 4 0 0 1 6 10.6 6 6 0 0 1 17.6 9.2 4.5 4.5 0 0 1 17.5 18.24H6.76z"/></svg></span>
+          <span class="notif-entry-text">
+            <span class="notif-entry-title" data-i18n="weather_toggle_title">Daily weather</span>
+            <span class="notif-entry-sub" data-i18n="weather_toggle_sub">Morning weather and what kit to take</span>
+          </span>
+          <button id="weather-toggle" class="weather-toggle-btn" type="button" aria-pressed="true">On</button>
+        </div>
+      </div>
+      <div id="favourites-card" class="info-card favourites-card">
+        <button id="favourites-entry" class="notif-entry" type="button" aria-expanded="false">
+          <span class="tile-icon grad-amber notif-entry-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></span>
+          <span class="notif-entry-text">
+            <span class="notif-entry-title" data-i18n="favourites_title">Favourites</span>
+            <span id="favourites-sub" class="notif-entry-sub" data-i18n="favourites_sub">Members you starred will stay here</span>
+          </span>
+          <svg class="guide-card-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+        </button>
+        <div id="favourites-panel" hidden>
+          <input id="favourites-search" type="search" data-i18n-ph="favourites_search_ph" placeholder="Search within favourites" autocomplete="off" hidden>
+          <p id="favourites-empty" class="info-muted" data-i18n="favourites_empty">No favourites yet. Tap the star (★) on a member card and they will be added here.</p>
+          <div id="favourites-list" class="card-list"></div>
         </div>
       </div>
       <div id="manage-notice" class="info-card notice-info" hidden>
@@ -722,6 +812,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
   </button>
   <button type="button" class="nav-tab" data-view="manage">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M10.5 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-5.6 9.5c.8-2.6 2.9-4 5.6-4 1.2 0 2.3.3 3.2.8.3-.9.8-1.7 1.5-2.3-1.3-1-3-1.5-4.7-1.5-2.7 0-8 1.3-8 4v2.5h2.4z"/><path d="M19.4 12.9a3.6 3.6 0 0 0 .1-.9 3.6 3.6 0 0 0-.1-.9l1.6-1.2-1.5-2.6-1.9.8a3.7 3.7 0 0 0-1.5-.9L15.8 5h-3l-.3 2.2a3.7 3.7 0 0 0-1.5.9l-1.9-.8L7.6 9.9l1.6 1.2a3.6 3.6 0 0 0-.1.9c0 .3 0 .6.1.9l-1.6 1.2 1.5 2.6 1.9-.8c.4.4.9.7 1.5.9l.3 2.2h3l.3-2.2c.6-.2 1.1-.5 1.5-.9l1.9.8 1.5-2.6-1.6-1.2zM14.3 14.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" transform="translate(2.5 3) scale(.82)"/></svg>
+    <em id="notif-tab-badge" class="notif-tab-badge" hidden>0</em>
     <span data-i18n="nav_manage">Update</span>
   </button>
 </nav>
@@ -752,6 +843,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
   <div class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="faq-title">
     <h2 id="faq-title" data-text-key="help_title">How to use the app</h2>
     <p class="dialog-sub" data-i18n="faq_sub">Tap a question to see the answer</p>
+    <input id="faq-search" class="faq-search" type="search" placeholder="খুঁজুন… / Search…" aria-label="Search the manual">
     <div class="faq-item">
       <button class="faq-q" type="button" data-faq="standby"><span data-i18n="faq_q1">Q- How do I create a Standby party list?</span><span class="faq-chev">▾</span></button>
       <div class="faq-a" id="faq-a-standby" hidden>
@@ -770,6 +862,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
         </ul>
       </div>
     </div>
+    <div id="faq-manual-list"></div>
   </div>
 </div>
 

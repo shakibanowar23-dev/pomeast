@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 50; /* kept in sync with sw.js CACHE_NAME 'pomeast-v50' */
+const WEB_VERSION = 51; /* kept in sync with sw.js CACHE_NAME 'pomeast-v51' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -415,9 +415,9 @@ const BN_ROMAN = {
   'ৈ': 'oi', 'ো': 'o', 'ৌ': 'ou', 'ং': 'ng', 'ঃ': 'h', 'ঁ': '', '্': ''
 };
 const BN_CONSONANTS = 'কখগঘঙচছজঝঞটঠডঢণতথদধনপফবভমযরলশষসহড়ঢ়য়';
-const BN_SIGNS = 'ািীুূৃেৈোৌংঃঁ্';
+const BN_SIGNS = 'ািীুূৃেৈোৌংঃঁ্\u09bc';
 function romanizeBn(s) {
-  const chars = Array.from(normalizeDigits(String(s == null ? '' : s)).toLowerCase());
+  const chars = Array.from(normalizeDigits(String(s == null ? '' : s)).toLowerCase().replace(/\u099b/g, '\u09b8'));
   let out = '';
   for (let i = 0; i < chars.length; i++) {
     const ch = chars[i];
@@ -429,6 +429,10 @@ function romanizeBn(s) {
         const next = chars[i + 1];
         if (next && !BN_SIGNS.includes(next) && /[\u0980-\u09ff]/.test(next)) out += 'o';
       }
+    } else if (ch === '\u09bc') {
+      /* য় = য + ়: romanises as y (আনোয়ার -> anoyar), not j. */
+      if (out.endsWith('j')) out = out.slice(0, -1) + 'y';
+      else if (out.endsWith('d')) out = out.slice(0, -1) + 'r';
     } else if (/[a-z0-9]/.test(ch)) out += ch;
     else if (/\s/.test(ch)) out += ' ';
   }
@@ -493,7 +497,18 @@ function nameTokensOf(name) {
   _nameTokenCache[key] = out;
   return out;
 }
-/* 3 exact, 2 prefix/canonical, 1 fuzzy, 0 no match. */
+/* Consonant skeleton for spelling-tolerant matching: হাছান/Hasan/
+   Hasn/হাসন all reduce to hsn; আনোয়ার/Anowar/Anwar to anwr.
+   Vowels and common letter variants (ch/sh/s, y/w, v/b, z/j) are
+   folded, doubles collapsed. */
+function nameSkeleton(tok) {
+  return String(tok || '').toLowerCase()
+    .replace(/ch/g, 's').replace(/sh/g, 's').replace(/ph/g, 'f')
+    .replace(/y/g, 'w').replace(/v/g, 'b').replace(/z/g, 'j')
+    .replace(/[aeiou]/g, '')
+    .replace(/(.)\1+/g, '$1');
+}
+/* 3 exact, 2 prefix/canonical/skeleton, 1 fuzzy, 0 no match. */
 function nameTokenScore(queryTok, name) {
   const q = String(queryTok || '').trim().toLowerCase();
   if (!q) return 0;
@@ -505,6 +520,16 @@ function nameTokenScore(queryTok, name) {
   if (!cq) return 0;
   if (toks.roman.includes(cq)) return 3;
   if (cq.length >= 3 && toks.roman.some((t) => t.startsWith(cq) || cq.startsWith(t))) return 2;
+  const skel = nameSkeleton(cq);
+  const qVowels = cq.replace(/[^aeiou]/g, '');
+  if (skel.length >= 3 && toks.roman.some((t) => {
+    if (nameSkeleton(t) !== skel || t[0] !== cq[0]) return false;
+    /* হাসান (a-a) must not skeleton-match হোসেন (o-e): when the query
+       carries vowels, the first vowel must agree. Vowel-less queries
+       (Hasn) match any. */
+    const tVowels = t.replace(/[^aeiou]/g, '');
+    return !qVowels || !tVowels || qVowels[0] === tVowels[0];
+  })) return 2;
   if (cq.length >= 4) {
     const cap = cq.length >= 8 ? 2 : 1;
     if (toks.roman.some((t) => Math.abs(t.length - cq.length) <= cap &&
@@ -979,6 +1004,609 @@ function addAiChatMessage(list, role, text, opts) {
   const o = opts || {};
   return normalizeAiChat([...normalizeAiChat(list),
     { role, text, error: Boolean(o.error), at: o.at == null ? Date.now() : o.at }]);
+}
+/* --- Voice search + favourites + AI application (web v51) --- */
+/* Bengali first: bn-BD recognises Bengali and common English/Banglish
+   words; English UI uses en-US. The recognised text goes into the
+   same single search box, so neat/messy handling is unchanged. */
+function voiceLangFor(lang) { return normalizeLang(lang) === 'en' ? 'en-US' : 'bn-BD'; }
+function voiceTranscriptFromEvent(event) {
+  const results = event && event.results ? Array.from(event.results) : [];
+  let finalText = '';
+  let interimText = '';
+  results.forEach((r) => {
+    const alt = r && r[0] ? String(r[0].transcript || '') : '';
+    if (!alt) return;
+    if (r.isFinal) finalText += alt; else interimText += alt;
+  });
+  return (finalText || interimText).replace(/\s+/g, ' ').trim();
+}
+/* Favourites: brush numbers only, on this device, keyed per logged-in
+   brush so two members sharing a phone keep separate lists. */
+const FAVOURITES_KEY = 'pomeast_favourites_v1';
+function favouritesKey(brush) {
+  const b = digitsOnly(brush || '');
+  return b ? FAVOURITES_KEY + '_' + b : FAVOURITES_KEY;
+}
+function normalizeFavourites(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  list.forEach((v) => {
+    const b = digitsOnly(v && typeof v === 'object' ? v.brush : v);
+    if (b && !out.includes(b)) out.push(b);
+  });
+  return out.slice(0, 200);
+}
+function toggleFavourite(list, brush) {
+  const b = digitsOnly(brush || '');
+  const cur = normalizeFavourites(list);
+  if (!b) return cur;
+  return cur.includes(b) ? cur.filter((x) => x !== b) : [...cur, b];
+}
+function favouriteMembers(members, favBrushes, query) {
+  const favs = normalizeFavourites(favBrushes);
+  const byBrush = new Map((members || []).map((m) => [digitsOnly(m.brush), m]));
+  const ordered = favs.map((b) => byBrush.get(b)).filter(Boolean);
+  const q = String(query || '').trim();
+  if (!q) return ordered;
+  const qd = digitsOnly(q);
+  const nq = normalizeSearchText(q);
+  return ordered.filter((m) =>
+    String(m.fullName || '').toLowerCase().includes(q.toLowerCase()) ||
+    (nq && normalizeSearchText(m.fullName || '').includes(nq)) ||
+    (qd && digitsOnly(m.brush).includes(qd)) ||
+    String(m.comp || '').includes(q));
+}
+/* AI application draft response -> {subject, body} or null. Accepts
+   {subject,body} and {draft:{subject,body}} so client/server can
+   evolve independently; anything else is a graceful failure. */
+function normalizeAiApplicationDraft(data) {
+  if (!data || data.ok !== true) return null;
+  const src = data.draft && typeof data.draft === 'object' ? data.draft : data;
+  const subject = String(src.subject || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const body = String(src.body || '').trim().slice(0, 4000);
+  if (!subject || !body) return null;
+  return { subject, body };
+}
+/* --- Daily weather + kit (web v51) ---
+   Fixed Dhaka/Demra coordinates, Open-Meteo free no-key forecast.
+   No location permission, no tracking. Weekday/date always in
+   Asia/Dhaka regardless of the phone's timezone. */
+const WEATHER_LAT = 23.72;
+const WEATHER_LON = 90.45;
+const WEATHER_ENABLED_KEY = 'pomeast_weather_enabled_v1';
+const WEATHER_DISMISS_KEY = 'pomeast_weather_dismissed_v1';
+const WEATHER_CACHE_KEY = 'pomeast_weather_cache_v1';
+const WEATHER_NOTIFIED_KEY = 'pomeast_weather_notified_v1';
+const BN_WEEKDAYS = { Sunday: 'রবিবার', Monday: 'সোমবার', Tuesday: 'মঙ্গলবার',
+  Wednesday: 'বুধবার', Thursday: 'বৃহস্পতিবার', Friday: 'শুক্রবার',
+  Saturday: 'শনিবার' };
+function dhakaParts(date) {
+  const d = date instanceof Date ? date : new Date(date || Date.now());
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka', weekday: 'long',
+      year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(d);
+    const get = (type) => {
+      const p = parts.find((x) => x.type === type);
+      return p ? p.value : '';
+    };
+    return { weekdayEn: get('weekday'),
+      dateKey: get('year') + '-' + get('month') + '-' + get('day') };
+  } catch (e) {
+    const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday',
+      'Thursday', 'Friday', 'Saturday'];
+    return { weekdayEn: names[d.getDay()],
+      dateKey: d.toISOString().slice(0, 10) };
+  }
+}
+function dhakaWeekday(date, lang) {
+  const en = dhakaParts(date).weekdayEn;
+  return normalizeLang(lang) === 'en' ? en : (BN_WEEKDAYS[en] || en);
+}
+function weatherConditionLabel(code, lang) {
+  const c = Number(code);
+  const bn = normalizeLang(lang) !== 'en';
+  if (c === 0) return bn ? 'রোদ' : 'Sunny';
+  if (c === 1 || c === 2) return bn ? 'আংশিক মেঘলা' : 'Partly cloudy';
+  if (c === 3) return bn ? 'মেঘলা' : 'Cloudy';
+  if (c === 45 || c === 48) return bn ? 'কুয়াশা' : 'Fog';
+  if (c >= 51 && c <= 57) return bn ? 'গুঁড়ি গুঁড়ি বৃষ্টি' : 'Drizzle';
+  if (c >= 61 && c <= 67) return bn ? 'বৃষ্টি' : 'Rain';
+  if (c >= 71 && c <= 77) return bn ? 'তুষারপাত' : 'Snow';
+  if (c >= 80 && c <= 82) return bn ? 'বৃষ্টির ঝাপটা' : 'Rain showers';
+  if (c >= 95 && c <= 99) return bn ? 'বজ্রসহ বৃষ্টি' : 'Thunderstorm';
+  return bn ? 'স্বাভাবিক' : 'Normal';
+}
+/* Kit keys in priority order; labels live in UI_TEXTS (kit_*). */
+function weatherKitKeys(weather) {
+  const w = weather || {};
+  const code = Number(w.code);
+  const rainProb = Number(w.rainProb) || 0;
+  const precip = Number(w.precipMm) || 0;
+  const tempMax = Number(w.tempMax);
+  const tempMin = Number(w.tempMin);
+  const keys = [];
+  const rainy = rainProb >= 50 || precip >= 1 ||
+    (code >= 51 && code <= 67) || (code >= 80 && code <= 82) ||
+    (code >= 95 && code <= 99);
+  const heavyRain = rainProb >= 80 || precip >= 10 ||
+    code === 65 || code === 67 || code === 82 ||
+    (code >= 95 && code <= 99);
+  if (rainy) keys.push('raincoat', 'umbrella');
+  if (heavyRain) keys.push('extra_socks');
+  if (code === 45 || code === 48) keys.push('reflective_vest');
+  if ((Number.isFinite(tempMin) && tempMin <= 16) ||
+      (Number.isFinite(tempMax) && tempMax <= 20)) keys.push('warm_clothes');
+  if (Number.isFinite(tempMax) && tempMax >= 34) keys.push('water_bottle');
+  if (!keys.length) keys.push('normal_kit', 'water_bottle');
+  return keys.slice(0, 4);
+}
+function parseOpenMeteo(json) {
+  if (!json || typeof json !== 'object') return null;
+  const cur = json.current || {};
+  const daily = json.daily || {};
+  const first = (arr) => (Array.isArray(arr) && arr.length ? arr[0] : null);
+  const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v))
+    ? null : Number(v));
+  const weather = {
+    code: num(first(daily.weather_code) != null
+      ? first(daily.weather_code) : cur.weather_code),
+    temp: num(cur.temperature_2m),
+    tempMax: num(first(daily.temperature_2m_max)),
+    tempMin: num(first(daily.temperature_2m_min)),
+    rainProb: num(first(daily.precipitation_probability_max)),
+    precipMm: num(first(daily.precipitation_sum)),
+    windKmh: num(cur.wind_speed_10m)
+  };
+  if (weather.code == null && weather.tempMax == null) return null;
+  return weather;
+}
+/* "স্যার, আজ বৃহস্পতিবার। আবহাওয়া: ...। সঙ্গে নিন: রেইনকোট, ছাতা।"
+   weather=null is the offline fallback: weekday + generic kit. */
+function weatherIconVariant(weather) {
+  if (!weather) return 'cloud';
+  const code = Number(weather.code);
+  if (code === 45 || code === 48) return 'fog';
+  if (code >= 95) return 'thunder';
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return 'rain';
+  if (code >= 71 && code <= 77) return 'snow';
+  if (code === 0 || code === 1) return 'sun';
+  return 'cloud';
+}
+function weatherIconHtml(variant) {
+  const v = variant || 'cloud';
+  if (v === 'sun') {
+    return '<span class="wx wx-sun" aria-hidden="true"><span class="wx-rays"></span><span class="wx-core"></span></span>';
+  }
+  if (v === 'rain' || v === 'thunder') {
+    return '<span class="wx wx-rain" aria-hidden="true"><span class="wx-cloud"></span>' +
+      '<span class="wx-drop d1"></span><span class="wx-drop d2"></span><span class="wx-drop d3"></span>' +
+      (v === 'thunder' ? '<span class="wx-bolt"></span>' : '') + '</span>';
+  }
+  if (v === 'fog') {
+    return '<span class="wx wx-fog" aria-hidden="true"><span class="wx-cloud"></span>' +
+      '<span class="wx-fogline f1"></span><span class="wx-fogline f2"></span></span>';
+  }
+  if (v === 'snow') {
+    return '<span class="wx wx-snow" aria-hidden="true"><span class="wx-cloud"></span>' +
+      '<span class="wx-flake d1"></span><span class="wx-flake d2"></span><span class="wx-flake d3"></span></span>';
+  }
+  return '<span class="wx wx-cloudonly" aria-hidden="true"><span class="wx-cloud"></span></span>';
+}
+function formatWeatherMessage(date, weather, lang) {
+  const bn = normalizeLang(lang) !== 'en';
+  const weekday = dhakaWeekday(date, lang);
+  const kit = weatherKitKeys(weather)
+    .map((k) => uiText(lang, 'kit_' + k)).join(', ');
+  const fogAdvice = weather && (Number(weather.code) === 45 ||
+    Number(weather.code) === 48)
+    ? (bn ? ' কুয়াশায় সাবধানে চলাচল করুন।' : ' Move carefully in the fog.')
+    : '';
+  if (!weather) {
+    return bn
+      ? 'স্যার, আজ ' + weekday + '। আবহাওয়ার তথ্য এখন পাওয়া যাচ্ছে না। সঙ্গে নিন: ' + kit + '।'
+      : 'Sir, today is ' + weekday + '. Weather information is unavailable right now. Please take: ' + kit + '.';
+  }
+  const cond = weatherConditionLabel(weather.code, lang);
+  const fmt = (v) => (bn ? toBnDigits(Math.round(v)) : String(Math.round(v)));
+  const tempPart = weather.tempMin != null && weather.tempMax != null
+    ? (bn ? ', তাপমাত্রা ' + fmt(weather.tempMin) + '–' + fmt(weather.tempMax) + '°সে'
+          : ', ' + fmt(weather.tempMin) + '–' + fmt(weather.tempMax) + '°C')
+    : '';
+  const rainPart = weather.rainProb != null
+    ? (bn ? ', বৃষ্টির সম্ভাবনা ' + fmt(weather.rainProb) + '%'
+          : ', rain chance ' + fmt(weather.rainProb) + '%')
+    : '';
+  return bn
+    ? 'স্যার, আজ ' + weekday + '। আবহাওয়া: ' + cond + tempPart + rainPart +
+      '। সঙ্গে নিন: ' + kit + '।' + fogAdvice
+    : 'Sir, today is ' + weekday + '. Weather: ' + cond + tempPart +
+      rainPart + '. Please take: ' + kit + '.' + fogAdvice;
+}
+/* --- Profile photos (web v51) ---
+   A member may upload/change/remove ONLY their own photo; it then
+   shows on everyone's phone. Member information itself stays
+   locked (Owner Control only) — the profile card points to the
+   developer for info changes. Photos are compressed on-device to
+   max 320px JPEG, target <60KB, cached in localStorage, and fall
+   back to the default police avatar offline / when none is set. */
+const PROFILE_PHOTOS_KEY = 'pomeast_profile_photos_v1';
+const PROFILE_PHOTO_MAX_PX = 320;
+const PROFILE_PHOTO_TARGET_BYTES = 60 * 1024;
+function normalizeProfilePhotos(raw) {
+  const out = {};
+  const put = (brush, url, updatedAt) => {
+    const b = digitsOnly(brush || '').replace(/^0+/, '');
+    const u = String(url || '').trim();
+    if (b && /^https:\/\//.test(u)) {
+      out[b] = { url: u, updatedAt: String(updatedAt || '') };
+    }
+  };
+  if (Array.isArray(raw)) {
+    raw.forEach((r) => {
+      if (r && typeof r === 'object') {
+        put(r.brush, r.url, r.updated_at || r.updatedAt);
+      }
+    });
+  } else if (raw && typeof raw === 'object') {
+    Object.keys(raw).forEach((b) => {
+      const v = raw[b];
+      if (typeof v === 'string') put(b, v, '');
+      else if (v && typeof v === 'object') {
+        put(b, v.url, v.updated_at || v.updatedAt);
+      }
+    });
+  }
+  return out;
+}
+function profilePhotoUrl(photos, brush) {
+  const b = digitsOnly(brush || '').replace(/^0+/, '');
+  const entry = photos && b ? photos[b] : null;
+  return entry && entry.url ? entry.url : '';
+}
+function escapeAttrText(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+/* Member avatar: uploaded photo when present (rank insignia chip
+   kept), otherwise the default police cartoon. Never blank. */
+function memberAvatarHtml(member, sizeClass, photos) {
+  const m = member || {};
+  const url = profilePhotoUrl(photos, m.brush);
+  if (!url) return policeAvatarHtml(m.rank, sizeClass);
+  const kind = rankBadgeKind(m.rank);
+  const chip = kind
+    ? `<span class="rank-insignia" data-rank-badge="${kind}">${insigniaSvg(kind)}</span>`
+    : '';
+  return `<span class="police-avatar has-photo${sizeClass ? ' ' + sizeClass : ''}" aria-hidden="true">` +
+    `<img class="profile-photo-img" src="${escapeAttrText(url)}" alt="" loading="lazy" ` +
+    `onerror="this.parentNode.classList.remove('has-photo');this.remove()">` +
+    `${POLICE_CARTOON_SVG}${chip}</span>`;
+}
+/* Center-crop square target size for compression. */
+function photoCropSize(width, height, maxPx) {
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
+  const max = Number(maxPx) || PROFILE_PHOTO_MAX_PX;
+  const side = Math.min(w, h);
+  if (!side) return { sx: 0, sy: 0, side: 0, out: 0 };
+  return {
+    sx: Math.floor((w - side) / 2),
+    sy: Math.floor((h - side) / 2),
+    side,
+    out: Math.min(side, max)
+  };
+}
+function dataUrlBytes(dataUrl) {
+  const s = String(dataUrl || '');
+  const comma = s.indexOf(',');
+  const b64 = comma === -1 ? s : s.slice(comma + 1);
+  const padding = (b64.match(/=+$/) || [''])[0].length;
+  return Math.max(0, Math.floor(b64.length * 3 / 4) - padding);
+}
+/* Returns '' when acceptable, else a UI_TEXTS key for the error. */
+function validatePhotoFile(file) {
+  if (!file) return 'photo_wrong_type';
+  const type = String(file.type || '');
+  if (type && !type.startsWith('image/')) return 'photo_wrong_type';
+  if (Number(file.size) > 15 * 1024 * 1024) return 'photo_too_large';
+  return '';
+}
+/* ============================================================
+   Long-press menu + back-to-top (web v51)
+   Press-and-hold a member card / number -> small menu: copy info
+   (existing copy-info format), copy number, call, WhatsApp.
+   Plain tap is unchanged; no vibration.
+   ============================================================ */
+/* Search match highlighting: escape first, then wrap the matched
+   substring in <mark>. Bengali digits and ছ/স-style variants are
+   normalised 1:1 so indices map back to the original text. */
+/* Expanded user manual Q&A (web v51): simple words, BN + EN.
+   Public help only — no owner-control details. */
+const MANUAL_QA = [
+  { q: ['লগইন কিভাবে করবো?', 'How do I log in?'],
+    a: ['নিজের মোবাইল নম্বর দিন, তারপর কং/ব্রাশ নম্বর দিয়ে লগইন বাটনে চাপ দিন।',
+        'Type your mobile number, then your constable/brush number, and tap Login.'] },
+  { q: ['কারো নম্বর কিভাবে খুঁজবো?', 'How do I find someone\'s number?'],
+    a: ['হোমের সার্চ বাক্সে নাম, কং নম্বর বা মোবাইল নম্বর লিখুন। বানান একটু ভুল হলেও চলবে — যেমন হাসন বা Hasn লিখলেও হাছান আসবে।',
+        'Type a name, brush or mobile number in the search box. Slight spelling mistakes are OK — Hasn still finds Hasan.'] },
+  { q: ['মুখে বলে খোঁজা যায়?', 'Can I search by voice?'],
+    a: ['সার্চ বাক্সের মাইক বাটনে চাপ দিয়ে নাম বলুন। লেখা বাক্সে এসে নিজে নিজে খুঁজবে। আবার চাপ দিলে বন্ধ হবে।',
+        'Tap the mic in the search box and say the name. Tap again to cancel.'] },
+  { q: ['ডায়ালার কিভাবে ব্যবহার করবো?', 'How do I use the dialer?'],
+    a: ['ডায়ালার ট্যাবে নাম বা যেকোনো নম্বর লিখুন — সদস্য, ড্রাইভার, ফোনবুক সব একসাথে আসবে। নম্বরে চাপ দিলে কল হবে।',
+        'In the Dialer tab type a name or any number — members, drivers and phonebook together. Tap a number to call.'] },
+  { q: ['পুলিশ ফোনবুক কোথায়?', 'Where is the police phonebook?'],
+    a: ['নিচের ফোনবুক ট্যাবে সব ইউনিটের নম্বর আছে। থানা, হাসপাতাল, MI লিখে খুঁজলেও আসবে।',
+        'The Phonebook tab has every unit\'s numbers. Search thana, hospital or MI too.'] },
+  { q: ['স্ট্যান্ডবাই লিস্ট কিভাবে বানাবো?', 'How do I make a standby list?'],
+    a: ['এক বাক্সে কং নম্বর কমা দিয়ে বা এক লাইনে একজন করে লিখুন। নাম-নম্বর মেশানো এলোমেলো লেখা পেস্ট করলেও অ্যাপ বুঝে সাজিয়ে দেবে। তারপর দিন/রাত বেছে তালিকা তৈরি করুন, Save করুন, WhatsApp-এ শেয়ার করুন।',
+        'Write brush numbers with commas or one per line in the one box. Messy pasted name+number text is understood too. Then create, Save, and share on WhatsApp.'] },
+  { q: ['আবেদন কিভাবে করবো?', 'How do I make an application?'],
+    a: ['আবেদন অংশে পছন্দের আবেদন বেছে তথ্য পূরণ করুন, তারপর PDF/JPG/প্রিন্ট করুন।',
+        'Pick an application, fill in your details, then PDF/JPG/print.'] },
+  { q: ['AI আবেদন কি?', 'What is AI Application?'],
+    a: ['আবেদন অংশে AI আবেদন বেছে সহজ কথায় কারণ লিখুন — AI সুন্দর ভাষায় আবেদন লিখে দেবে। লেখা বদলে নিতে পারবেন, তারপর PDF/JPG/প্রিন্ট।',
+        'Choose AI Application, write your reason in simple words, and AI drafts it formally. Edit it, then PDF/JPG/print.'] },
+  { q: ['পছন্দের মানুষ কিভাবে রাখবো (ফেভারিট)?', 'How do I keep favourites?'],
+    a: ['কারো কার্ডে তারকা (★) চাপ দিন। পছন্দের তালিকা আপডেট ট্যাবে থাকবে — সেখান থেকে কল/কপি করা যাবে।',
+        'Tap the star on a person\'s card. Your favourites live in the Update tab — call or copy from there.'] },
+  { q: ['নিজের ছবি কিভাবে দেবো?', 'How do I add my photo?'],
+    a: ['আপডেট ট্যাবে নিজের প্রোফাইলে ছবি আপলোড করুন। ছবি সবার ফোনে দেখাবে। বদলানো বা মুছে ফেলাও যাবে।',
+        'Upload your photo from your profile in the Update tab. It shows on everyone\'s phone; you can change or remove it.'] },
+  { q: ['আমার তথ্য ভুল আছে, বদলাবো কিভাবে?', 'My information is wrong — how do I fix it?'],
+    a: ['নিজের তথ্য নিজে বদলানো যায় না। আপডেট ট্যাবে "তথ্য পরিবর্তনের জন্য ডেভেলপারকে জানান" চাপ দিয়ে জানান।',
+        'You cannot edit your own information. Tap "Tell the developer to change information" in the Update tab.'] },
+  { q: ['আবহাওয়ার খবর কোথায় পাবো?', 'Where is the weather news?'],
+    a: ['প্রতিদিন হোমে স্যারের আবহাওয়া কার্ড আসবে — বার, আবহাওয়া আর কি মালামাল নেবেন। না চাইলে আপডেট ট্যাব থেকে বন্ধ করুন।',
+        'A daily weather card on Home says the weekday, weather and what kit to take. Turn it off in the Update tab.'] },
+  { q: ['নোটিফিকেশন কোথায় দেখবো?', 'Where do I see notifications?'],
+    a: ['আপডেট ট্যাবে নোটিফিকেশন আছে। নতুন থাকলে আপডেট আইকনে লাল সংখ্যা দেখাবে।',
+        'Notifications are in the Update tab. A red count on the Update icon means new ones.'] },
+  { q: ['নতুন তথ্য কিভাবে আনবো?', 'How do I get new information?'],
+    a: ['পেজটা আঙুল দিয়ে নিচে টেনে ছেড়ে দিন — নতুন তথ্য এসে যাবে।',
+        'Pull the page down and release — new information will load.'] },
+  { q: ['তথ্য কপি কিভাবে করবো?', 'How do I copy information?'],
+    a: ['কারো কার্ড চেপে ধরে রাখুন — তথ্য কপি, নম্বর কপি, কল, WhatsApp আসবে। কপি বাটন দিয়েও পুরো তথ্য কপি হয়।',
+        'Press and hold a card — copy info, copy number, call, WhatsApp. The copy button copies full info too.'] },
+  { q: ['ইন্টারনেট না থাকলে চলবে?', 'Does it work without internet?'],
+    a: ['হ্যাঁ। আগের তথ্য ফোনে থাকে, খোঁজা ও কল চলবে। নতুন তথ্য আনতে ইন্টারনেট লাগবে।',
+        'Yes. Saved information stays on the phone for search and calls. Internet is needed for new information.'] },
+  { q: ['অ্যাপ আপডেট কিভাবে করবো?', 'How do I update the app?'],
+    a: ['আপডেট ট্যাবে নতুন সংস্করণ থাকলে জানাবে। ওয়েব অ্যাপ নিজে নিজে নতুন হয়ে যায় — পেজ আবার খুললেই হবে।',
+        'The Update tab tells you about new versions. The web app refreshes itself when reopened.'] },
+  { q: ['ভাষা আর থিম (রং) কিভাবে বদলাবো?', 'How do I change language and theme?'],
+    a: ['আপডেট ট্যাবে বাংলা/English আর Light/Dark বেছে নিন।',
+        'Choose Bengali/English and Light/Dark in the Update tab.'] },
+  { q: ['সমস্যা হলে কাকে জানাবো?', 'Who do I tell if there is a problem?'],
+    a: ['উপরে ডেভেলপারের ছবিতে চাপ দিয়ে মেসেজ বা WhatsApp করুন।',
+        'Tap the developer photo at the top to message or WhatsApp.'] }
+];
+function manualQaFor(lang) {
+  const i = normalizeLang(lang) === 'en' ? 1 : 0;
+  return MANUAL_QA.map((item) => ({ q: item.q[i], a: item.a[i] }));
+}
+function highlightMatch(text, query) {
+  const raw = String(text == null ? '' : text);
+  const q = String(query == null ? '' : query).trim();
+  if (!raw || q.length < 2) return escapeAttrText(raw);
+  const norm = (s) => normalizeSearchText(normalizeDigits(s).toLowerCase());
+  const hay = norm(raw);
+  const needle = norm(q);
+  if (!needle || hay.length !== raw.length) return escapeAttrText(raw);
+  const idx = hay.indexOf(needle);
+  if (idx < 0) return escapeAttrText(raw);
+  return escapeAttrText(raw.slice(0, idx)) + '<mark class="match-hl">' +
+    escapeAttrText(raw.slice(idx, idx + needle.length)) + '</mark>' +
+    escapeAttrText(raw.slice(idx + needle.length));
+}
+function whatsappNumber(phone) {
+  const d = digitsOnly(phone);
+  if (!d) return '';
+  if (d.startsWith('880')) return d;
+  if (d.startsWith('01')) return '88' + d;
+  if (d.startsWith('1') && d.length === 10) return '880' + d;
+  return d;
+}
+function longPressAttrs(name, phone, info) {
+  return ' data-lp-name="' + escapeAttrText(name || '') + '"' +
+    ' data-lp-phone="' + escapeAttrText(phone || '') + '"' +
+    ' data-lp-info="' + escapeAttrText(info || '') + '"';
+}
+function lpCopy(text) {
+  const en = (() => {
+    try { return localStorage.getItem('pomeast_lang_v1') === 'en'; }
+    catch (e) { return false; }
+  })();
+  const done = () => {
+    const toastEl = document.getElementById('toast');
+    if (toastEl) {
+      toastEl.textContent = en ? 'Copied' : 'কপি হয়েছে';
+      toastEl.classList.add('show');
+      setTimeout(() => toastEl.classList.remove('show'), 2200);
+    }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => {});
+  }
+}
+let lpTimer = null;
+let lpTarget = null;
+let lpFiredAt = 0;
+function closeLongPressMenu() {
+  const menu = document.getElementById('lp-menu');
+  if (!menu || menu.hidden) return;
+  menu.classList.add('closing');
+  setTimeout(() => {
+    menu.hidden = true;
+    menu.classList.remove('closing');
+  }, 160);
+}
+function openLongPressMenu(data) {
+  const menu = document.getElementById('lp-menu');
+  if (!menu) return;
+  menu.dataset.lpPhone = data.phone || '';
+  menu.dataset.lpInfo = data.info || '';
+  const title = document.getElementById('lp-title');
+  if (title) title.textContent = [data.name, data.phone].filter(Boolean).join(' · ');
+  menu.querySelectorAll('[data-lp-action]').forEach((btn) => {
+    const act = btn.dataset.lpAction;
+    btn.disabled = (act !== 'copy-info' && !data.phone) ||
+      (act === 'copy-info' && !data.info);
+  });
+  menu.hidden = false;
+}
+function bindLongPress() {
+  const main = document.getElementById('main');
+  if (!main || main.dataset.lpBound) return;
+  main.dataset.lpBound = '1';
+  const cancel = () => {
+    if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    lpTarget = null;
+  };
+  const start = (e) => {
+    const el = e.target && e.target.closest
+      ? e.target.closest('[data-lp-phone],[data-lp-info]') : null;
+    if (!el) return;
+    if (e.target.closest('input, textarea, select')) return;
+    cancel();
+    lpTarget = el;
+    const sx = e.touches ? e.touches[0].clientX : e.clientX;
+    const sy = e.touches ? e.touches[0].clientY : e.clientY;
+    lpTimer = setTimeout(() => {
+      lpTimer = null;
+      lpFiredAt = Date.now();
+      openLongPressMenu({
+        name: el.dataset.lpName || '',
+        phone: el.dataset.lpPhone || '',
+        info: el.dataset.lpInfo || ''
+      });
+    }, 550);
+    lpTarget._lpStart = { x: sx, y: sy };
+  };
+  const move = (e) => {
+    if (!lpTimer || !lpTarget || !lpTarget._lpStart) return;
+    const cx = e.touches ? e.touches[0].clientX : e.clientX;
+    const cy = e.touches ? e.touches[0].clientY : e.clientY;
+    if (Math.abs(cx - lpTarget._lpStart.x) > 12 ||
+        Math.abs(cy - lpTarget._lpStart.y) > 12) cancel();
+  };
+  main.addEventListener('touchstart', start, { passive: true });
+  main.addEventListener('touchmove', move, { passive: true });
+  main.addEventListener('touchend', cancel);
+  main.addEventListener('touchcancel', cancel);
+  main.addEventListener('mousedown', start);
+  main.addEventListener('mousemove', move);
+  main.addEventListener('mouseup', cancel);
+  main.addEventListener('contextmenu', (e) => {
+    if (e.target.closest && e.target.closest('[data-lp-phone],[data-lp-info]')) {
+      e.preventDefault();
+    }
+  });
+  /* A fired long-press must not also trigger the plain tap. */
+  main.addEventListener('click', (e) => {
+    if (Date.now() - lpFiredAt < 700 &&
+        !(e.target.closest && e.target.closest('#lp-menu'))) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+  const menu = document.getElementById('lp-menu');
+  if (menu && !menu.dataset.bound) {
+    menu.dataset.bound = '1';
+    menu.addEventListener('click', (e) => {
+      if (e.target === menu) { closeLongPressMenu(); return; }
+      const btn = e.target.closest('[data-lp-action]');
+      if (!btn || btn.disabled) return;
+      const phone = menu.dataset.lpPhone || '';
+      const info = menu.dataset.lpInfo || '';
+      const act = btn.dataset.lpAction;
+      closeLongPressMenu();
+      if (act === 'copy-info') lpCopy(info);
+      else if (act === 'copy-number') lpCopy(phone);
+      else if (act === 'call' && phone) window.location.href = 'tel:' + phone;
+      else if (act === 'whatsapp' && phone) {
+        window.open('https://wa.me/' + whatsappNumber(phone), '_blank');
+      }
+    });
+  }
+}
+function bindListEndBounce() {
+  if (document.body.dataset.endBounceBound) return;
+  document.body.dataset.endBounceBound = '1';
+  let lastY = window.scrollY || 0;
+  let cooling = false;
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const down = y > lastY;
+    lastY = y;
+    if (!down || cooling || max <= 0 || y < max - 2) return;
+    cooling = true;
+    const main = document.getElementById('main');
+    if (main) {
+      main.classList.remove('list-end-bounce');
+      void main.offsetWidth;
+      main.classList.add('list-end-bounce');
+      setTimeout(() => main.classList.remove('list-end-bounce'), 500);
+    }
+    setTimeout(() => { cooling = false; }, 900);
+  }, { passive: true });
+}
+function bindBackToTop() {
+  const btn = document.getElementById('back-to-top');
+  if (!btn || btn.dataset.bound) return;
+  btn.dataset.bound = '1';
+  const update = () => {
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    btn.classList.toggle('show', y > 600);
+  };
+  window.addEventListener('scroll', update, { passive: true });
+  update();
+  btn.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+}
+/* Header shrink decision (web v51): scroll down past 90 compacts,
+   scroll up or near top restores; hysteresis avoids jitter. */
+function headerCompactState(scrollY, lastY, compact) {
+  const y = Number(scrollY) || 0;
+  const dy = y - (Number(lastY) || 0);
+  if (y <= 40) return false;
+  if (dy > 6 && y > 90) return true;
+  if (dy < -6) return false;
+  return Boolean(compact);
+}
+function bindHeaderShrink() {
+  const bar = document.querySelector('.topbar');
+  if (!bar || bar.dataset.shrinkBound) return;
+  bar.dataset.shrinkBound = '1';
+  let lastY = window.scrollY || 0;
+  let compact = false;
+  window.addEventListener('scroll', () => {
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    compact = headerCompactState(y, lastY, compact);
+    lastY = y;
+    bar.classList.toggle('compact', compact);
+  }, { passive: true });
+}
+/* Pull-to-refresh decision (web v51): only a clearly vertical pull
+   at the very top of a main screen arms a refresh; everything else
+   is normal scroll / horizontal swipe. */
+const PULL_REFRESH_THRESHOLD = 72;
+function pullRefreshDecision(opts) {
+  const o = opts || {};
+  const views = ['home', 'phonebook', 'manage', 'standby', 'search',
+    'gallery'];
+  if (!views.includes(o.view)) return 'ignore';
+  if ((Number(o.scrollTop) || 0) > 0) return 'ignore';
+  const dy = Number(o.dy) || 0;
+  const dx = Number(o.dx) || 0;
+  if (dy <= 8 || dy < Math.abs(dx) * 1.5) return 'ignore';
+  return dy >= PULL_REFRESH_THRESHOLD ? 'refresh' : 'pull';
 }
 /* --- Standby list parsing (AI entries + local fallback) --- */
 const STANDBY_LABEL_WORDS = new Set([
@@ -1620,6 +2248,14 @@ const APPLICATIONS_FALLBACK = [
     extra: 'ছুটিকালীন ঠিকানা: {leaveAddress}\nছুটিকালীন মোবাইল: {leaveMobile}'
   }
 ];
+/* AI আবেদন (web v51): a synthetic template living beside the five
+   Sheet applications. It reuses the same form/preview/PDF flow; the
+   subject/body come from the ai_application server action and stay
+   fully editable. Never written to the Sheet. */
+const AI_APPLICATION_TEMPLATE = {
+  id: 'ai-abedon', title: 'AI আবেদন', subject: '', body: '',
+  attachments: [], extra: ''
+};
 const APPLICATION_SUBTITLES_EN = {
   'ration-uttolon': 'Permission to draw arrears ration',
   'strir-ration': 'Family ration including wife',
@@ -2804,6 +3440,60 @@ owner_dashboard_title: 'Live Dashboard',
     ai_standby_done: 'স্ট্যান্ডবাই লিস্টে যোগ হয়েছে — এখন Save করতে পারবেন।',
     ai_standby_mismatch: 'নাম মেলেনি, কং নম্বর ধরে নেওয়া হয়েছে',
     ai_standby_ambiguous: 'একই নামে একাধিক জন — সঠিক জন বেছে নিন',
+    voice_search: 'ভয়েস সার্চ', voice_listening: 'শুনছি… বলুন',
+    voice_unsupported: 'এই ব্রাউজারে ভয়েস সার্চ চলবে না। লিখে খুঁজুন।',
+    voice_denied: 'মাইক্রোফোনের অনুমতি পাওয়া যায়নি। লিখে খুঁজুন।',
+    voice_no_speech: 'কিছু শোনা যায়নি। আবার বলুন বা লিখে খুঁজুন।',
+    ai_abedon_title: 'AI আবেদন',
+    ai_abedon_sub: 'সহজ কথায় কারণ লিখুন, AI আনুষ্ঠানিক আবেদন সাজিয়ে দেবে',
+    ai_abedon_type: 'আবেদনের ধরন', ai_abedon_general: 'সাধারণ আবেদন',
+    ai_abedon_reason: 'কারণটা সহজ কথায় লিখুন',
+    ai_abedon_reason_ph: 'যেমন: বাবা অসুস্থ, বাড়ি যেতে ৩ দিনের ছুটি লাগবে',
+    ai_abedon_draft_btn: 'AI দিয়ে আবেদন সাজান',
+    ai_abedon_working: 'AI আবেদন সাজাচ্ছে…',
+    ai_abedon_retry: 'আবার চেষ্টা করুন',
+    ai_abedon_need_reason: 'আগে কারণটা সহজ কথায় লিখুন।',
+    ai_abedon_failed: 'AI এখন আবেদন সাজাতে পারছে না। একটু পরে আবার চেষ্টা করুন — সাধারণ আবেদনগুলো আগের মতোই চলবে।',
+    ai_abedon_done: 'আবেদন সাজানো হয়েছে — দেখে ঠিক করে নিন, তারপর PDF/JPG/প্রিন্ট করুন।',
+    favourites_title: 'ফেভারিট', favourites_sub: 'তারকা দেওয়া সদস্যরা এখানে থাকবেন',
+    favourites_empty: 'এখনো কোনো ফেভারিট নেই। সদস্যের কার্ডে তারকা (★) চাপ দিলে তিনি এখানে যোগ হবেন।',
+    favourites_search_ph: 'ফেভারিটের মধ্যে খুঁজুন',
+    favourites_count: 'ফেভারিট: {n} জন',
+    favourite_add: 'ফেভারিটে যোগ করুন', favourite_remove: 'ফেভারিট থেকে বাদ দিন',
+    favourite_added: 'ফেভারিটে যোগ হয়েছে', favourite_removed: 'ফেভারিট থেকে বাদ দেওয়া হয়েছে',
+    weather_title: 'আজকের আবহাওয়া ও মালামাল',
+    weather_toggle_title: 'প্রতিদিনের আবহাওয়া',
+    weather_toggle_sub: 'সকালে আবহাওয়া ও সঙ্গে নেওয়ার মালামাল জানাবে',
+    weather_on: 'চালু', weather_off: 'বন্ধ',
+    weather_dismiss: 'আজকের জন্য বন্ধ করুন',
+    kit_raincoat: 'রেইনকোট', kit_umbrella: 'ছাতা',
+    kit_extra_socks: 'অতিরিক্ত মোজা', kit_reflective_vest: 'রিফ্লেক্টিভ ভেস্ট',
+    kit_warm_clothes: 'গরম কাপড়/জ্যাকেট', kit_water_bottle: 'পানির বোতল',
+    kit_normal_kit: 'স্বাভাবিক মালামাল',
+    profile_title: 'আমার প্রোফাইল',
+    profile_photo_upload: 'প্রোফাইল ছবি দিন',
+    profile_photo_change: 'ছবি বদলান',
+    profile_photo_remove: 'ছবি মুছুন',
+    profile_photo_confirm: 'এই ছবিটাই সবার ফোনে দেখাবে — নিশ্চিত করুন',
+    profile_photo_cancel: 'বাতিল',
+    profile_photo_working: 'ছবি পাঠানো হচ্ছে…',
+    profile_photo_done: 'প্রোফাইল ছবি সবার ফোনে দেখাবে।',
+    profile_photo_removed: 'প্রোফাইল ছবি মুছে ফেলা হয়েছে।',
+    profile_photo_failed: 'ছবি পাঠানো যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।',
+    profile_photo_not_live: 'ছবি আপলোড এখনো চালু হয়নি। একটু পরে আবার চেষ্টা করুন।',
+    photo_wrong_type: 'এটা ছবির ফাইল নয়। একটি ছবি বেছে নিন।',
+    photo_too_large: 'ছবিটা অনেক বড়। ছোট একটি ছবি বেছে নিন।',
+    profile_info_lock: 'নাম, নম্বরসহ তথ্য নিজে বদলানো যাবে না।',
+    profile_info_dev: 'তথ্য পরিবর্তনের জন্য ডেভেলপারকে জানান',
+    owner_photos_title: 'প্রোফাইল ছবি',
+    owner_photos_sub: 'কারো ছবি মুছুন',
+    owner_photos_empty: 'কেউ এখনো প্রোফাইল ছবি দেননি।',
+    owner_photo_remove: 'ছবি মুছুন',
+    pull_refreshing: 'নতুন তথ্য আনা হচ্ছে…',
+    pull_release: 'ছেড়ে দিন, নতুন তথ্য আসবে',
+    pull_done: 'নতুন তথ্য এসেছে',
+    pull_offline: 'ইন্টারনেট নেই — আগের তথ্যই দেখানো হচ্ছে',
+    back_to_top: 'উপরে যান',
   },
   en: {
     sub_home: 'Home', sub_dialer: 'Dialer', sub_standby: 'Standby List', sub_search: 'Search',
@@ -3080,6 +3770,60 @@ owner_dashboard_title: 'Live Dashboard',
     ai_standby_done: 'Added to the standby list — you can Save it now.',
     ai_standby_mismatch: 'Name did not match; taken by constable number',
     ai_standby_ambiguous: 'More than one person with this name — pick the right one',
+    voice_search: 'Voice search', voice_listening: 'Listening… speak now',
+    voice_unsupported: 'Voice search does not work in this browser. Please type to search.',
+    voice_denied: 'Microphone permission was not given. Please type to search.',
+    voice_no_speech: 'Nothing was heard. Please speak again or type to search.',
+    ai_abedon_title: 'AI Application',
+    ai_abedon_sub: 'Write the reason in simple words; AI drafts the formal application',
+    ai_abedon_type: 'Application type', ai_abedon_general: 'General application',
+    ai_abedon_reason: 'Write the reason in simple words',
+    ai_abedon_reason_ph: 'e.g. My father is ill; I need 3 days of leave to go home',
+    ai_abedon_draft_btn: 'Draft with AI',
+    ai_abedon_working: 'AI is drafting the application…',
+    ai_abedon_retry: 'Try again',
+    ai_abedon_need_reason: 'Please write the reason in simple words first.',
+    ai_abedon_failed: 'AI cannot draft the application right now. Please try again a little later — the normal applications still work as before.',
+    ai_abedon_done: 'Draft ready — check and edit it, then download PDF/JPG or print.',
+    favourites_title: 'Favourites', favourites_sub: 'Members you starred will stay here',
+    favourites_empty: 'No favourites yet. Tap the star (★) on a member card and they will be added here.',
+    favourites_search_ph: 'Search within favourites',
+    favourites_count: 'Favourites: {n}',
+    favourite_add: 'Add to favourites', favourite_remove: 'Remove from favourites',
+    favourite_added: 'Added to favourites', favourite_removed: 'Removed from favourites',
+    weather_title: "Today's weather & kit",
+    weather_toggle_title: 'Daily weather',
+    weather_toggle_sub: 'Morning weather and what kit to take',
+    weather_on: 'On', weather_off: 'Off',
+    weather_dismiss: 'Dismiss for today',
+    kit_raincoat: 'raincoat', kit_umbrella: 'umbrella',
+    kit_extra_socks: 'extra socks', kit_reflective_vest: 'reflective vest',
+    kit_warm_clothes: 'warm clothes/jacket', kit_water_bottle: 'water bottle',
+    kit_normal_kit: 'normal kit',
+    profile_title: 'My profile',
+    profile_photo_upload: 'Add profile photo',
+    profile_photo_change: 'Change photo',
+    profile_photo_remove: 'Remove photo',
+    profile_photo_confirm: 'This photo will show on everyone\'s phone — confirm',
+    profile_photo_cancel: 'Cancel',
+    profile_photo_working: 'Sending photo…',
+    profile_photo_done: 'Your profile photo will now show on everyone\'s phone.',
+    profile_photo_removed: 'Profile photo removed.',
+    profile_photo_failed: 'Photo could not be sent. Check internet and try again.',
+    profile_photo_not_live: 'Photo upload is not live yet. Please try again a little later.',
+    photo_wrong_type: 'That is not an image file. Please choose a photo.',
+    photo_too_large: 'That photo is too large. Please choose a smaller photo.',
+    profile_info_lock: 'Name, numbers and other information cannot be changed by yourself.',
+    profile_info_dev: 'To change information, contact the developer',
+    owner_photos_title: 'Profile photos',
+    owner_photos_sub: 'Remove someone\'s photo',
+    owner_photos_empty: 'Nobody has added a profile photo yet.',
+    owner_photo_remove: 'Remove photo',
+    pull_refreshing: 'Fetching new information…',
+    pull_release: 'Release to refresh',
+    pull_done: 'New information arrived',
+    pull_offline: 'No internet — showing previous information',
+    back_to_top: 'Back to top',
   }
 };
 const EMERGENCY_CATEGORY_EN = {
@@ -3504,6 +4248,16 @@ if (typeof module !== 'undefined' && module.exports) {
     shouldUseAiSearch, normalizeSearchHistory, addSearchHistory,
     searchHistorySuggestions, detectPersonInfoQuery, normalizeAiChat,
     addAiChatMessage, parseStandbyTextLocal, normalizeStandbyEntries,
+    voiceLangFor, voiceTranscriptFromEvent, FAVOURITES_KEY, favouritesKey,
+    normalizeFavourites, toggleFavourite, favouriteMembers,
+    normalizeAiApplicationDraft, AI_APPLICATION_TEMPLATE,
+    WEATHER_LAT, WEATHER_LON, WEATHER_ENABLED_KEY, WEATHER_DISMISS_KEY,
+    dhakaParts, dhakaWeekday, weatherConditionLabel, weatherKitKeys,
+    parseOpenMeteo, formatWeatherMessage, weatherIconVariant, weatherIconHtml,
+    PROFILE_PHOTOS_KEY, PROFILE_PHOTO_MAX_PX, PROFILE_PHOTO_TARGET_BYTES,
+    normalizeProfilePhotos, profilePhotoUrl, memberAvatarHtml,
+    photoCropSize, dataUrlBytes, validatePhotoFile,
+    PULL_REFRESH_THRESHOLD, pullRefreshDecision, nameSkeleton, whatsappNumber, headerCompactState, highlightMatch, MANUAL_QA, manualQaFor,
     matchStandbyEntries, analyzeStandbyInput, mergeStandbyPreview, textTokenHit };
 }
 
@@ -3531,6 +4285,12 @@ if (typeof document !== 'undefined') {
       qa: { open: false, loading: false, chat: [] },
       standby: { loading: false, preview: null }
     },
+    favourites: { list: [], open: false, query: '' },
+    voice: { recognition: null, kind: null },
+    weather: { loaded: false, data: null },
+    profilePhotos: { map: {}, loaded: false },
+    photoUpload: { dataUrl: '', busy: false },
+    refreshing: false,
     session: null
   };
   function readPref(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
@@ -3548,8 +4308,14 @@ if (typeof document !== 'undefined') {
     if (mc) mc.setAttribute('content', state.theme === 'light' ? '#F7F9FF' : '#151730');
   }
   function setTheme(th) {
-    state.theme = normalizeTheme(th);
+    const next = normalizeTheme(th);
+    const changed = next !== state.theme;
+    state.theme = next;
     try { localStorage.setItem(THEME_KEY, state.theme); } catch (e) {}
+    if (changed) {
+      document.documentElement.classList.add('theme-anim');
+      setTimeout(() => document.documentElement.classList.remove('theme-anim'), 380);
+    }
     applyTheme();
   }
   function subtitleFor(view) { return L('sub_' + String(view || 'home').replace('-', '_')); }
@@ -3568,11 +4334,13 @@ if (typeof document !== 'undefined') {
     const netLabel = $('net-label');
     if (netLabel) netLabel.textContent = (typeof navigator === 'undefined' || navigator.onLine !== false) ? L('online') : L('offline');
     applyTexts();
+    if (typeof renderManual === 'function') renderManual();
     renderFilters();
     renderAll();
     renderPhonebook();
     renderSessionArea();
     renderAiChrome();
+    renderWeatherCard();
     renderAiQa();
     renderAiStandbyPreview();
     renderAiSuggestions('member');
@@ -4399,13 +5167,645 @@ if (typeof document !== 'undefined') {
       });
     });
   }
+  /* ----- profile photos (web v51) -----
+     Own photo only: upload/change/remove from the আপডেট-tab profile
+     card; it then shows everywhere a member avatar fits. Member
+     information stays locked — the card points to the existing
+     Developer message flow. Compressed on-device (max 320px JPEG,
+     target <60KB), preview + confirm, cached for offline. */
+  function memberAvatar(m, sizeClass) {
+    return memberAvatarHtml(m, sizeClass, state.profilePhotos.map);
+  }
+  function loadCachedProfilePhotos() {
+    try {
+      state.profilePhotos.map = normalizeProfilePhotos(
+        JSON.parse(localStorage.getItem(PROFILE_PHOTOS_KEY) || '{}'));
+    } catch (e) { state.profilePhotos.map = {}; }
+  }
+  function cacheProfilePhotos() {
+    try {
+      localStorage.setItem(PROFILE_PHOTOS_KEY,
+        JSON.stringify(state.profilePhotos.map));
+    } catch (e) {}
+  }
+  function refreshPhotoSurfaces() {
+    renderMembers();
+    renderDialer();
+    renderFavourites();
+    renderStandby();
+    renderSavedStandbyLists();
+    renderProfileCard();
+    renderOwnerPhotos();
+  }
+  async function syncProfilePhotos() {
+    const url = ownerBackendUrl();
+    if (!url) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+      const res = await fetch(url + '?a=profile_photo_list',
+        { cache: 'no-store' });
+      const data = await res.json();
+      if (data && data.ok && Array.isArray(data.photos)) {
+        state.profilePhotos.map = normalizeProfilePhotos(data.photos);
+        state.profilePhotos.loaded = true;
+        cacheProfilePhotos();
+        refreshPhotoSurfaces();
+      }
+      /* Endpoint not live yet: cached/default avatars stay, no error. */
+    } catch (e) { /* offline: cached/default avatars stay */ }
+  }
+  function ownMember() {
+    if (!state.session) return null;
+    return findMemberByBrush(state.data.members, state.session.brush) || {
+      brush: state.session.brush, fullName: state.session.name || '',
+      rank: 'কং', comp: '', phones: []
+    };
+  }
+  function renderProfileCard() {
+    const card = $('profile-card');
+    if (!card) return;
+    const sess = state.session;
+    card.hidden = !sess;
+    if (!sess) {
+      const tb = $('notif-tab-badge');
+      if (tb) tb.hidden = true;
+      return;
+    }
+    const me = ownMember();
+    $('profile-avatar').innerHTML = memberAvatar(me, 'avatar-lg');
+    $('profile-name').textContent = me.fullName || sess.name || '';
+    $('profile-sub').textContent = [
+      L('session_rank_brush', { brush: D(sess.brush) }),
+      me.comp ? companyDisplay(me.comp) : ''
+    ].filter(Boolean).join(' · ');
+    const hasPhoto = Boolean(profilePhotoUrl(
+      state.profilePhotos.map, sess.brush));
+    $('profile-photo-upload').textContent =
+      L(hasPhoto ? 'profile_photo_change' : 'profile_photo_upload');
+    $('profile-photo-remove').hidden = !hasPhoto;
+  }
+  function profilePhotoStatus(text, isError) {
+    const el = $('profile-photo-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('error', Boolean(isError));
+  }
+  /* Resize/center-crop to max 320px JPEG, stepping quality down
+     until under the 60KB target (best effort, never throws). */
+  async function compressProfilePhoto(file) {
+    const bitmap = typeof createImageBitmap === 'function'
+      ? await createImageBitmap(file)
+      : await new Promise((resolve, reject) => {
+          const img = new Image();
+          const objectUrl = URL.createObjectURL(file);
+          img.onload = () => { URL.revokeObjectURL(objectUrl); resolve(img); };
+          img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('bad image'));
+          };
+          img.src = objectUrl;
+        });
+    const width = bitmap.width || bitmap.naturalWidth;
+    const height = bitmap.height || bitmap.naturalHeight;
+    const crop = photoCropSize(width, height, PROFILE_PHOTO_MAX_PX);
+    if (!crop.out) throw new Error('bad image');
+    const canvas = document.createElement('canvas');
+    canvas.width = crop.out;
+    canvas.height = crop.out;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bitmap, crop.sx, crop.sy, crop.side, crop.side,
+      0, 0, crop.out, crop.out);
+    if (bitmap.close) bitmap.close();
+    let dataUrl = '';
+    for (const quality of [0.82, 0.7, 0.55, 0.42]) {
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+      if (dataUrlBytes(dataUrl) <= PROFILE_PHOTO_TARGET_BYTES) break;
+    }
+    return dataUrl;
+  }
+  async function onProfilePhotoChosen(file) {
+    const invalid = validatePhotoFile(file);
+    if (invalid) { profilePhotoStatus(L(invalid), true); return; }
+    try {
+      const dataUrl = await compressProfilePhoto(file);
+      state.photoUpload.dataUrl = dataUrl;
+      $('profile-photo-preview-img').src = dataUrl;
+      $('profile-photo-preview').hidden = false;
+      profilePhotoStatus('', false);
+    } catch (e) {
+      profilePhotoStatus(L('photo_wrong_type'), true);
+    }
+  }
+  async function profilePhotoRequest(body) {
+    const url = ownerBackendUrl();
+    if (!url) return { ok: false, error: 'not_connected' };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { ok: false, error: 'offline' };
+    }
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify(body),
+        cache: 'no-store'
+      });
+      const data = await res.json();
+      return data && typeof data === 'object'
+        ? data : { ok: false, error: 'bad_response' };
+    } catch (e) { return { ok: false, error: 'network' }; }
+  }
+  function profilePhotoErrorText(data) {
+    if (data && (data.error === 'bad_action' ||
+        data.error === 'not_connected')) {
+      return L('profile_photo_not_live');
+    }
+    if (data && data.message_bn && state.lang === 'bn') {
+      return String(data.message_bn);
+    }
+    return L('profile_photo_failed');
+  }
+  async function confirmProfilePhoto() {
+    const sess = state.session;
+    const dataUrl = state.photoUpload.dataUrl;
+    if (!sess || !dataUrl || state.photoUpload.busy) return;
+    state.photoUpload.busy = true;
+    const btn = $('profile-photo-confirm');
+    if (btn) btn.disabled = true;
+    profilePhotoStatus(L('profile_photo_working'), false);
+    const data = await profilePhotoRequest({
+      action: 'profile_photo_set',
+      brush: digitsOnly(sess.brush),
+      mobile: digitsOnly(sess.number || ''),
+      image: dataUrl
+    });
+    state.photoUpload.busy = false;
+    if (btn) btn.disabled = false;
+    if (data && data.ok && data.url) {
+      const brush = digitsOnly(sess.brush).replace(/^0+/, '');
+      state.profilePhotos.map[brush] = {
+        url: data.url, updatedAt: data.updated_at || ''
+      };
+      cacheProfilePhotos();
+      state.photoUpload.dataUrl = '';
+      $('profile-photo-preview').hidden = true;
+      profilePhotoStatus(L('profile_photo_done'), false);
+      refreshPhotoSurfaces();
+      return;
+    }
+    /* Preview stays so the member can simply retry. */
+    profilePhotoStatus(profilePhotoErrorText(data), true);
+  }
+  async function removeProfilePhoto(targetBrush, asOwner) {
+    const sess = state.session;
+    if (!sess) return;
+    const body = asOwner
+      ? { action: 'profile_photo_remove', brush: digitsOnly(targetBrush),
+          k: OWNER_ADMIN_KEY, n: sess.number }
+      : { action: 'profile_photo_remove',
+          brush: digitsOnly(sess.brush),
+          mobile: digitsOnly(sess.number || '') };
+    const data = await profilePhotoRequest(body);
+    if (data && data.ok) {
+      const brush = digitsOnly(targetBrush || sess.brush).replace(/^0+/, '');
+      delete state.profilePhotos.map[brush];
+      cacheProfilePhotos();
+      profilePhotoStatus(L('profile_photo_removed'), false);
+      refreshPhotoSurfaces();
+      return;
+    }
+    profilePhotoStatus(profilePhotoErrorText(data), true);
+    if (asOwner) toast(profilePhotoErrorText(data));
+  }
+  function renderOwnerPhotos() {
+    const box = $('owner-photos-list');
+    if (!box || !isOwnerSession(state.session)) return;
+    const brushes = Object.keys(state.profilePhotos.map);
+    if (!brushes.length) {
+      box.innerHTML = '<p class="info-muted">' +
+        esc(L('owner_photos_empty')) + '</p>';
+      return;
+    }
+    box.innerHTML = brushes.map((brush) => {
+      const m = findMemberByBrush(state.data.members, brush) ||
+        { brush, fullName: '', rank: 'কং' };
+      return '<div class="owner-photo-row">' + memberAvatar(m) +
+        '<span class="compact-main"><span class="compact-name">' +
+        esc(m.fullName || L('no_name')) + '</span>' +
+        '<span class="compact-sub">' +
+        esc(L('session_rank_brush', { brush: D(brush) })) +
+        '</span></span>' +
+        '<button type="button" class="owner-news-btn danger" ' +
+        'data-owner-photo-remove="' + esc(brush) + '">' +
+        esc(L('owner_photo_remove')) + '</button></div>';
+    }).join('');
+    box.querySelectorAll('[data-owner-photo-remove]').forEach((el) => {
+      el.addEventListener('click', () =>
+        removeProfilePhoto(el.getAttribute('data-owner-photo-remove'), true));
+    });
+  }
+  /* ----- daily weather card (web v51) -----
+     On app open: today's Dhaka/Demra weather + kit on Home,
+     dismissible per day, toggle in the আপডেট tab. Open-Meteo free
+     no-key forecast at fixed coordinates — no location permission.
+     Offline/fetch failure still shows weekday + generic kit.
+     If notification permission is already granted, one system
+     notification per day may show while the page is open; a closed
+     browser cannot be pushed reliably from a static web app. */
+  function weatherEnabled() {
+    try { return localStorage.getItem(WEATHER_ENABLED_KEY) !== '0'; }
+    catch (e) { return true; }
+  }
+  function weatherDismissedToday() {
+    try {
+      return localStorage.getItem(WEATHER_DISMISS_KEY) ===
+        dhakaParts(new Date()).dateKey;
+    } catch (e) { return false; }
+  }
+  function renderWeatherToggle() {
+    const btn = $('weather-toggle');
+    if (!btn) return;
+    const on = weatherEnabled();
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.textContent = L(on ? 'weather_on' : 'weather_off');
+  }
+  function renderWeatherCard() {
+    const card = $('weather-card');
+    if (!card) return;
+    renderWeatherToggle();
+    if (!weatherEnabled() || weatherDismissedToday() ||
+        !state.weather.loaded) {
+      card.hidden = true;
+      return;
+    }
+    $('weather-message').textContent =
+      formatWeatherMessage(new Date(), state.weather.data, state.lang);
+    const icon = card.querySelector('.weather-icon');
+    if (icon) {
+      const variant = weatherIconVariant(state.weather.data);
+      icon.dataset.variant = variant;
+      icon.innerHTML = weatherIconHtml(variant);
+      if (typeof IntersectionObserver !== 'undefined' && !icon.__wxObserved) {
+        icon.__wxObserved = true;
+        new IntersectionObserver((entries) => {
+          entries.forEach((en) => icon.classList.toggle('wx-paused', !en.isIntersecting));
+        }).observe(icon);
+      }
+    }
+    card.hidden = false;
+  }
+  function maybeWeatherNotification() {
+    try {
+      if (!weatherEnabled() || weatherDismissedToday()) return;
+      if (typeof Notification === 'undefined' ||
+          Notification.permission !== 'granted') return;
+      const today = dhakaParts(new Date()).dateKey;
+      if (localStorage.getItem(WEATHER_NOTIFIED_KEY) === today) return;
+      new Notification(L('weather_title'), {
+        body: formatWeatherMessage(new Date(), state.weather.data, state.lang)
+      });
+      localStorage.setItem(WEATHER_NOTIFIED_KEY, today);
+    } catch (e) { /* notification is a bonus, never a crash */ }
+  }
+  async function loadWeatherCard(force) {
+    renderWeatherToggle();
+    if (!weatherEnabled() || weatherDismissedToday()) {
+      renderWeatherCard();
+      return;
+    }
+    const today = dhakaParts(new Date()).dateKey;
+    try {
+      const cached = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || 'null');
+      if (!force && cached && cached.dateKey === today && cached.weather) {
+        state.weather.data = cached.weather;
+        state.weather.loaded = true;
+        renderWeatherCard();
+        maybeWeatherNotification();
+        return;
+      }
+    } catch (e) {}
+    let weather = null;
+    try {
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        const url = 'https://api.open-meteo.com/v1/forecast?latitude=' +
+          WEATHER_LAT + '&longitude=' + WEATHER_LON +
+          '&current=temperature_2m,weather_code,wind_speed_10m' +
+          '&daily=weather_code,temperature_2m_max,temperature_2m_min,' +
+          'precipitation_probability_max,precipitation_sum' +
+          '&timezone=Asia%2FDhaka&forecast_days=1';
+        const res = await fetch(url, { cache: 'no-store' });
+        if (res && res.ok) weather = parseOpenMeteo(await res.json());
+      }
+    } catch (e) { weather = null; }
+    state.weather.data = weather; /* null = offline fallback message */
+    state.weather.loaded = true;
+    if (weather) {
+      try {
+        localStorage.setItem(WEATHER_CACHE_KEY,
+          JSON.stringify({ dateKey: today, weather }));
+      } catch (e) {}
+    }
+    renderWeatherCard();
+    maybeWeatherNotification();
+  }
+  /* ----- pull-to-refresh (web v51) -----
+     Pull down at the very top of a main list/home screen to sync
+     Sheet data + profile photos + notifications + weather. Normal
+     scroll is untouched: the gesture only arms at scrollTop 0 with
+     a clearly vertical pull, and horizontal tab swipe keeps its
+     own lock. No extra sync button is added. Cached data is kept
+     on failure/offline — the screen never blanks. */
+  const PULL_REFRESH_VIEWS = ['home', 'phonebook', 'manage', 'standby',
+    'search', 'gallery'];
+  let pullState = null;
+  function pullIndicator(show, text, spinning) {
+    const el = $('pull-refresh-indicator');
+    if (!el) return;
+    el.hidden = !show;
+    if (show) {
+      $('pull-refresh-text').textContent = text || '';
+      el.classList.toggle('spinning', Boolean(spinning));
+    }
+  }
+  async function refreshAllData() {
+    if (state.refreshing) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      toast(L('pull_offline'), 3500);
+      return;
+    }
+    state.refreshing = true;
+    pullIndicator(true, L('pull_refreshing'), true);
+    let outcome = 'failed';
+    try {
+      const results = await Promise.allSettled([
+        syncNow(true, { quiet: true }),
+        syncProfilePhotos(),
+        syncNotifications(),
+        loadWeatherCard(true),
+        loadStandbyLists()
+      ]);
+      outcome = results[0] && results[0].status === 'fulfilled'
+        ? results[0].value : 'failed';
+    } catch (e) { outcome = 'failed'; }
+    state.refreshing = false;
+    pullIndicator(false);
+    if (outcome === 'updated') toast(L('pull_done'));
+    else if (outcome === 'current') toast(L('data_current'));
+    else if (outcome === 'offline') toast(L('pull_offline'), 3500);
+    else toast(L('sync_failed'), 3500);
+  }
+  function pullStart(x, y, target) {
+    pullState = null;
+    if (!PULL_REFRESH_VIEWS.includes(state.view)) return;
+    if (anyOverlayOpen() || state.refreshing) return;
+    if (swipeBlockedTarget(target)) return;
+    if (target && target.closest &&
+        target.closest('button, a, input, textarea, select')) return;
+    const scrollTop = window.scrollY ||
+      document.documentElement.scrollTop || 0;
+    if (scrollTop > 0) return;
+    pullState = { x0: x, y0: y, dy: 0, armed: false };
+  }
+  function pullMove(x, y, event) {
+    if (!pullState) return;
+    const dx = x - pullState.x0;
+    const dy = y - pullState.y0;
+    pullState.dy = dy;
+    const decision = pullRefreshDecision({
+      dy, dx, scrollTop: window.scrollY ||
+        document.documentElement.scrollTop || 0,
+      view: state.view
+    });
+    if (decision === 'ignore') {
+      if (dy < -8 || Math.abs(dx) > 24) {
+        pullState = null;
+        pullIndicator(false);
+      }
+      return;
+    }
+    pullState.armed = decision === 'refresh';
+    if (event && event.preventDefault) event.preventDefault();
+    pullIndicator(true,
+      L(pullState.armed ? 'pull_release' : 'pull_refreshing'),
+      pullState.armed);
+  }
+  function pullEnd() {
+    if (!pullState) return;
+    const armed = pullState.armed;
+    pullState = null;
+    if (armed) refreshAllData();
+    else pullIndicator(false);
+  }
+  function bindPullRefresh() {
+    const main = $('main');
+    if (!main) return;
+    main.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches.length === 1) {
+        pullStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
+      }
+    }, { passive: true });
+    main.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches.length === 1) {
+        pullMove(e.touches[0].clientX, e.touches[0].clientY, e);
+      }
+    }, { passive: false });
+    main.addEventListener('touchend', pullEnd, { passive: true });
+    main.addEventListener('touchcancel', () => {
+      pullState = null;
+      pullIndicator(false);
+    }, { passive: true });
+    /* Desktop: mouse drag down from the top works the same way. */
+    main.addEventListener('mousedown', (e) => {
+      if (e.button === 0) pullStart(e.clientX, e.clientY, e.target);
+    });
+    main.addEventListener('mousemove', (e) => {
+      if (pullState && e.buttons === 1) pullMove(e.clientX, e.clientY, e);
+    });
+    main.addEventListener('mouseup', pullEnd);
+  }
+  /* ----- voice search (web v51) -----
+     Mic inside the same single search box (member + dialer). Web
+     Speech API, bn-BD first; recognised text lands in the box and
+     runs the exact same unified search (neat local instant, messy
+     auto-AI). Tap again cancels. Unsupported browsers keep a dimmed
+     mic that explains plainly on tap — never a crash. */
+  function voiceRecognitionCtor() {
+    if (typeof window === 'undefined') return null;
+    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  }
+  function micButton(kind) { return $(kind === 'dialer' ? 'dialer-mic' : 'member-mic'); }
+  function setVoiceListening(kind, on) {
+    const btn = micButton(kind);
+    if (btn) {
+      btn.classList.toggle('listening', Boolean(on));
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.setAttribute('aria-label', on ? L('voice_listening') : L('voice_search'));
+    }
+    if (on) toast(L('voice_listening'), 2500);
+  }
+  function applyVoiceQuery(kind, text) {
+    const q = String(text || '').trim();
+    if (!q) return;
+    if (kind === 'dialer') {
+      state.dialerQuery = q;
+      $('dialer-digits').value = q;
+      renderDialer();
+    } else {
+      state.memberQuery = q; state.memberShown = 60;
+      $('member-search').value = q;
+      $('member-search-clear').hidden = false;
+      renderMembers(); renderRecent();
+    }
+    pushRecent(q);
+  }
+  function stopVoiceSearch() {
+    const rec = state.voice.recognition;
+    const kind = state.voice.kind;
+    state.voice.recognition = null;
+    state.voice.kind = null;
+    if (kind) setVoiceListening(kind, false);
+    if (rec) { try { rec.stop(); } catch (e) {} }
+  }
+  function startVoiceSearch(kind) {
+    if (state.voice.recognition) { stopVoiceSearch(); return; }
+    const Ctor = voiceRecognitionCtor();
+    if (!Ctor) { toast(L('voice_unsupported'), 3500); return; }
+    let rec;
+    try { rec = new Ctor(); } catch (e) { toast(L('voice_unsupported'), 3500); return; }
+    rec.lang = voiceLangFor(state.lang);
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.continuous = false;
+    state.voice.recognition = rec;
+    state.voice.kind = kind;
+    rec.onresult = (event) => {
+      const text = voiceTranscriptFromEvent(event);
+      if (text) applyVoiceQuery(kind, text);
+    };
+    rec.onerror = (event) => {
+      const err = event && event.error ? String(event.error) : '';
+      if (err === 'not-allowed' || err === 'service-not-allowed') toast(L('voice_denied'), 3500);
+      else if (err !== 'aborted') toast(L('voice_no_speech'), 3000);
+    };
+    rec.onend = () => {
+      if (state.voice.recognition === rec) {
+        state.voice.recognition = null;
+        state.voice.kind = null;
+        setVoiceListening(kind, false);
+      }
+    };
+    setVoiceListening(kind, true);
+    try { rec.start(); } catch (e) {
+      state.voice.recognition = null; state.voice.kind = null;
+      setVoiceListening(kind, false);
+      toast(L('voice_unsupported'), 3500);
+    }
+  }
+  function refreshMicSupport() {
+    const supported = Boolean(voiceRecognitionCtor());
+    ['member', 'dialer'].forEach((kind) => {
+      const btn = micButton(kind);
+      if (btn) btn.classList.toggle('unsupported', !supported);
+    });
+  }
+  /* ----- favourites (web v51, আপডেট tab) -----
+     Brush numbers on this device only (localStorage), keyed per
+     logged-in brush; works offline. Star on member card / dialer
+     result toggles; the list lives in the আপডেট tab. */
+  function loadFavourites() {
+    try {
+      const raw = localStorage.getItem(favouritesKey(state.session && state.session.brush));
+      state.favourites.list = normalizeFavourites(JSON.parse(raw || '[]'));
+    } catch (e) { state.favourites.list = []; }
+    return state.favourites.list;
+  }
+  function saveFavourites() {
+    try {
+      localStorage.setItem(favouritesKey(state.session && state.session.brush),
+        JSON.stringify(normalizeFavourites(state.favourites.list)));
+    } catch (e) {}
+  }
+  function isFavourite(brush) {
+    return state.favourites.list.includes(digitsOnly(brush || ''));
+  }
+  function favStarButton(m) {
+    if (!m || !digitsOnly(m.brush)) return '';
+    const active = isFavourite(m.brush);
+    return `<button type="button" class="fav-star-btn${active ? ' active' : ''}" data-fav-brush="${esc(digitsOnly(m.brush))}" aria-pressed="${active ? 'true' : 'false'}" aria-label="${esc(L(active ? 'favourite_remove' : 'favourite_add'))}"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg></button>`;
+  }
+  function toggleFavouriteBrush(brush, el) {
+    const was = isFavourite(brush);
+    state.favourites.list = toggleFavourite(state.favourites.list, brush);
+    saveFavourites();
+    toast(L(was ? 'favourite_removed' : 'favourite_added'));
+    renderFavourites();
+    if (el) {
+      el.classList.remove('pop');
+      void el.offsetWidth;
+      el.classList.add('pop');
+      setTimeout(() => el.classList.remove('pop'), 500);
+    }
+    /* Refresh star states in place without losing scroll/search. */
+    document.querySelectorAll('[data-fav-brush]').forEach((el) => {
+      const active = isFavourite(el.getAttribute('data-fav-brush'));
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-pressed', active ? 'true' : 'false');
+      el.setAttribute('aria-label', L(active ? 'favourite_remove' : 'favourite_add'));
+    });
+  }
+  function bindFavStars(root) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('[data-fav-brush]').forEach((el) => {
+      if (el.__favBound) return;
+      el.__favBound = true;
+      el.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        toggleFavouriteBrush(el.getAttribute('data-fav-brush'), el);
+      });
+    });
+  }
+  function renderFavourites() {
+    const list = $('favourites-list');
+    if (!list) return;
+    const members = favouriteMembers(state.data.members, state.favourites.list,
+      state.favourites.query);
+    const sub = $('favourites-sub');
+    if (sub) sub.textContent = state.favourites.list.length
+      ? L('favourites_count', { n: D(state.favourites.list.length) })
+      : L('favourites_sub');
+    const search = $('favourites-search');
+    if (search) search.hidden = state.favourites.list.length <= 6;
+    const empty = $('favourites-empty');
+    if (empty) empty.hidden = members.length !== 0;
+    list.innerHTML = members.map((m) => {
+      const sub2 = [rankBrushLabel(m), m.comp, (m.phones || [])[0] || '']
+        .filter(Boolean).join(' · ');
+      const call = m.phones && m.phones.length
+        ? `<a class="call-circle" href="tel:${esc(m.phones[0])}" aria-label="${esc(L('aria_call'))}">${callSvg}</a>` : '';
+      return `<div class="fav-row"${longPressAttrs(m.fullName, (m.phones || [])[0] || '', formatMemberCopyInfo(m))}>${memberAvatar(m)}` +
+        `<button type="button" class="fav-row-main" data-fav-open="${esc(digitsOnly(m.brush))}">` +
+        `<span class="compact-name">${esc(m.fullName || L('no_name'))}</span>` +
+        `<span class="compact-sub">${esc(sub2)}</span></button>` +
+        `${copyInfoCircle(formatMemberCopyInfo(m))}${call}${favStarButton(m)}</div>`;
+    }).join('');
+    bindCopyButtons(list);
+    list.querySelectorAll('[data-fav-open]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const q = el.getAttribute('data-fav-open');
+        $('member-search').value = q;
+        state.memberQuery = q; state.memberShown = 60; state.memberFilter = 'ALL';
+        $('member-search-clear').hidden = !q;
+        renderFilters(); renderMembers();
+        goto('search');
+      });
+    });
+  }
   /* ----- AI transport (web v49) -----
      POST JSON as text/plain: Apps Script cannot answer a CORS
      preflight, so application/json would fail in the browser.
      Body carries ONLY the current query/pasted text plus brush/lang
      for rate limiting (anonymous device id only if brush absent).
      Member data and search history are never sent. */
-  async function aiRequest(action, query) {
+  async function aiRequest(action, query, extra) {
     const url = ownerBackendUrl();
     if (!url) return { ok: false, error: 'unavailable' };
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -4413,6 +5813,13 @@ if (typeof document !== 'undefined') {
     }
     const brush = state.session ? digitsOnly(state.session.brush || '') : '';
     const body = { action, query: String(query || ''), brush, lang: state.lang };
+    /* Extra fields are whitelisted by the caller (ai_application sends
+       only type + applicant name/company — never mobile/BP). */
+    if (extra && typeof extra === 'object') {
+      ['type', 'name', 'company'].forEach((k) => {
+        if (extra[k] != null) body[k] = String(extra[k]).slice(0, 120);
+      });
+    }
     if (!brush) body.device = statsDeviceId();
     try {
       const res = await fetch(url, {
@@ -4589,7 +5996,10 @@ if (typeof document !== 'undefined') {
       } else if (m.localQuery) {
         extra = `<button type="button" class="ai-qa-open-search" data-ai-open-search="${esc(m.localQuery)}">${esc(L('ai_qa_open_search'))}</button>`;
       }
-      return `<div class="ai-qa-msg ${m.role}${m.error ? ' error' : ''}">${esc(m.text)}${extra}</div>`;
+      const tw = m.role === 'ai' && state.ai.qa.twIndex === i &&
+        state.ai.qa.twCount < m.text.length;
+      const shown = tw ? m.text.slice(0, state.ai.qa.twCount) : m.text;
+      return `<div class="ai-qa-msg ${m.role}${m.error ? ' error' : ''}${tw ? ' typewriting' : ''}"${tw ? ` data-tw="1" aria-label="${esc(m.text)}" title="${esc(m.text)}"` : ''}>${esc(shown)}${tw ? '<span class="tw-caret" aria-hidden="true"></span>' : ''}${extra}</div>`;
     }).join('') + (state.ai.qa.loading
       ? `<div class="ai-qa-msg ai">${esc(L('ai_qa_thinking'))}</div>` : '');
     box.querySelectorAll('[data-ai-retry]').forEach((el) => {
@@ -4609,7 +6019,30 @@ if (typeof document !== 'undefined') {
         renderMembers();
       });
     });
+    box.querySelectorAll('[data-tw]').forEach((el) => {
+      el.addEventListener('click', () => finishTypewriter());
+    });
     box.scrollTop = box.scrollHeight;
+  }
+  function finishTypewriter() {
+    if (state.ai.qa.twTimer) clearInterval(state.ai.qa.twTimer);
+    state.ai.qa.twTimer = null;
+    state.ai.qa.twIndex = -1;
+    state.ai.qa.twCount = 0;
+    renderAiQa();
+  }
+  function startTypewriter(index, text) {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        !text || text.length < 24) return;
+    state.ai.qa.twIndex = index;
+    state.ai.qa.twCount = 0;
+    const step = Math.max(3, Math.ceil(text.length / 28)); /* done in ~0.7s */
+    state.ai.qa.twTimer = setInterval(() => {
+      state.ai.qa.twCount += step;
+      if (state.ai.qa.twCount >= text.length) { finishTypewriter(); return; }
+      renderAiQa();
+    }, 24);
+    renderAiQa();
   }
   async function askAiQa(rawQuestion, isRetry) {
     const q = String(rawQuestion || '').trim();
@@ -4650,6 +6083,9 @@ if (typeof document !== 'undefined') {
     }
     saveAiChat(state.ai.qa.chat);
     renderAiQa();
+    if (data && data.ok && String(data.answer || '').trim()) {
+      startTypewriter(state.ai.qa.chat.length - 1, String(data.answer).trim());
+    }
   }
   /* ----- AI standby list parsing ----- */
   function renderAiStandbyPreview() {
@@ -4663,7 +6099,7 @@ if (typeof document !== 'undefined') {
         const sub = [L('session_rank_brush', { brush: D(brushKey(e.member.brush)) }),
           e.member.comp || '', e.nameMismatch ? L('ai_standby_mismatch') : '']
           .filter(Boolean).join(' · ');
-        return `<div class="ai-standby-row"><span class="standby-serial">${esc(D(i + 1))}</span>` +
+        return `<div class="ai-standby-row"><span class="standby-serial">${esc(D(i + 1))}</span>${memberAvatar(e.member)}` +
           `<span class="ai-standby-main"><span class="ai-standby-name">${esc(e.member.fullName || '')}</span>` +
           `<span class="ai-standby-sub">${esc(sub)}</span></span>` +
           `<button type="button" class="ai-standby-remove" data-ai-sb-remove="${i}">${esc(L('ai_standby_remove'))}</button></div>`;
@@ -4845,6 +6281,7 @@ if (typeof document !== 'undefined') {
     return `<div class="phone-box"><div class="phone-box-label">${L('mobile_label')}</div>${rows}</div>`;
   }
   function bindCopyButtons(root) {
+    bindFavStars(root);
     root.querySelectorAll('[data-copy]').forEach((b) => {
       b.addEventListener('click', () => copyText(b.getAttribute('data-copy'), L('number_copied')));
     });
@@ -4864,9 +6301,9 @@ if (typeof document !== 'undefined') {
     const pair = rankAccentPair(m.rank);
     const badge = `<span class="rank-badge" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(rankBrushLabel(m))}</span>`;
     const batch = m.batchTag ? L('batch_prefix', { b: D(m.batchTag) }) : '';
-    return `<article class="card">
-      <div class="card-top">${policeAvatarHtml(m.rank, 'avatar-md')}${badge}<span class="card-brush">${esc(batch)}</span></div>
-      <h3 class="card-name">${esc(m.fullName || L('no_name'))}</h3>
+    return `<article class="card"${longPressAttrs(m.fullName, (m.phones || [])[0] || '', formatMemberCopyInfo(m))}>
+      <div class="card-top">${memberAvatar(m, 'avatar-md')}${badge}<span class="card-brush">${esc(batch)}</span>${favStarButton(m)}</div>
+      <h3 class="card-name">${highlightMatch(m.fullName || L('no_name'), state.memberQuery)}</h3>
       <div class="info-grid">
         ${infoCell(L('bp_label'), m.bp ? D(m.bp) : '')}
         ${infoCell(L('blood_label'), m.blood, Boolean(m.blood))}
@@ -5093,9 +6530,23 @@ if (typeof document !== 'undefined') {
     const g = GALLERY[i]; if (!g) return;
     state.lightboxIndex = i;
     $('lightbox-img').src = g.src; $('lightbox-img').alt = g.desc; $('lightbox-cap').textContent = g.headline;
+    resetLightboxZoom();
     openDialog('lightbox');
   }
-  function closeLightbox() { closeDialog('lightbox'); }
+  function closeLightbox() { resetLightboxZoom(); closeDialog('lightbox'); }
+  let lbZoom = { scale: 1, x: 0, y: 0 };
+  function applyLightboxZoom() {
+    const img = $('lightbox-img');
+    img.style.transform = lbZoom.scale > 1
+      ? 'translate3d(' + lbZoom.x + 'px,' + lbZoom.y + 'px,0) scale(' + lbZoom.scale + ')'
+      : '';
+    img.classList.toggle('lb-zoomed', lbZoom.scale > 1);
+  }
+  function resetLightboxZoom() {
+    lbZoom = { scale: 1, x: 0, y: 0 };
+    const img = $('lightbox-img');
+    if (img) { img.style.transform = ''; img.classList.remove('lb-zoomed'); }
+  }
   function stepLightbox(dir) {
     const cur = GALLERY[state.lightboxIndex]; if (!cur) return;
     const sameCat = GALLERY.map((g, i) => i).filter((i) => (GALLERY[i].category || 'গ্যালারি') === (cur.category || 'গ্যালারি'));
@@ -5105,6 +6556,7 @@ if (typeof document !== 'undefined') {
     const g = GALLERY[next];
     const img = $('lightbox-img');
     img.src = g.src; img.alt = g.desc; $('lightbox-cap').textContent = g.headline;
+    resetLightboxZoom();
     img.classList.remove('lb-in-next', 'lb-in-prev');
     void img.offsetWidth;
     img.classList.add(dir > 0 ? 'lb-in-next' : 'lb-in-prev');
@@ -5178,9 +6630,9 @@ if (typeof document !== 'undefined') {
       const callRow = m.phones.length
         ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(m.phones[0])}">${callSvg}${L('call_with_num', { n: esc(m.phones[0]) })}</a>${copyInfoButton(info, 'match-copy-btn')}</div>`
         : '<p class="no-phone-note">' + L('no_mobile_member') + '</p>' + `<div class="match-call-row">${copyInfoButton(info, 'match-copy-btn')}</div>`;
-      return `<article class="card match-hero">
-        <div class="card-top">${policeAvatarHtml(m.rank, 'avatar-md')}<span class="match-badge">${starSvg}${dialerSourceLabel(match.kind)}</span></div>
-        <h3 class="card-name">${esc(m.fullName || L('no_name'))}</h3>
+      return `<article class="card match-hero"${longPressAttrs(m.fullName, (m.phones || [])[0] || '', info)}>
+        <div class="card-top">${memberAvatar(m, 'avatar-md')}<span class="match-badge">${starSvg}${dialerSourceLabel(match.kind)}</span>${favStarButton(m)}</div>
+        <h3 class="card-name">${highlightMatch(m.fullName || L('no_name'), state.dialerQuery)}</h3>
         <p class="match-sub">${esc(sub)}</p>
         ${phoneBox(m.phones, info)}${callRow}
       </article>`;
@@ -5232,7 +6684,7 @@ if (typeof document !== 'undefined') {
       const pair = rankAccentPair(m.rank);
       const sub = [dialerSourceLabel('member'), rankBrushLabel(m), m.comp].filter(Boolean).join(' · ');
       const call = m.phones.length ? `<a class="call-circle" href="tel:${esc(m.phones[0])}" aria-label="${L('aria_call')}">${callSvg}</a>` : '';
-      return `<div class="compact-row">${policeAvatarHtml(m.rank)}<span class="compact-main"><span class="compact-name">${esc(m.fullName || L('no_name'))}</span><span class="compact-sub">${esc(sub)}</span></span>${copyInfoCircle(formatMemberCopyInfo(m))}${call}</div>`;
+      return `<div class="compact-row"${longPressAttrs(m.fullName, (m.phones || [])[0] || '', formatMemberCopyInfo(m))}>${memberAvatar(m)}<span class="compact-main"><span class="compact-name">${highlightMatch(m.fullName || L('no_name'), state.dialerQuery)}</span><span class="compact-sub">${esc(sub)}</span></span>${favStarButton(m)}${copyInfoCircle(formatMemberCopyInfo(m))}${call}</div>`;
     }
     if (match.kind === 'phonebook') {
       const e = match.entry;
@@ -5264,7 +6716,7 @@ if (typeof document !== 'undefined') {
     const box = $('dialer-results');
     renderRecent();
     if (!q.trim()) {
-      box.innerHTML = `<article class="card idle-card"><h3>${L('dialer_idle_title')}</h3><p>${L('dialer_idle_body')}</p></article>`;
+      box.innerHTML = `<article class="card idle-card"><span class="idle-card-icon" aria-hidden="true">${callSvg}</span><div class="idle-card-text"><h3>${L('dialer_idle_title')}</h3><p>${L('dialer_idle_body')}</p></div></article>`;
       box.scrollTop = 0;
       scheduleAiSearch('dialer', '', 0);
       return;
@@ -5404,6 +6856,7 @@ if (typeof document !== 'undefined') {
     box.innerHTML = selected.map((brush, i) => {
       const m = state.data.members.find((x) => brushKey(x.brush) === brush);
       return '<div class="standby-row"><span class="standby-serial">' + esc(D(i + 1)) + '</span>' +
+        (m ? memberAvatar(m) : '') +
         '<span class="standby-line">' + esc(L('session_rank_brush', { brush: D(brush) })) +
         (m ? ' ' + esc(m.fullName || '') : '') + '</span>' +
         '<button type="button" class="add-missing-btn" data-standby-remove="' + esc(brush) + '">' +
@@ -5411,9 +6864,17 @@ if (typeof document !== 'undefined') {
     }).join('');
     box.querySelectorAll('[data-standby-remove]').forEach((el) => {
       el.addEventListener('click', () => {
-        state.standbySaved.selected = state.standbySaved.selected
-          .filter((b) => b !== el.getAttribute('data-standby-remove'));
-        renderStandbySelected();
+        const row = el.closest('.standby-row');
+        const brush = el.getAttribute('data-standby-remove');
+        const remove = () => {
+          state.standbySaved.selected = state.standbySaved.selected
+            .filter((b) => b !== brush);
+          renderStandbySelected();
+        };
+        if (row && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          row.classList.add('row-removing');
+          setTimeout(remove, 220);
+        } else remove();
       });
     });
   }
@@ -5483,7 +6944,22 @@ if (typeof document !== 'undefined') {
     renderSavedStandbyLists();
     toast(L('standby_deleted'));
   }
-  async function shareStandbyList(list) {
+  function paperFly(fromEl) {
+    try {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const rect = fromEl ? fromEl.getBoundingClientRect() : null;
+      const paper = document.createElement('div');
+      paper.className = 'paper-fly';
+      paper.innerHTML = '<span></span><span></span><span></span>';
+      paper.style.left = ((rect ? rect.left + rect.width / 2 : innerWidth / 2) - 22) + 'px';
+      paper.style.top = ((rect ? rect.top : innerHeight / 2) - 28) + 'px';
+      document.body.appendChild(paper);
+      requestAnimationFrame(() => paper.classList.add('fly'));
+      setTimeout(() => paper.remove(), 900);
+    } catch (e) { /* decorative only */ }
+  }
+  async function shareStandbyList(list, fromEl) {
+    paperFly(fromEl);
     const text = formatStandbyListText(list, state.data.members);
     if (navigator.share) {
       try { await navigator.share({ title: list.title, text }); return; }
@@ -5505,6 +6981,7 @@ if (typeof document !== 'undefined') {
         const m = state.data.members.find((x) => brushKey(x.brush) === brush);
         const phone = m && m.phones && m.phones[0] ? m.phones[0] : '';
         return '<div class="standby-row"><span class="standby-serial">' + esc(D(i + 1)) + '</span>' +
+          (m ? memberAvatar(m) : '') +
           '<button type="button" class="standby-member-btn" data-standby-profile="' + esc(brush) + '">' +
             '<span class="standby-line">' + esc(L('session_rank_brush', { brush: D(brush) })) +
             (m ? ' ' + esc(m.fullName || '') : '') +
@@ -5545,8 +7022,11 @@ if (typeof document !== 'undefined') {
     box.querySelectorAll('[data-standby-share]').forEach((el) => {
       el.addEventListener('click', () => {
         const list = state.standbySaved.lists.find((l) => l.id === el.getAttribute('data-standby-share'));
-        if (list) shareStandbyList(list);
+        if (list) shareStandbyList(list, el);
       });
+    });
+    box.querySelectorAll('.standby-wa-btn').forEach((el) => {
+      el.addEventListener('click', () => paperFly(el));
     });
     box.querySelectorAll('[data-standby-copy]').forEach((el) => {
       el.addEventListener('click', () => {
@@ -5570,7 +7050,7 @@ if (typeof document !== 'undefined') {
     renderHome();
   }
   function renderAll() {
-    renderHome(); renderMembers(); renderDialer(); renderDrivers(); renderOfficers(); renderGallery(); renderStandby(); renderCounts(); renderRecent(); renderAbedonList();
+    renderHome(); renderMembers(); renderDialer(); renderDrivers(); renderOfficers(); renderGallery(); renderStandby(); renderCounts(); renderRecent(); renderAbedonList(); renderFavourites();
   }
   /* ----- abedon (application letters) ----- */
   const ABEDON_GRADS = ['grad-indigo', 'grad-emerald', 'grad-amber', 'grad-purple', 'grad-cyan'];
@@ -5581,6 +7061,9 @@ if (typeof document !== 'undefined') {
     return Array.isArray(t) && t.length ? t : APPLICATIONS_FALLBACK;
   }
   function currentTemplate() {
+    if (state.abedon.currentId === AI_APPLICATION_TEMPLATE.id) {
+      return AI_APPLICATION_TEMPLATE;
+    }
     const list = getApplicationTemplates();
     return list.find((t) => t.id === state.abedon.currentId) || list[0] || null;
   }
@@ -5623,9 +7106,20 @@ if (typeof document !== 'undefined') {
         </span>
         ${ABEDON_ARROW}
       </button>`).join('');
+    box.innerHTML += `
+      <button type="button" class="ab-list-item ai-abedon-card" data-ai-abedon="1">
+        <span class="tile-icon grad-purple">${ABEDON_DOC_ICON}</span>
+        <span class="ab-list-text">
+          <span class="ab-list-title">${esc(L('ai_abedon_title'))}</span>
+          <span class="ab-list-sub">${esc(L('ai_abedon_sub'))}</span>
+        </span>
+        ${ABEDON_ARROW}
+      </button>`;
     box.querySelectorAll('[data-abedon]').forEach((el) => {
       el.addEventListener('click', () => openApplication(el.getAttribute('data-abedon')));
     });
+    const aiCard = box.querySelector('[data-ai-abedon]');
+    if (aiCard) aiCard.addEventListener('click', openAiApplication);
   }
   /* ----- emergency numbers ----- */
   function getEmergencyList() {
@@ -5842,7 +7336,7 @@ if (typeof document !== 'undefined') {
       renderNotifications();
       syncNotifications();
       pingLogin(sess);
-      toast(L('welcome_toast', { name: sess.name }));
+      showLoginWelcome(sess.name);
       let welcomed = '';
       try { welcomed = localStorage.getItem(WELCOME_KEY) || ''; } catch (e) {}
       if (!welcomed) openDialog('welcome-overlay');
@@ -5850,6 +7344,19 @@ if (typeof document !== 'undefined') {
       if (loginLockRemainingMs(readLoginAttempts()) > 0) refreshLoginLockUi();
       else { btn.disabled = false; btn.textContent = t('login_button'); }
     }
+  }
+  function showLoginWelcome(name) {
+    const box = $('login-welcome');
+    if (!box) { toast(L('welcome_toast', { name })); return; }
+    $('login-welcome-name').textContent = L('welcome_toast', { name });
+    box.hidden = false;
+    box.classList.remove('show');
+    void box.offsetWidth;
+    box.classList.add('show');
+    const hide = () => { box.hidden = true; box.classList.remove('show'); };
+    box.onclick = hide;
+    clearTimeout(box._hideTimer);
+    box._hideTimer = setTimeout(hide, 1800);
   }
   function doLogout() {
     clearSession();
@@ -5865,6 +7372,7 @@ if (typeof document !== 'undefined') {
     const sess = state.session;
     card.hidden = !sess;
     applyOwnerGating();
+    loadFavourites(); renderFavourites(); renderMembers(); renderProfileCard();
     if (!sess) { renderNotifications(); return; }
     $('session-info').innerHTML =
       '<span class="session-name">' + esc(sess.name) + '</span>' +
@@ -6042,6 +7550,7 @@ if (typeof document !== 'undefined') {
     renderOwnerApplications();
     renderOwnerNewsList();
     renderOwnerHomeLoop();
+    renderOwnerPhotos();
   }
   function renderOwnerDashboard() {
     const box = $('owner-dashboard');
@@ -6465,13 +7974,33 @@ if (typeof document !== 'undefined') {
     if (!card) return;
     const sess = state.session;
     card.hidden = !sess;
-    if (!sess) return;
+    if (!sess) {
+      const tb = $('notif-tab-badge');
+      if (tb) tb.hidden = true;
+      return;
+    }
     const mine = myNotifications();
     const read = notifReadIds();
     const unread = unreadNotificationCount(mine, read);
     const badge = $('notif-badge');
-    badge.hidden = unread === 0;
+    badge.hidden = true; /* one clear badge: on the আপডেট tab icon */
     badge.textContent = D(unread);
+    const tabBadge = $('notif-tab-badge');
+    if (tabBadge) {
+      tabBadge.hidden = unread === 0;
+      tabBadge.textContent = unread > 99 ? D(99) + '+' : D(unread);
+    }
+    if (state.notifications.prevUnread != null &&
+        unread > state.notifications.prevUnread) {
+      document.querySelectorAll('.notif-entry-icon, [data-view="manage"] svg')
+        .forEach((el) => {
+          el.classList.remove('bell-swing');
+          void el.getBoundingClientRect();
+          el.classList.add('bell-swing');
+          setTimeout(() => el.classList.remove('bell-swing'), 1000);
+        });
+    }
+    state.notifications.prevUnread = unread;
     $('notif-entry-sub').textContent = unread > 0 ? L('notif_unread', { n: D(unread) }) : L('notif_sub');
     const panel = $('notif-panel');
     panel.hidden = !state.notifications.open;
@@ -7081,6 +8610,63 @@ if (typeof document !== 'undefined') {
     const mode = f.type === 'number' || f.type === 'tel' ? ' inputmode="numeric"' : '';
     return `<div class="ab-field${f.wide ? ' wide' : ''}"><label for="ab-f-${f.key}">${esc(fieldLabel(f))}</label><input id="ab-f-${f.key}" class="ab-input" type="${f.type || 'text'}" data-ab-field="${f.key}" value="${esc(value == null ? '' : value)}"${ph}${mode} autocomplete="off"></div>`;
   }
+  /* ----- AI আবেদন (web v51) -----
+     New option beside the five Sheet applications. The user picks a
+     type (existing types + সাধারণ আবেদন) or just writes the reason
+     in simple words; the ai_application server action drafts the
+     formal Bengali subject/body, which lands in the same editable
+     subject/body + preview + PDF/JPG/print flow. Only reason + type
+     + applicant name/কং/company are sent — never mobile/BP. If the
+     endpoint is not live yet, a plain Bengali error + retry shows
+     and the manual applications are unaffected. */
+  function openAiApplication() {
+    state.abedon.currentId = AI_APPLICATION_TEMPLATE.id;
+    buildAbedonForm();
+    goto('abedon-form');
+  }
+  function aiAbedonStatus(text, isError) {
+    const el = $('ai-abedon-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('error', Boolean(isError));
+  }
+  async function draftAiApplication() {
+    const reasonEl = $('ai-abedon-reason');
+    const typeEl = $('ai-abedon-type');
+    const btn = $('ai-abedon-draft');
+    const reason = reasonEl ? reasonEl.value.trim() : '';
+    state.abedon.aiReason = reason;
+    state.abedon.aiType = typeEl ? typeEl.value : '';
+    if (!reason) { aiAbedonStatus(L('ai_abedon_need_reason'), true); return; }
+    const fields = collectAbedonFields();
+    if (btn) { btn.disabled = true; btn.textContent = L('ai_abedon_working'); }
+    aiAbedonStatus(L('ai_abedon_working'), false);
+    const data = await aiRequest('ai_application', reason, {
+      type: state.abedon.aiType || L('ai_abedon_general'),
+      name: fields.name || '',
+      company: fields.company || ''
+    });
+    const draft = normalizeAiApplicationDraft(data);
+    if (btn) btn.disabled = false;
+    if (draft) {
+      $('abedon-subject').value = draft.subject;
+      $('abedon-body').value = draft.body;
+      state.abedon.manualEdit = true;
+      saveAppEdit(AI_APPLICATION_TEMPLATE.id, draft.subject, draft.body);
+      updateAbedonResetBtn();
+      scheduleLetterRender();
+      aiAbedonStatus(L('ai_abedon_done'), false);
+      if (btn) btn.textContent = L('ai_abedon_draft_btn');
+      return;
+    }
+    const text = data && data.error === 'quota' ? L('ai_quota')
+      : data && data.error === 'offline' ? L('ai_offline')
+      : data && data.error === 'bad_query' ? L('ai_abedon_need_reason')
+      : (data && data.message_bn && state.lang === 'bn')
+        ? String(data.message_bn) : L('ai_abedon_failed');
+    aiAbedonStatus(text, true);
+    if (btn) btn.textContent = L('ai_abedon_retry');
+  }
   function buildAbedonForm() {
     const tpl = currentTemplate(); if (!tpl) return;
     const applicant = readApplicant();
@@ -7105,6 +8691,16 @@ if (typeof document !== 'undefined') {
       bp: val('bp', ''), rationId: val('rationId', ''), company: val('company', 'সি কোম্পানি'), mobile: val('mobile', ''),
       date: saved.date != null ? saved.date : formatDateDMY(new Date())
     };
+    if (state.session) {
+      if (!commonVals.brush) commonVals.brush = state.session.brush || '';
+      if (!commonVals.name) commonVals.name = state.session.name || '';
+      const me = findMemberByBrush(state.data.members, commonVals.brush);
+      if (me) {
+        if (!commonVals.name) commonVals.name = me.fullName || '';
+        if (me.rank) commonVals.rank = me.rank;
+        if (me.comp) commonVals.company = companyDisplay(me.comp);
+      }
+    }
     const boraborVals = {
       borabor1: val('borabor1', t('borabor1') || DEFAULT_BORABOR[0]),
       borabor2: val('borabor2', t('borabor2') || DEFAULT_BORABOR[1]),
@@ -7112,6 +8708,23 @@ if (typeof document !== 'undefined') {
     };
     const extraFields = APPLICATION_FIELDS[tpl.id] || [];
     const extraHtml = extraFields.map((f) => abFieldHtml(f, saved[f.key] != null ? saved[f.key] : defaults[f.key])).join('');
+    const isAiAbedon = tpl.id === AI_APPLICATION_TEMPLATE.id;
+    const aiTypeOptions = [L('ai_abedon_general')]
+      .concat(getApplicationTemplates().map((x) => x.title));
+    const aiHtml = isAiAbedon ? `
+      <div class="ab-card ai-abedon-card">
+        <h3 class="ab-card-title">${esc(L('ai_abedon_title'))}</h3>
+        <div class="ai-abedon-fields">
+          <label for="ai-abedon-type">${esc(L('ai_abedon_type'))}</label>
+          <select id="ai-abedon-type" class="ai-abedon-select">
+            ${aiTypeOptions.map((o) => `<option value="${esc(o)}"${o === state.abedon.aiType ? ' selected' : ''}>${esc(o)}</option>`).join('')}
+          </select>
+          <label for="ai-abedon-reason">${esc(L('ai_abedon_reason'))}</label>
+          <textarea id="ai-abedon-reason" class="ai-abedon-reason" rows="3" maxlength="1000" placeholder="${esc(L('ai_abedon_reason_ph'))}">${esc(state.abedon.aiReason || '')}</textarea>
+          <button id="ai-abedon-draft" type="button" class="gradient-btn grad-purple ai-abedon-draft-btn">${esc(L('ai_abedon_draft_btn'))}</button>
+          <p id="ai-abedon-status" class="ai-abedon-status" role="status"></p>
+        </div>
+      </div>` : '';
     $('abedon-fields').innerHTML = `
       <div class="ab-card">
         <h3 class="ab-card-title">${L('applicant_info')}</h3>
@@ -7126,8 +8739,20 @@ if (typeof document !== 'undefined') {
           ${abFieldHtml({ key: 'borabor3', label: L('line_label', { n: D(3) }), type: 'text', wide: true }, boraborVals.borabor3)}
         </div>
       </div>
-      ${extraFields.length ? `<div class="ab-card"><h3 class="ab-card-title">${L('application_info')}</h3><div class="ab-grid">${extraHtml}</div></div>` : ''}`;
-    $('abedon-form-title').textContent = tpl.title;
+      ${isAiAbedon ? aiHtml : (extraFields.length ? `<div class="ab-card"><h3 class="ab-card-title">${L('application_info')}</h3><div class="ab-grid">${extraHtml}</div></div>` : '')}`;
+    $('abedon-form-title').textContent = isAiAbedon ? L('ai_abedon_title') : tpl.title;
+    if (isAiAbedon) {
+      const draftBtn = $('ai-abedon-draft');
+      if (draftBtn) draftBtn.addEventListener('click', draftAiApplication);
+      const reasonEl = $('ai-abedon-reason');
+      if (reasonEl) reasonEl.addEventListener('input', () => {
+        state.abedon.aiReason = reasonEl.value;
+      });
+      const typeEl = $('ai-abedon-type');
+      if (typeEl) typeEl.addEventListener('change', () => {
+        state.abedon.aiType = typeEl.value;
+      });
+    }
     state.abedon.lastAutoBrush = '';
     const edit = readAppEdits()[tpl.id];
     if (edit && (edit.subject != null || edit.body != null)) {
@@ -7160,7 +8785,9 @@ if (typeof document !== 'undefined') {
     scheduleLetterRender();
   }
   function updateAbedonResetBtn() {
-    $('abedon-reset').hidden = !state.abedon.manualEdit;
+    const tpl = currentTemplate();
+    $('abedon-reset').hidden = !state.abedon.manualEdit ||
+      (tpl && tpl.id === AI_APPLICATION_TEMPLATE.id);
   }
   function openApplication(id) {
     const list = getApplicationTemplates();
@@ -7543,21 +9170,23 @@ if (typeof document !== 'undefined') {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.text();
   }
-  async function syncNow(manual) {
+  async function syncNow(manual, opts) {
+    const quiet = Boolean(opts && opts.quiet);
     if (manual) state.phonebook.stale = true; /* refetch on next phonebook open */
-    if (state.syncing) return;
+    if (state.syncing) return 'busy';
     if (!syncConfigured()) {
-      if (manual) toast(L('sync_link_missing'));
-      return;
+      if (manual && !quiet) toast(L('sync_link_missing'));
+      return 'failed';
     }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      if (manual) toast(L('offline_saved_shown'));
-      return;
+      if (manual && !quiet) toast(L('offline_saved_shown'));
+      return 'offline';
     }
     state.syncing = true;
     $('sync-btn').classList.add('spinning');
     $('sync-status').textContent = L('syncing');
     syncApplications(); /* independent: template refresh never blocks data sync */
+    syncProfilePhotos(); /* profile photos refresh with sync */
     syncEmergency(); /* independent: emergency-number refresh never blocks data sync */
     syncTexts(); /* independent: text refresh never blocks data sync */
     try {
@@ -7605,17 +9234,19 @@ if (typeof document !== 'undefined') {
           state.standbyResults = generateStandbyList(state.standbyResults.map((r) => r.brushDigits), state.data.members);
         }
         renderAll();
-        if (manual) toast(L('data_updated'));
-      } else if (manual) {
+        if (manual && !quiet) toast(L('data_updated'));
+      } else if (manual && !quiet) {
         toast(L('data_current'));
       }
       saveCache();
       applyControl();
       renderCounts();
       $('sync-status').textContent = '';
+      return unchanged ? 'current' : 'updated';
     } catch (e) {
       $('sync-status').textContent = '';
-      if (manual) toast(L('sync_failed'));
+      if (manual && !quiet) toast(L('sync_failed'));
+      return 'failed';
     } finally {
       state.syncing = false;
       $('sync-btn').classList.remove('spinning');
@@ -8099,15 +9730,57 @@ if (typeof document !== 'undefined') {
   let lbSuppressClickUntil = 0;
   function bindLightboxSwipe() {
     const lb = $('lightbox');
+    let lbPinch = null;
+    let lbLastTap = null;
+    let lbTapStart = null;
     lb.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches.length === 2) {
+        const [a, b] = e.touches;
+        lbPinch = { d0: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+          s0: lbZoom.scale };
+        lbSwipe = null;
+        return;
+      }
       lbSwipe = null;
       if (!e.touches || e.touches.length !== 1) return;
+      const now = Date.now();
+      const tap0 = e.touches[0];
+      if (lbLastTap && now - lbLastTap.t < 320 &&
+          Math.abs(tap0.clientX - lbLastTap.x) < 40 &&
+          Math.abs(tap0.clientY - lbLastTap.y) < 40 &&
+          !(e.target.closest && e.target.closest('.lightbox-close'))) {
+        lbLastTap = null;
+        lbZoom = lbZoom.scale > 1 ? { scale: 1, x: 0, y: 0 }
+          : { scale: 2.5, x: 0, y: 0 };
+        applyLightboxZoom();
+        lbSuppressClickUntil = Date.now() + 400;
+        return;
+      }
+      lbTapStart = { t: now, x: tap0.clientX, y: tap0.clientY };
       if (e.target.closest && e.target.closest('.lightbox-close')) return;
       const t = e.touches[0];
       lbSwipe = { x0: t.clientX, y0: t.clientY, dx: 0, dy: 0, lock: null };
     }, { passive: true });
     lb.addEventListener('touchmove', (e) => {
+      if (lbPinch && e.touches && e.touches.length === 2) {
+        const [a, b] = e.touches;
+        const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+        if (lbPinch.d0 > 0) {
+          lbZoom.scale = Math.max(1, Math.min(4, lbPinch.s0 * d / lbPinch.d0));
+          if (lbZoom.scale === 1) { lbZoom.x = 0; lbZoom.y = 0; }
+          applyLightboxZoom();
+        }
+        return;
+      }
       if (!lbSwipe || !e.touches || e.touches.length !== 1) return;
+      if (lbZoom.scale > 1) {
+        lbZoom.x += (e.touches[0].clientX - (lbSwipe.px ?? e.touches[0].clientX));
+        lbZoom.y += (e.touches[0].clientY - (lbSwipe.py ?? e.touches[0].clientY));
+        lbSwipe.px = e.touches[0].clientX;
+        lbSwipe.py = e.touches[0].clientY;
+        applyLightboxZoom();
+        return;
+      }
       const t = e.touches[0];
       lbSwipe.dx = t.clientX - lbSwipe.x0;
       lbSwipe.dy = t.clientY - lbSwipe.y0;
@@ -8125,8 +9798,15 @@ if (typeof document !== 'undefined') {
         });
       }
     }, { passive: true });
-    const end = () => {
+    const end = (e) => {
+      if (lbPinch && (!e.touches || e.touches.length < 2)) lbPinch = null;
+      if (lbTapStart && lbSwipe && Math.abs(lbSwipe.dx) < 12 &&
+          Math.abs(lbSwipe.dy) < 12) {
+        lbLastTap = lbTapStart;
+      }
+      lbTapStart = null;
       if (!lbSwipe) return;
+      if (lbZoom.scale > 1) { lbSwipe = null; return; }
       const dx = lbSwipe.dx, dy = lbSwipe.dy, lock = lbSwipe.lock;
       lbSwipe = null;
       $('lightbox-img').style.transform = '';
@@ -8155,11 +9835,60 @@ if (typeof document !== 'undefined') {
   }
   /* ----- init ----- */
   function debounce(fn, ms) { let h; return (...a) => { clearTimeout(h); h = setTimeout(() => fn(...a), ms); }; }
+  function renderManual(filter) {
+    const box = $('faq-manual-list');
+    if (!box) return;
+    const f = String(filter || '').trim().toLowerCase();
+    const items = manualQaFor(state.lang).filter((item) =>
+      !f || item.q.toLowerCase().includes(f) || item.a.toLowerCase().includes(f));
+    box.innerHTML = items.map((item, i) =>
+      '<div class="faq-item"><button class="faq-q manual-q" type="button" data-manual="' + i + '">' +
+      '<span>' + esc(item.q) + '</span><span class="faq-chev">▾</span></button>' +
+      '<div class="faq-a manual-a" hidden><p>' + esc(item.a) + '</p></div></div>').join('') ||
+      '<p class="info-muted">' + esc(L('no_match_badge')) + '</p>';
+    box.querySelectorAll('.manual-q').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const panel = btn.nextElementSibling;
+        const willOpen = panel.hidden;
+        box.querySelectorAll('.manual-a').forEach((p) => { p.hidden = true; });
+        box.querySelectorAll('.manual-q').forEach((b) => b.classList.remove('open'));
+        panel.hidden = !willOpen;
+        btn.classList.toggle('open', willOpen);
+      });
+    });
+  }
   function bindEvents() {
+    document.addEventListener('pointerdown', (e) => {
+      const btn = e.target.closest && e.target.closest('button');
+      if (!btn || btn.disabled || btn.closest('#keypad')) return;
+      const rect = btn.getBoundingClientRect();
+      const ripple = document.createElement('span');
+      ripple.className = 'btn-ripple';
+      const size = Math.max(rect.width, rect.height, 40);
+      ripple.style.width = ripple.style.height = size + 'px';
+      ripple.style.left = ((e.clientX || rect.left + rect.width / 2) - rect.left - size / 2) + 'px';
+      ripple.style.top = ((e.clientY || rect.top + rect.height / 2) - rect.top - size / 2) + 'px';
+      btn.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 550);
+    });
     document.querySelectorAll('.nav-tab').forEach((t) => {
-      t.addEventListener('click', () => goto(t.getAttribute('data-view')));
+      t.addEventListener('click', () => {
+        const icon = t.querySelector('svg');
+        if (icon) {
+          icon.classList.remove('tab-bounce');
+          void icon.getBoundingClientRect();
+          icon.classList.add('tab-bounce');
+          setTimeout(() => icon.classList.remove('tab-bounce'), 500);
+        }
+        goto(t.getAttribute('data-view'));
+      });
     });
     bindSwipe();
+    bindPullRefresh();
+  bindLongPress();
+  bindBackToTop();
+  bindListEndBounce();
+  bindHeaderShrink();
     document.querySelectorAll('[data-goto]').forEach((el) => {
       el.addEventListener('click', () => goto(el.getAttribute('data-goto')));
     });
@@ -8270,6 +9999,64 @@ if (typeof document !== 'undefined') {
     $('driver-search').addEventListener('focus', renderRecent);
     $('member-search').addEventListener('input', () => renderRecent());
     $('driver-search').addEventListener('input', () => renderRecent());
+    /* own profile photo (আপডেট tab) */
+    const photoInput = $('profile-photo-input');
+    const photoUploadBtn = $('profile-photo-upload');
+    if (photoUploadBtn && photoInput) {
+      photoUploadBtn.addEventListener('click', () => photoInput.click());
+      photoInput.addEventListener('change', () => {
+        const file = photoInput.files && photoInput.files[0];
+        photoInput.value = '';
+        if (file) onProfilePhotoChosen(file);
+      });
+    }
+    const photoConfirm = $('profile-photo-confirm');
+    if (photoConfirm) photoConfirm.addEventListener('click', confirmProfilePhoto);
+    const photoCancel = $('profile-photo-cancel');
+    if (photoCancel) photoCancel.addEventListener('click', () => {
+      state.photoUpload.dataUrl = '';
+      $('profile-photo-preview').hidden = true;
+      profilePhotoStatus('', false);
+    });
+    const photoRemove = $('profile-photo-remove');
+    if (photoRemove) photoRemove.addEventListener('click', () =>
+      removeProfilePhoto(state.session && state.session.brush, false));
+    const profileInfoDev = $('profile-info-dev');
+    if (profileInfoDev) profileInfoDev.addEventListener('click', openDeveloper);
+    /* daily weather card + আপডেট toggle */
+    const weatherDismiss = $('weather-dismiss');
+    if (weatherDismiss) weatherDismiss.addEventListener('click', () => {
+      try {
+        localStorage.setItem(WEATHER_DISMISS_KEY, dhakaParts(new Date()).dateKey);
+      } catch (e) {}
+      renderWeatherCard();
+    });
+    const weatherToggle = $('weather-toggle');
+    if (weatherToggle) weatherToggle.addEventListener('click', () => {
+      const next = !weatherEnabled();
+      try { localStorage.setItem(WEATHER_ENABLED_KEY, next ? '1' : '0'); } catch (e) {}
+      renderWeatherToggle();
+      if (next) loadWeatherCard(); else renderWeatherCard();
+    });
+    /* voice search mics (same single search boxes) */
+    refreshMicSupport();
+    const memberMic = $('member-mic');
+    if (memberMic) memberMic.addEventListener('click', () => startVoiceSearch('member'));
+    const dialerMic = $('dialer-mic');
+    if (dialerMic) dialerMic.addEventListener('click', () => startVoiceSearch('dialer'));
+    /* favourites (আপডেট tab) */
+    const favEntry = $('favourites-entry');
+    if (favEntry) favEntry.addEventListener('click', () => {
+      state.favourites.open = !state.favourites.open;
+      $('favourites-panel').hidden = !state.favourites.open;
+      favEntry.setAttribute('aria-expanded', state.favourites.open ? 'true' : 'false');
+      if (state.favourites.open) renderFavourites();
+    });
+    const favSearch = $('favourites-search');
+    if (favSearch) favSearch.addEventListener('input', (e) => {
+      state.favourites.query = e.target.value;
+      renderFavourites();
+    });
     /* AI Q&A panel */
     $('ai-qa-entry').addEventListener('click', () => {
       state.ai.qa.open = !state.ai.qa.open;
@@ -8306,6 +10093,19 @@ if (typeof document !== 'undefined') {
       $('officer-search').value = ''; state.officerQuery = ''; $('officer-search-clear').hidden = true; renderOfficers();
     });
     /* dialer */
+    $('keypad').addEventListener('pointerdown', (e) => {
+      const btn = e.target.closest('[data-key]');
+      if (!btn) return;
+      const rect = btn.getBoundingClientRect();
+      const ripple = document.createElement('span');
+      ripple.className = 'key-ripple';
+      const size = Math.max(rect.width, rect.height);
+      ripple.style.width = ripple.style.height = size + 'px';
+      ripple.style.left = ((e.clientX || rect.left + rect.width / 2) - rect.left - size / 2) + 'px';
+      ripple.style.top = ((e.clientY || rect.top + rect.height / 2) - rect.top - size / 2) + 'px';
+      btn.appendChild(ripple);
+      setTimeout(() => ripple.remove(), 550);
+    });
     $('keypad').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-key]'); if (!btn) return;
       const k = btn.getAttribute('data-key');
@@ -8346,6 +10146,9 @@ if (typeof document !== 'undefined') {
     window.addEventListener('popstate', handleDialogPopState);
     $('dev-copy').addEventListener('click', () => copyText($('dev-copy').getAttribute('data-copy') || '', L('number_copied')));
     $('welcome-close').addEventListener('click', () => closeDialog('welcome-overlay'));
+    renderManual();
+    const faqSearch = $('faq-search');
+    if (faqSearch) faqSearch.addEventListener('input', () => renderManual(faqSearch.value));
     document.querySelectorAll('.faq-q').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.getAttribute('data-faq');
@@ -8553,6 +10356,10 @@ if (typeof document !== 'undefined') {
     setInterval(() => { if (isOwnerSession(state.session)) loadAdminLogins(); }, 60000);
     pingStats();
     pingLoginDaily();
+    loadCachedProfilePhotos();
+    renderProfileCard();
+    syncProfilePhotos();
+    loadWeatherCard();
   }
   document.addEventListener('DOMContentLoaded', init);
 }
