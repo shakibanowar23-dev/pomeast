@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 49; /* kept in sync with sw.js CACHE_NAME 'pomeast-v49' */
+const WEB_VERSION = 50; /* kept in sync with sw.js CACHE_NAME 'pomeast-v50' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -1003,12 +1003,16 @@ function parseStandbyTextLocal(rawText) {
   for (const lineRaw of text.split(/\n+/)) {
     const line = lineRaw.replace(/^\s*\d{1,3}\s*[.)]\s*/, ' ').trim();
     if (!line) continue;
-    /* Segments split on any separator sign; spaces group name+brush. */
-    const segments = line.split(/[,;|/\\•·\t]+/).map((s) => s.trim()).filter(Boolean);
+    /* Segments (one person each) split on , ; | / and friends; any
+       other sign (@ # * + = _ : . । - …) between numbers/names is a
+       plain token separator, so a brush list in ANY neat separator
+       style parses locally. Empty segments are ignored, so double
+       commas / leading / trailing separators are harmless. */
+    const segments = line.split(/[,;|/\\•·\t،؛]+/).map((s) => s.trim()).filter(Boolean);
     for (const segment of segments) {
       const isHeader = /(day|night|standby|ডে|নাইট|স্ট্যান্ডবাই)/i.test(segment);
-      const seg = segment.replace(/([^\d])\s*-\s*(\d)/g, '$1 $2')
-        .replace(/(\d)\s*-\s*([^\d])/g, '$1 $2');
+      const seg = segment.replace(/^\s*\(?\d{1,3}\s*[.)]\s*/, ' ')
+        .replace(/[-–—@#$%^*+=_~`<>?!&"':：.।()[\]{}]+/g, ' ');
       const tokens = seg.split(/\s+/).map((t) => t.replace(/^[()[\]{}:：]+|[()[\]{}:：]+$/g, ''))
         .filter((t) => t && !STANDBY_LABEL_WORDS.has(t.toLowerCase().replace(/\/$/, '')));
       let nameParts = [];
@@ -1110,26 +1114,47 @@ function matchStandbyEntries(entries, members) {
   });
 }
 
-/* One standby input, one create button (web v49): decide locally
-   whether the text is already a neat brush list (every entry is a
-   brush-only number that fully matches a member -> build instantly,
-   NO AI call) or messy / name-based / unmatched (auto-call AI, then
-   preview). Pure + unit-tested; never invents or drops an entry. */
+/* One standby input, one create button (web v50): a brush-number
+   list in ANY neat separator style (commas incl. double commas,
+   newlines, spaces, slashes, dashes, semicolons, pipes, other signs,
+   Bengali digits, কং/ prefix, mixed/leading/trailing separators)
+   builds 100% locally and instantly — NO AI call, NO processing UI,
+   works offline. An unknown well-formed brush in such a list is NOT
+   a reason to call AI: it shows in the local preview as unmatched
+   (fix/remove/candidates). Names that local matching resolves
+   uniquely are local too. AI is called only for genuinely messy
+   input: unresolved / ambiguous / name-mismatched name entries, or
+   words the local parser could not parse at all.
+   allMatched = every entry cleanly resolved (typed brush, when
+   given, is the matched member's brush) -> generate directly;
+   otherwise (still local) -> show the local preview immediately.
+   Pure + unit-tested; never invents or drops an entry. */
 function analyzeStandbyInput(rawText, members) {
   const text = String(rawText || '').trim();
   const entries = parseStandbyTextLocal(text);
   const matched = matchStandbyEntries(entries, members);
-  const codes = matched.map((e) => brushKey(e.brush)).filter(Boolean);
-  if (!text) return { needsAi: false, reason: 'empty', entries, matched, codes: [] };
+  const codes = [];
+  for (const e of matched) {
+    if (!e.matched || !e.member) continue;
+    const c = brushKey(e.member.brush);
+    if (c && !codes.includes(c)) codes.push(c);
+  }
+  const allMatched = matched.length > 0 && matched.every((e) =>
+    e.matched && e.member && !e.ambiguous && !e.nameMismatch &&
+    (!e.brush || brushKey(e.brush) === brushKey(e.member.brush)));
+  if (!text) {
+    return { needsAi: false, reason: 'empty', entries, matched, codes: [], allMatched: false };
+  }
   if (!entries.length) {
     const hasAlnum = /[0-9a-zA-Z\u0980-\u09ff]/.test(normalizeDigits(text));
-    return { needsAi: hasAlnum, reason: 'unparsed', entries, matched, codes: [] };
+    return { needsAi: hasAlnum, reason: 'unparsed', entries, matched, codes: [], allMatched: false };
   }
-  const messySymbols = /[@#$%^*_=+<>~`]/.test(text);
-  const needsAi = messySymbols || matched.some((e) =>
-    !e.matched || e.ambiguous || e.nameMismatch || Boolean(e.name));
-  return { needsAi, reason: needsAi ? 'messy' : 'neat', entries, matched,
-    codes: needsAi ? [] : codes };
+  /* A digit-only "name" is a phone-like number kept as an unmatched
+     entry — still a numbers list, still local, never AI. */
+  const needsAi = matched.some((e) => e.ambiguous || e.nameMismatch ||
+    (!e.matched && Boolean(e.name) && !/^\d+$/.test(e.name)));
+  return { needsAi, reason: needsAi ? 'messy' : (allMatched ? 'neat' : 'local-preview'),
+    entries, matched, codes: needsAi ? [] : codes, allMatched };
 }
 /* Merge AI-matched entries with the local parse so a person the AI
    missed is never dropped: AI order wins, local-only entries are
@@ -2773,6 +2798,7 @@ owner_dashboard_title: 'Live Dashboard',
     ai_standby_confirm: 'এই লিস্ট ব্যবহার করুন', ai_standby_remove: 'বাদ দিন',
     ai_standby_source_ai: 'AI দিয়ে সাজানো হয়েছে',
     ai_standby_source_local: 'ইন্টারনেট/AI ছাড়া এই ফোনেই সাজানো হয়েছে',
+    ai_standby_source_local_neat: 'এই ফোনেই সাজানো হয়েছে',
     ai_standby_empty: 'আগে লিস্টটা লিখুন বা পেস্ট করুন।',
     ai_standby_none: 'কোনো নাম/নম্বর বোঝা যায়নি। লিস্টটা আবার লিখে চেষ্টা করুন।',
     ai_standby_done: 'স্ট্যান্ডবাই লিস্টে যোগ হয়েছে — এখন Save করতে পারবেন।',
@@ -3048,6 +3074,7 @@ owner_dashboard_title: 'Live Dashboard',
     ai_standby_confirm: 'Use this list', ai_standby_remove: 'Remove',
     ai_standby_source_ai: 'Arranged with AI',
     ai_standby_source_local: 'Arranged on this phone without internet/AI',
+    ai_standby_source_local_neat: 'Arranged on this phone',
     ai_standby_empty: 'Write or paste the list first.',
     ai_standby_none: 'No name/number could be understood. Please write the list again.',
     ai_standby_done: 'Added to the standby list — you can Save it now.',
@@ -4652,14 +4679,23 @@ if (typeof document !== 'undefined') {
         `<span class="ai-standby-unmatched-label">${esc(L(e.ambiguous ? 'ai_standby_ambiguous' : 'ai_standby_unmatched'))}</span>${candidates}</span>` +
         `<button type="button" class="ai-standby-remove" data-ai-sb-remove="${i}">${esc(L('ai_standby_remove'))}</button></div>`;
     }).join('');
+    /* Neat local preview (no note) gets a plain on-phone label with
+       no internet/AI wording; the fallback label is only for when
+       AI was actually needed but unavailable (note present). While
+       an AI call is in flight the local preview shows at once with
+       the working line, and confirm/remove/pick wait for it. */
+    const sourceKey = preview.pending ? 'ai_standby_working'
+      : preview.source === 'ai' ? 'ai_standby_source_ai'
+      : preview.note ? 'ai_standby_source_local' : 'ai_standby_source_local_neat';
     box.innerHTML = `<div class="info-card ai-standby-card">` +
       `<h3>${esc(L('ai_standby_preview'))} · ${esc(L('ai_standby_ready', { n: D(ready) }))}</h3>` +
-      `<p class="ai-standby-source">${esc(L(preview.source === 'ai' ? 'ai_standby_source_ai' : 'ai_standby_source_local'))}</p>` +
+      `<p class="ai-standby-source">${esc(L(sourceKey))}</p>` +
       (preview.note ? `<p class="ai-standby-source">${esc(preview.note)}</p>` : '') +
       rows +
-      `<button type="button" id="ai-standby-confirm" class="gradient-btn grad-indigo ai-standby-confirm" ${ready ? '' : 'disabled'}>${esc(L('ai_standby_confirm'))}</button></div>`;
+      `<button type="button" id="ai-standby-confirm" class="gradient-btn grad-indigo ai-standby-confirm" ${ready && !preview.pending ? '' : 'disabled'}>${esc(L('ai_standby_confirm'))}</button></div>`;
     box.querySelectorAll('[data-ai-sb-remove]').forEach((el) => {
       el.addEventListener('click', () => {
+        if (preview.pending) return;
         preview.entries.splice(Number(el.getAttribute('data-ai-sb-remove')), 1);
         if (!preview.entries.length) state.ai.standby.preview = null;
         renderAiStandbyPreview();
@@ -4667,6 +4703,7 @@ if (typeof document !== 'undefined') {
     });
     box.querySelectorAll('[data-ai-sb-pick]').forEach((el) => {
       el.addEventListener('click', () => {
+        if (preview.pending) return;
         const idx = Number(el.getAttribute('data-ai-sb-pick'));
         const member = state.data.members.find((m) => brushKey(m.brush) === el.getAttribute('data-brush'));
         if (member && preview.entries[idx]) {
@@ -4681,7 +4718,7 @@ if (typeof document !== 'undefined') {
   }
   function confirmAiStandby() {
     const preview = state.ai.standby.preview;
-    if (!preview) return;
+    if (!preview || preview.pending) return;
     const brushes = [];
     for (const e of preview.entries) {
       if (e.matched && e.member) {
@@ -4702,27 +4739,51 @@ if (typeof document !== 'undefined') {
     const saveCard = document.querySelector('.standby-save-card');
     if (saveCard && saveCard.scrollIntoView) saveCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  /* One input, one create button: neat brush list builds locally
-     with no AI call; messy/name-based/unmatched auto-calls AI and
-     shows the preview; offline/quota/error falls back to the local
-     parse with a plain note. Input is never blanked or dropped. */
+  /* One input, one create button (web v50): a neat brush list in
+     any separator style builds locally and instantly — no AI call,
+     no processing label, works offline. All matched -> generate
+     directly; some unknown -> local preview immediately (unmatched
+     marked, fix/remove), still no AI/net. Only genuinely messy
+     input (unresolved/ambiguous/mismatched names, unparsed words)
+     auto-calls AI; the local-matched preview shows at once and the
+     processing label appears only while that AI call is in flight.
+     Offline/quota/error falls back to the local parse with a plain
+     note. Input is never blanked or dropped. */
   async function createStandbyList() {
     const text = $('standby-input').value.trim();
     if (!text) { toast(L('ai_standby_empty')); return; }
     if (state.ai.standby.loading) return;
     const analysis = analyzeStandbyInput(text, state.data.members);
     if (!analysis.needsAi) {
-      if (!analysis.codes.length) { toast(L('ai_standby_none')); return; }
-      state.ai.standby.preview = null;
+      if (!analysis.entries.length) { toast(L('ai_standby_none')); return; }
+      if (analysis.allMatched) {
+        state.ai.standby.preview = null;
+        renderAiStandbyPreview();
+        state.standbySaved.selected = analysis.codes.slice();
+        state.standbyResults = generateStandbyList(analysis.codes, state.data.members);
+        renderStandby();
+        return;
+      }
+      state.ai.standby.preview = { source: 'local', note: '', text,
+        entries: analysis.matched };
       renderAiStandbyPreview();
-      state.standbySaved.selected = analysis.codes.slice();
-      state.standbyResults = generateStandbyList(analysis.codes, state.data.members);
-      renderStandby();
+      const localBox = $('ai-standby-preview');
+      if (localBox && localBox.scrollIntoView) localBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
     const btn = $('standby-generate');
+    const willCallAi = aiEnabledNow() &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false);
     state.ai.standby.loading = true;
-    if (btn) { btn.disabled = true; btn.textContent = L('ai_standby_working'); }
+    if (btn) {
+      btn.disabled = true;
+      if (willCallAi) btn.textContent = L('ai_standby_working');
+    }
+    if (analysis.matched.length) {
+      state.ai.standby.preview = { source: 'local', note: '', text,
+        entries: analysis.matched, pending: willCallAi };
+      renderAiStandbyPreview();
+    }
     let entries = null;
     let source = 'local';
     let note = '';
@@ -4747,7 +4808,12 @@ if (typeof document !== 'undefined') {
     state.ai.standby.loading = false;
     if (btn) btn.disabled = false;
     renderStandby();
-    if (!entries.length) { toast(L('ai_standby_none')); return; }
+    if (!entries.length) {
+      state.ai.standby.preview = null;
+      renderAiStandbyPreview();
+      toast(L('ai_standby_none'));
+      return;
+    }
     state.ai.standby.preview = { source, note, text, entries };
     renderAiStandbyPreview();
     const box = $('ai-standby-preview');
