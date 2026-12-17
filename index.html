@@ -201,7 +201,13 @@
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
+      <div id="ai-dialer-bar" class="ai-search-bar">
+        <button id="ai-dialer-btn" class="ai-search-btn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2zm7 11l.9 3.1L23 17l-3.1.9L19 21l-.9-3.1L15 17l3.1-.9L19 13zM5 15l.7 2.3L8 18l-2.3.7L5 21l-.7-2.3L2 18l2.3-.7L5 15z"/></svg><span data-i18n="ai_search_btn">Search with AI</span></button>
+        <span id="ai-dialer-note" class="ai-search-note" role="status"></span>
+      </div>
+      <div id="dialer-history" class="chips dialer-history" hidden></div>
       <div id="dialer-results"></div>
+      <div id="ai-dialer-suggest"></div>
       <div class="dialpad-panel">
         <div class="keypad" id="keypad">
           <button type="button" data-key="1"><span class="key-digit">1</span><span class="key-letters">&nbsp;</span></button>
@@ -247,10 +253,12 @@ e.g. 38382, 37966, 9561"></textarea>
       <div class="standby-actions">
         <button id="standby-generate" class="gradient-btn grad-indigo" type="button">Generate (0)</button>
         <button id="standby-clear" class="dark-outline-btn" type="button" data-i18n="key_clear">Clear</button>
+        <button id="ai-standby-btn" class="gradient-btn grad-purple" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2zm7 11l.9 3.1L23 17l-3.1.9L19 21l-.9-3.1L15 17l3.1-.9L19 13zM5 15l.7 2.3L8 18l-2.3.7L5 21l-.7-2.3L2 18l2.3-.7L5 15z"/></svg><span data-i18n="ai_standby_btn">Make list with AI</span></button>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
+      <div id="ai-standby-preview"></div>
       <div id="standby-results"></div>
       <div class="info-card standby-save-card">
         <h3 data-i18n="standby_create_title">Create &amp; save standby list</h3>
@@ -282,11 +290,20 @@ e.g. 38382, 37966, 9561"></textarea>
       </div>
       <div id="member-filters" class="filter-row" role="group" aria-label="Designation filter" data-i18n-aria="aria_filter"></div>
       <div id="recent-wrap" class="recent-wrap" hidden>
+        <div class="recent-head">
+          <span data-i18n="ai_history_title">Previous searches</span>
+          <button id="search-history-clear" class="recent-clear" type="button" data-i18n="ai_history_clear">Clear history</button>
+        </div>
         <div id="recent-chips" class="chips"></div>
+      </div>
+      <div id="ai-member-bar" class="ai-search-bar">
+        <button id="ai-member-btn" class="ai-search-btn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2zm7 11l.9 3.1L23 17l-3.1.9L19 21l-.9-3.1L15 17l3.1-.9L19 13zM5 15l.7 2.3L8 18l-2.3.7L5 21l-.7-2.3L2 18l2.3-.7L5 15z"/></svg><span data-i18n="ai_search_btn">Search with AI</span></button>
+        <span id="ai-member-note" class="ai-search-note" role="status"></span>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
+      <div id="ai-member-suggest"></div>
       <p id="member-count" class="count-line"></p>
       <div id="member-list" class="card-list"></div>
       <button id="member-more" class="more-btn" type="button" hidden>Show more</button>
@@ -600,6 +617,25 @@ e.g. 38382, 37966, 9561"></textarea>
           </div>
         </div>
       </div>
+      <div id="ai-qa-card" class="info-card ai-qa-card">
+        <button id="ai-qa-entry" class="notif-entry" type="button" aria-expanded="false">
+          <span class="tile-icon grad-purple notif-entry-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2zm7 11l.9 3.1L23 17l-3.1.9L19 21l-.9-3.1L15 17l3.1-.9L19 13zM5 15l.7 2.3L8 18l-2.3.7L5 21l-.7-2.3L2 18l2.3-.7L5 15z"/></svg></span>
+          <span class="notif-entry-text">
+            <span id="ai-qa-title" class="notif-entry-title">AI Help</span>
+            <span id="ai-qa-sub" class="notif-entry-sub">Ask a question, get a short answer</span>
+          </span>
+          <svg class="guide-card-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>
+        </button>
+        <div id="ai-qa-panel" hidden>
+          <div id="ai-qa-starters" class="chips ai-qa-starters"></div>
+          <div id="ai-qa-messages" class="ai-qa-messages" aria-live="polite"></div>
+          <div class="ai-qa-input-row">
+            <input id="ai-qa-input" type="text" data-i18n-ph="ai_qa_placeholder" placeholder="Write your question…" autocomplete="off" maxlength="500">
+            <button id="ai-qa-send" class="gradient-btn grad-indigo" type="button" data-i18n="ai_qa_send">Send</button>
+          </div>
+          <button id="ai-qa-clear" class="recent-clear ai-qa-clear" type="button" data-i18n="ai_qa_clear">Clear conversation</button>
+        </div>
+      </div>
       <div id="manage-notice" class="info-card notice-info" hidden>
         <h3 data-i18n="notice_title">Notice</h3>
         <p id="manage-notice-text"></p>
@@ -668,7 +704,7 @@ e.g. 38382, 37966, 9561"></textarea>
       <div class="info-card">
         <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪৬</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
+        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৪৮</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>

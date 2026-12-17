@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 47; /* kept in sync with sw.js CACHE_NAME 'pomeast-v47' */
+const WEB_VERSION = 48; /* kept in sync with sw.js CACHE_NAME 'pomeast-v48' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -56,6 +56,12 @@ const PHONEBOOK_CACHE_NAME = 'pomeast-v' + WEB_VERSION; /* == sw.js CACHE_NAME *
 const MIN_MEMBERS_FLOOR = 800;
 const MIN_OFFICERS_FLOOR = 20;
 const LANG_KEY = 'pomeast_lang_v1';
+/* AI features (web v48): search history, intent cache and Q&A chat live
+   ONLY on this device. The server receives just the current query text
+   (plus brush/lang for rate limiting) — never member data or history. */
+const SEARCH_HISTORY_KEY = 'pomeast_search_history_v1';
+const AI_INTENT_CACHE_KEY = 'pomeast_ai_intent_cache_v1';
+const AI_CHAT_KEY = 'pomeast_ai_chat_v1';
 const THEME_KEY = 'pomeast_theme_v1';
 /* Sync safety: a fresh Sheet list must clear an absolute floor AND keep at
    least 80% of the on-device count, so an accidental mass deletion in the
@@ -326,6 +332,13 @@ function mapControl(objects) {
     update_link: kv.update_link || '',
     notifications_url: kv.notifications_url || '',
     blocked_brushes: parseBlockedBrushes(kv.blocked_brushes || '').join(','),
+    /* AI flag/texts (optional Sheet rows; absent = defaults, AI on).
+       Old published versions ignore these keys entirely. */
+    ai_enabled: kv.ai_enabled == null ? '' : kv.ai_enabled,
+    ai_title: kv.ai_title || '',
+    ai_title_en: kv.ai_title_en || '',
+    ai_sub: kv.ai_sub || '',
+    ai_sub_en: kv.ai_sub_en || '',
     updated_at: kv.updated_at || ''
   };
 }
@@ -369,13 +382,688 @@ function normalizeSearchText(s) {
     .replace(/\u09a3/g, '\u09a8') /* ণ -> ন */
     .replace(/\u099b/g, '\u09b8'); /* ছ -> স */
 }
+/* ============================================================
+   AI smart search + Q&A + standby parsing (web v48) — pure logic.
+   Privacy architecture: only the current query / pasted standby
+   text is ever sent to the server. Member data, mobiles, BP and
+   search history stay on this device; the client searches its
+   own synced data with the intent the server returns.
+   ============================================================ */
+function aiConfig(control, lang) {
+  const c = control || {};
+  const raw = c.ai_enabled == null ? '' : String(c.ai_enabled).trim().toLowerCase();
+  const enabled = !(raw === 'false' || raw === '0' || raw === 'no' || raw === 'off');
+  const en = normalizeLang(lang) === 'en';
+  const title = en
+    ? (String(c.ai_title_en || '').trim() || 'AI Help')
+    : (String(c.ai_title || '').trim() || 'AI সাহায্য');
+  const sub = en
+    ? (String(c.ai_sub_en || '').trim() || 'Ask a question, get a short answer')
+    : (String(c.ai_sub || '').trim() || 'প্রশ্ন করুন, ছোট করে উত্তর পাবেন');
+  return { enabled, title, sub };
+}
+/* --- Banglish / romanisation helpers (matching only) --- */
+const BN_ROMAN = {
+  'অ': 'a', 'আ': 'a', 'ই': 'i', 'ঈ': 'i', 'উ': 'u', 'ঊ': 'u', 'ঋ': 'ri',
+  'এ': 'e', 'ঐ': 'oi', 'ও': 'o', 'ঔ': 'ou',
+  'ক': 'k', 'খ': 'kh', 'গ': 'g', 'ঘ': 'gh', 'ঙ': 'ng', 'চ': 'ch', 'ছ': 'ch',
+  'জ': 'j', 'ঝ': 'jh', 'ঞ': 'n', 'ট': 't', 'ঠ': 'th', 'ড': 'd', 'ঢ': 'dh',
+  'ণ': 'n', 'ত': 't', 'থ': 'th', 'দ': 'd', 'ধ': 'dh', 'ন': 'n', 'প': 'p',
+  'ফ': 'f', 'ব': 'b', 'ভ': 'bh', 'ম': 'm', 'য': 'j', 'র': 'r', 'ল': 'l',
+  'শ': 'sh', 'ষ': 'sh', 'স': 's', 'হ': 'h', 'ড়': 'r', 'ঢ়': 'rh', 'য়': 'y',
+  'া': 'a', 'ি': 'i', 'ী': 'i', 'ু': 'u', 'ূ': 'u', 'ৃ': 'ri', 'ে': 'e',
+  'ৈ': 'oi', 'ো': 'o', 'ৌ': 'ou', 'ং': 'ng', 'ঃ': 'h', 'ঁ': '', '্': ''
+};
+const BN_CONSONANTS = 'কখগঘঙচছজঝঞটঠডঢণতথদধনপফবভমযরলশষসহড়ঢ়য়';
+const BN_SIGNS = 'ািীুূৃেৈোৌংঃঁ্';
+function romanizeBn(s) {
+  const chars = Array.from(normalizeDigits(String(s == null ? '' : s)).toLowerCase());
+  let out = '';
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    if (BN_ROMAN[ch] != null) {
+      out += BN_ROMAN[ch];
+      /* Inherent vowel: a consonant not followed by a sign/hasant and
+         not word-final carries an implicit "o" (রহিম -> rohim). */
+      if (BN_CONSONANTS.includes(ch)) {
+        const next = chars[i + 1];
+        if (next && !BN_SIGNS.includes(next) && /[\u0980-\u09ff]/.test(next)) out += 'o';
+      }
+    } else if (/[a-z0-9]/.test(ch)) out += ch;
+    else if (/\s/.test(ch)) out += ' ';
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+const LATIN_NAME_VARIANTS = {
+  hassan: 'hasan', hossain: 'hossain', hossein: 'hossain', hussein: 'hossain',
+  hosen: 'hossain', hossan: 'hossain', hosain: 'hossain',
+  mohammad: 'md', mohammed: 'md', muhammad: 'md', mohd: 'md', mohamad: 'md', mohammod: 'md',
+  ahmad: 'ahmed', rohman: 'rahman', rohim: 'rahim', korim: 'karim', kodir: 'kader',
+  aktar: 'akter', chowdhury: 'chowdhury', chaudhury: 'chowdhury', choudhury: 'chowdhury',
+  sarker: 'sarkar', sarcar: 'sarkar', shaikh: 'sheikh', shaik: 'sheikh',
+  mullah: 'molla', mollah: 'molla', qazi: 'kazi', noor: 'nur', deen: 'din',
+  miah: 'mia', talukdar: 'talukder', bhuiya: 'bhuiyan', patwari: 'patwary',
+  shikder: 'sikder', hawlader: 'howlader', ghazi: 'gazi', mandal: 'mondal',
+  bishwas: 'biswas', haldar: 'halder', mazumder: 'majumder', mojumder: 'majumder',
+  khandaker: 'khondoker', sirajul: 'serajul', anwar: 'anowar', anoar: 'anowar',
+  sakib: 'shakib', shakil: 'sakil', tanveer: 'tanvir', zabed: 'jabed',
+  rashel: 'rasel', russell: 'rasel', shohel: 'sohel', suman: 'sumon',
+  roni: 'rony', rabi: 'robi', nobi: 'nabi', mahmood: 'mahmud', farook: 'faruk',
+  umar: 'omar', usman: 'osman', yousuf: 'yusuf', sulaiman: 'solaiman',
+  munir: 'monir', jahid: 'zahid', parveen: 'parvin', zakir: 'jakir',
+  jakaria: 'zakaria', jaman: 'zaman', jamal: 'zamal', jalal: 'zalal'
+};
+function canonicalLatinToken(tok) {
+  let t = String(tok == null ? '' : tok).toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!t) return '';
+  if (LATIN_NAME_VARIANTS[t]) return LATIN_NAME_VARIANTS[t];
+  t = t.replace(/ph/g, 'f').replace(/q/g, 'k').replace(/v/g, 'b');
+  if (LATIN_NAME_VARIANTS[t]) return LATIN_NAME_VARIANTS[t];
+  return t;
+}
+function editDistance(a, b, cap) {
+  const la = a.length, lb = b.length;
+  if (Math.abs(la - lb) > cap) return cap + 1;
+  let prev = Array.from({ length: lb + 1 }, (_, j) => j);
+  for (let i = 1; i <= la; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= lb; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      rowMin = Math.min(rowMin, cur[j]);
+    }
+    if (rowMin > cap) return cap + 1;
+    prev = cur;
+  }
+  return prev[lb];
+}
+const _nameTokenCache = {};
+function nameTokensOf(name) {
+  const key = String(name || '');
+  if (_nameTokenCache[key]) return _nameTokenCache[key];
+  const raw = normalizeSearchText(key).split(/[\s.,;|/\\()\-]+/).filter(Boolean);
+  const roman = romanizeBn(key).split(' ').filter(Boolean).map(canonicalLatinToken);
+  const latin = key.toLowerCase().split(/[\s.,;|/\\()\-]+/).filter(Boolean)
+    .map(canonicalLatinToken).filter(Boolean);
+  const out = { raw, roman: Array.from(new Set([...roman, ...latin])) };
+  if (Object.keys(_nameTokenCache).length > 6000) {
+    for (const k of Object.keys(_nameTokenCache)) delete _nameTokenCache[k];
+  }
+  _nameTokenCache[key] = out;
+  return out;
+}
+/* 3 exact, 2 prefix/canonical, 1 fuzzy, 0 no match. */
+function nameTokenScore(queryTok, name) {
+  const q = String(queryTok || '').trim().toLowerCase();
+  if (!q) return 0;
+  const toks = nameTokensOf(name);
+  const nq = normalizeSearchText(q);
+  if (toks.raw.includes(nq)) return 3;
+  if (nq.length >= 2 && toks.raw.some((t) => t.startsWith(nq))) return 2;
+  const cq = canonicalLatinToken(/[\u0980-\u09ff]/.test(q) ? romanizeBn(q) : q);
+  if (!cq) return 0;
+  if (toks.roman.includes(cq)) return 3;
+  if (cq.length >= 3 && toks.roman.some((t) => t.startsWith(cq) || cq.startsWith(t))) return 2;
+  if (cq.length >= 4) {
+    const cap = cq.length >= 8 ? 2 : 1;
+    if (toks.roman.some((t) => Math.abs(t.length - cq.length) <= cap &&
+        editDistance(cq, t, cap) <= cap)) return 1;
+  }
+  return 0;
+}
+const SEARCH_STOPWORDS = new Set([
+  'er', 'ar', 'ache', 'ase', 'chai', 'dao', 'den', 'din', 'ki', 'ke', 'kar',
+  'kothay', 'please', 'the', 'of', 'find', 'search', 'show', 'me', 'give',
+  'person', 'member', 'lok', 'manus', 'manush', 'jon', 'ekjon', 'karo',
+  'number', 'nambar', 'nombor', 'mobile', 'phone', 'contact', 'khujo',
+  'khujun', 'dekhao', 'bolo', 'bolun', 'lagbe', 'dorkar', 'proyojon',
+  'blood', 'rokto', 'group', 'donor', 'company', 'kompani',
+  'নম্বর', 'নাম্বার', 'মোবাইল', 'ফোন', 'খুঁজুন', 'খুজুন', 'দেখাও', 'বলুন', 'বলো',
+  'আছে', 'চাই', 'দাও', 'দিন', 'কি', 'কে', 'কার', 'কারো', 'কোথায়', 'সদস্য',
+  'লোক', 'মানুষ', 'জন', 'একজন', 'দরকার', 'লাগবে', 'প্রয়োজন', 'রক্ত', 'গ্রুপ',
+  'দাতা', 'কোম্পানী', 'কোম্পানি', 'এর', 'আর', 'ও', 'এবং', 'থেকে', 'জন্য',
+  'brush', 'ব্রাশ', 'কং', 'constable', 'কনস্টেবল', 'bp', 'বিপি', 'batch', 'ব্যাচ'
+]);
+const SEARCH_SYNONYMS = {
+  mi: ['mi', 'এমআই', 'মেডিকেল', 'medical'],
+  medical: ['medical', 'মেডিকেল', 'এমআই', 'mi'],
+  'মেডিকেল': ['মেডিকেল', 'medical', 'এমআই', 'mi'],
+  'এমআই': ['এমআই', 'mi', 'মেডিকেল', 'medical'],
+  thana: ['thana', 'থানা'], 'থানা': ['থানা', 'thana'],
+  oc: ['oc', 'ওসি'], 'ওসি': ['ওসি', 'oc'],
+  hospital: ['hospital', 'হাসপাতাল'], 'হাসপাতাল': ['হাসপাতাল', 'hospital'],
+  control: ['control', 'কন্ট্রোল'], 'কন্ট্রোল': ['কন্ট্রোল', 'control'],
+  demra: ['demra', 'ডেমরা'], 'ডেমরা': ['ডেমরা', 'demra'],
+  police: ['police', 'পুলিশ'], 'পুলিশ': ['পুলিশ', 'police'],
+  driver: ['driver', 'ড্রাইভার'], 'ড্রাইভার': ['ড্রাইভার', 'driver'],
+  fire: ['fire', 'ফায়ার'], 'ফায়ার': ['ফায়ার', 'fire'],
+  ambulance: ['ambulance', 'অ্যাম্বুলেন্স'], 'অ্যাম্বুলেন্স': ['অ্যাম্বুলেন্স', 'ambulance'],
+  rab: ['rab', 'র‍্যাব'], cid: ['cid', 'সিআইডি'],
+  dmp: ['dmp', 'ডিএমপি'], 'ডিএমপি': ['ডিএমপি', 'dmp'],
+  pom: ['pom', 'পিওএম'], 'পিওএম': ['পিওএম', 'pom'],
+  headquarters: ['headquarters', 'হেডকোয়ার্টার্স'],
+  emergency: ['emergency', 'জরুরি'], 'জরুরি': ['জরুরি', 'emergency']
+};
+function synonymAlternatives(tok) {
+  const t = String(tok || '').toLowerCase();
+  return SEARCH_SYNONYMS[t] || [t];
+}
+function textTokenHit(haystack, tok) {
+  const hay = String(haystack || '').toLowerCase();
+  const nhay = normalizeSearchText(hay);
+  for (const alt of synonymAlternatives(tok)) {
+    if (!alt) continue;
+    if (/^[a-z]{1,2}$/.test(alt)) {
+      /* Short latin tokens (mi/oc) must match as a word, not inside
+         "admin"/"office". */
+      if (new RegExp('(^|[^a-z])' + alt + '([^a-z]|$)').test(hay)) return true;
+    } else if (hay.includes(alt) || nhay.includes(normalizeSearchText(alt))) return true;
+  }
+  return false;
+}
+function normalizeBloodValue(v) {
+  let s = normalizeDigits(String(v == null ? '' : v)).trim().toUpperCase()
+    .replace(/\s+/g, '');
+  s = s.replace(/POSITIVE|পজিটিভ/g, '+').replace(/NEGATIVE|নেগেটিভ/g, '-');
+  s = s.replace(/^এবি/, 'AB').replace(/^এ/, 'A').replace(/^বি/, 'B').replace(/^ও/, 'O');
+  const m = s.match(/^(AB|A|B|O)(\+|-)$/);
+  return m ? m[1] + m[2] : '';
+}
+function normalizeCompanyValue(v) {
+  const s = normalizeDigits(String(v == null ? '' : v)).trim().toLowerCase();
+  if (!s) return '';
+  if (/^(hq|head|হেড)/.test(s) || s.includes('হেড')) return 'HQ';
+  const bn = { 'এ': 'A', 'বি': 'B', 'সি': 'C', 'ডি': 'D', 'ই': 'E' };
+  for (const k of Object.keys(bn)) if (s.startsWith(k)) return bn[k];
+  const m = s.match(/^([abcde])\b/) || s.match(/^([abcde])[- ]/) || s.match(/^([abcde])$/);
+  return m ? m[1].toUpperCase() : '';
+}
+function companyMatches(comp, company) {
+  const want = normalizeCompanyValue(company);
+  if (!want) return true;
+  const c = String(comp || '').trim();
+  if (!c) return false;
+  if (want === 'HQ') return c.startsWith('হেড') || /^hq/i.test(c);
+  const bn = { A: 'এ', B: 'বি', C: 'সি', D: 'ডি', E: 'ই' }[want];
+  return c.startsWith(bn) || new RegExp('^' + want + '[- ]', 'i').test(c) ||
+    c.toUpperCase() === want;
+}
+function normalizeRankValue(v) {
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  if (!s) return '';
+  if (s.includes('এএসআই') || s === 'asi' || s.includes('assistant sub')) return 'ASI';
+  if (s.includes('এসআই') || s === 'si' || s.includes('sub inspector') || s.includes('sub-inspector')) return 'SI';
+  if (s.includes('নায়েক') || s === 'nayek' || s === 'naik' || s === 'nayak') return 'NAYEK';
+  if (s.includes('পরিদর্শক') || s.includes('inspector')) return 'INSPECTOR';
+  if (s === 'কং' || s.includes('কনস্টেবল') || s === 'constable' || s === 'kong') return 'CONSTABLE';
+  if (s === 'এসপি' || s === 'sp') return 'SP';
+  if (s === 'এএসপি' || s === 'asp') return 'ASP';
+  return '';
+}
+function rankMatches(rank, want) {
+  const w = normalizeRankValue(want) || want;
+  if (!w) return true;
+  const r = String(rank || '');
+  if (w === 'ASI') return r.includes('এএসআই') || /\basi\b/i.test(r);
+  if (w === 'SI') return (r.includes('এসআই') && !r.includes('এএসআই')) || /\bsi\b/i.test(r);
+  if (w === 'NAYEK') return r.includes('নায়েক') || /nayek|naik/i.test(r);
+  if (w === 'INSPECTOR') return r.includes('পরিদর্শক') || /inspector/i.test(r);
+  if (w === 'CONSTABLE') return r.trim() === 'কং' || r.includes('কনস্টেবল') || /constable/i.test(r);
+  if (w === 'SP') return r.trim() === 'এসপি' || /\bsp\b/i.test(r);
+  if (w === 'ASP') return r.trim() === 'এএসপি' || /\basp\b/i.test(r);
+  return r.toLowerCase().includes(String(w).toLowerCase());
+}
+/* Local natural-language parse: works offline, never blocks the
+   instant search, and mirrors the server intent shape. */
+function parseLocalSearchIntent(rawQuery) {
+  const q = normalizeDigits(String(rawQuery || '')).trim().toLowerCase();
+  const tokens = q.split(/[\s,;|/\\()[\]{}:!?'"“”‘’]+/).map((t) => t.trim()).filter(Boolean);
+  const out = {
+    intent: 'general_search', name: '', nameTokens: [], brush: '', blood: '',
+    company: '', rank: '', keywords: [], driver: false, emergency: false,
+    application: false, phoneDigits: '', tokens
+  };
+  const used = new Set();
+  const bloodLetters = { a: 'A', b: 'B', o: 'O', ab: 'AB', 'এ': 'A', 'বি': 'B', 'ও': 'O', 'এবি': 'AB' };
+  const companyLetters = { a: 'A', b: 'B', c: 'C', d: 'D', e: 'E', 'এ': 'A', 'বি': 'B', 'সি': 'C', 'ডি': 'D', 'ই': 'E' };
+  tokens.forEach((tok, i) => {
+    const next = tokens[i + 1] || '';
+    const prev = tokens[i - 1] || '';
+    const bloodDirect = tok.match(/^(ab|a|b|o|এবি|এ|বি|ও)(\+|-)$/);
+    if (bloodDirect && !out.blood) {
+      out.blood = bloodLetters[bloodDirect[1]] + bloodDirect[2];
+      used.add(i); return;
+    }
+    if (bloodLetters[tok] && /^(positive|negative|pos|neg|পজিটিভ|নেগেটিভ|\+|-)$/.test(next) && !out.blood) {
+      out.blood = bloodLetters[tok] + (/negative|neg|নেগেটিভ|-/.test(next) ? '-' : '+');
+      used.add(i); used.add(i + 1); return;
+    }
+    if (/^(company|kompani|কোম্পানী|কোম্পানি)$/.test(tok)) {
+      const letter = companyLetters[prev] || companyLetters[next];
+      if (letter && !out.company) {
+        out.company = letter;
+        used.add(i);
+        used.add(companyLetters[prev] ? i - 1 : i + 1);
+        return;
+      }
+      if (/^(hq|head|হেড|হেডঃ)$/.test(prev) && !out.company) {
+        out.company = 'HQ'; used.add(i); used.add(i - 1); return;
+      }
+      used.add(i); return;
+    }
+    if (/^(hq|headquarters?)$/.test(tok) && !out.company) { out.company = 'HQ'; used.add(i); return; }
+    const rank = normalizeRankValue(tok);
+    if (rank && tokens.length > 1 && !out.rank) { out.rank = rank; used.add(i); return; }
+    if (/^(driver|ড্রাইভার|ড্রাইঃ)$/.test(tok)) { out.driver = true; used.add(i); return; }
+    if (/^(mi|এমআই|medical|মেডিকেল|emergency|জরুরি|thana|থানা|oc|ওসি|hospital|হাসপাতাল|control|কন্ট্রোল|ambulance|অ্যাম্বুলেন্স|fire|ফায়ার)$/.test(tok)) {
+      out.emergency = true; return; /* keep as keyword */
+    }
+    if (/^(abedon|আবেদন|ছুটি|leave|ration|রেশন|দাড়ি)$/.test(tok)) {
+      out.application = true; return;
+    }
+    if (/^\d+$/.test(tok)) {
+      if (tok.length >= 7) { out.phoneDigits = tok; used.add(i); return; }
+      if (tok.length >= 3 && !out.brush) { out.brush = tok; used.add(i); return; }
+    }
+    if (/^(কং|kong)$/.test(tok)) { used.add(i); return; }
+  });
+  tokens.forEach((tok, i) => {
+    if (used.has(i) || SEARCH_STOPWORDS.has(tok)) return;
+    if (/^(positive|negative|pos|neg|পজিটিভ|নেগেটিভ)$/.test(tok)) return;
+    out.keywords.push(tok);
+  });
+  out.nameTokens = out.keywords.filter((t) =>
+    !/^(mi|এমআই|medical|মেডিকেল|emergency|জরুরি|thana|থানা|oc|ওসি|hospital|হাসপাতাল|control|কন্ট্রোল|ambulance|অ্যাম্বুলেন্স|fire|ফায়ার|abedon|আবেদন|ছুটি|leave|ration|রেশন|দাড়ি)$/.test(t));
+  out.name = out.nameTokens.join(' ');
+  if (out.blood) out.intent = 'blood_donor';
+  else if (out.driver) out.intent = 'driver';
+  else if (out.emergency) out.intent = 'emergency';
+  else if (out.application) out.intent = 'application';
+  else if (out.brush || out.nameTokens.length) out.intent = 'find_member';
+  else if (out.phoneDigits) out.intent = 'find_number';
+  return out;
+}
+function scoreMemberIntent(m, parsed) {
+  if (!m || !parsed) return -1;
+  const brushExact = parsed.brush && digitsOnly(m.brush) === parsed.brush;
+  const brushPrefix = parsed.brush && digitsOnly(m.brush).startsWith(parsed.brush);
+  if (!brushExact) {
+    if (parsed.blood && normalizeBloodValue(m.blood) !== parsed.blood) return -1;
+    if (parsed.company && !companyMatches(m.comp, parsed.company)) return -1;
+    if (parsed.rank && !rankMatches(m.rank, parsed.rank)) return -1;
+  }
+  let score = 0;
+  let nameMatched = 0;
+  for (const tok of parsed.nameTokens || []) {
+    let s = nameTokenScore(tok, m.fullName || '');
+    if (!s && m.batchTag && normalizeDigits(m.batchTag).toLowerCase() === tok) s = 2;
+    if (!s && /^\d{2}$/.test(tok) && digitsOnly(m.brush).includes(tok)) s = 1;
+    if (s) { nameMatched++; score += s * 12; }
+  }
+  const nameCount = (parsed.nameTokens || []).length;
+  if (nameCount && !nameMatched && !brushExact && !parsed.phoneDigits) return -1;
+  if (nameCount > 1 && nameMatched < nameCount && !brushExact) {
+    /* Partial multi-token match: keep, but below full matches. */
+    score -= (nameCount - nameMatched) * 18;
+    if (score <= 0 && !parsed.blood && !parsed.company) return -1;
+  }
+  if (brushExact) score += 90;
+  else if (brushPrefix) score += 35;
+  else if (parsed.brush && nameCount) score -= 10;
+  if (parsed.blood) score += 25;
+  if (parsed.company) score += 20;
+  if (parsed.rank) score += 15;
+  if (parsed.phoneDigits && (m.phones || []).some((p) => digitsOnly(p).includes(parsed.phoneDigits))) score += 70;
+  else if (parsed.phoneDigits && !nameMatched && !brushExact) return -1;
+  if (!nameCount && !parsed.brush && !parsed.blood && !parsed.company &&
+      !parsed.rank && !parsed.phoneDigits) return -1;
+  return score;
+}
+function scoreDriverIntent(dr, parsed) {
+  if (!dr || !parsed) return -1;
+  if ((parsed.blood || parsed.company) && !parsed.driver) return -1;
+  let score = parsed.driver ? 30 : 0;
+  let matched = 0;
+  for (const tok of parsed.nameTokens || []) {
+    const s = Math.max(nameTokenScore(tok, dr.name || ''),
+      textTokenHit(dr.type || '', tok) ? 2 : 0);
+    if (s) { matched++; score += s * 12; }
+  }
+  const code = digitsOnly(dr.code);
+  if (parsed.brush && code === parsed.brush) score += 90;
+  else if (parsed.brush && code.startsWith(parsed.brush)) score += 35;
+  if (parsed.phoneDigits && (dr.phones || []).some((p) => digitsOnly(p).includes(parsed.phoneDigits))) score += 70;
+  if (!matched && !(parsed.brush && code.startsWith(parsed.brush)) &&
+      !(parsed.phoneDigits && score >= 70)) return -1;
+  return score;
+}
+/* Server intent -> same local shape (sanitised, capped). */
+function normalizeAiIntent(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const str = (v, max) => String(v == null ? '' : v).trim().slice(0, max || 80);
+  const keywords = (Array.isArray(r.keywords) ? r.keywords : [])
+    .map((k) => str(k, 40)).filter(Boolean).slice(0, 8);
+  const name = str(r.name, 80);
+  const parsed = parseLocalSearchIntent(
+    [name, ...keywords].join(' ') || str(r.corrected_query, 120));
+  return {
+    intent: str(r.intent, 30) || parsed.intent,
+    name,
+    nameTokens: name ? name.toLowerCase().split(/\s+/).filter(Boolean) : parsed.nameTokens,
+    brush: digitsOnly(r.brush || '') || parsed.brush,
+    blood: normalizeBloodValue(r.blood || '') || parsed.blood,
+    company: normalizeCompanyValue(r.company || '') || parsed.company,
+    rank: normalizeRankValue(r.rank || '') || parsed.rank,
+    keywords,
+    corrected_query: str(r.corrected_query, 120),
+    driver: r.intent === 'driver' || parsed.driver,
+    emergency: r.intent === 'emergency' || parsed.emergency,
+    application: r.intent === 'application' || parsed.application,
+    phoneDigits: parsed.phoneDigits,
+    tokens: parsed.tokens
+  };
+}
+function aiResultKey(r) {
+  if (!r) return '';
+  if (r.kind === 'member') return 'm:' + (r.member.id || digitsOnly(r.member.brush) || r.member.fullName);
+  if (r.kind === 'driver') return 'd:' + (r.driver.id || digitsOnly(r.driver.code) || r.driver.name);
+  if (r.kind === 'phonebook') return 'p:' + (r.entry.titleBn || '') + ':' + ((r.entry.phones || [])[0] || '');
+  if (r.kind === 'emergency') return 'e:' + (r.emergency.title || '') + ':' + (r.emergency.number || '');
+  return '';
+}
+/* Client-side search of synced data using an AI intent. */
+function searchByAiIntent(data, book, emergencyList, rawIntent, cap) {
+  const intent = normalizeAiIntent(rawIntent);
+  const limit = cap == null ? 8 : cap;
+  const scored = [];
+  const memberParsed = Object.assign({}, intent, {
+    nameTokens: intent.nameTokens.length ? intent.nameTokens
+      : intent.keywords.filter((k) => !SEARCH_STOPWORDS.has(k.toLowerCase()))
+  });
+  if (intent.intent !== 'emergency' && intent.intent !== 'application') {
+    for (const m of (data && data.members) || []) {
+      const s = scoreMemberIntent(m, memberParsed);
+      if (s >= 0) scored.push({ kind: 'member', member: m, score: s + 10, ai: true });
+    }
+  }
+  if (intent.intent === 'driver' || intent.driver ||
+      (intent.intent !== 'blood_donor' && intent.intent !== 'emergency')) {
+    for (const dr of (data && data.drivers) || []) {
+      const s = scoreDriverIntent(dr, memberParsed);
+      if (s >= 0) scored.push({ kind: 'driver', driver: dr, score: s + (intent.driver ? 25 : 0), ai: true });
+    }
+  }
+  const kwTokens = (intent.keywords.length ? intent.keywords
+    : (intent.corrected_query || intent.name || '').toLowerCase().split(/\s+/))
+    .map((t) => normalizeDigits(t).toLowerCase()).filter((t) => t && !SEARCH_STOPWORDS.has(t));
+  if (intent.intent !== 'blood_donor' && kwTokens.length) {
+    if (book && Array.isArray(book.entries)) {
+      for (const e of book.entries) {
+        const hay = e.search || [e.titleBn, e.titleEn].join(' ').toLowerCase();
+        const hits = kwTokens.filter((t) => textTokenHit(hay, t) ||
+          (digitsOnly(t).length >= 3 && (e.digits || '').includes(digitsOnly(t)))).length;
+        if (hits === kwTokens.length || (kwTokens.length > 1 && hits >= kwTokens.length - 1 && intent.emergency)) {
+          scored.push({ kind: 'phonebook', entry: e, score: 30 + hits * 10, ai: true });
+        }
+      }
+    }
+    for (const e of emergencyList || []) {
+      const hay = [e.title, e.category, e.note, e.unit || ''].join(' ');
+      const hits = kwTokens.filter((t) => textTokenHit(hay, t) ||
+        (digitsOnly(t).length >= 3 && digitsOnly(e.number).includes(digitsOnly(t)))).length;
+      if (hits === kwTokens.length) {
+        scored.push({ kind: 'emergency', emergency: e, score: 35 + hits * 10, ai: true });
+      }
+    }
+  }
+  const kindRank = { member: 0, driver: 1, emergency: 2, phonebook: 3 };
+  const seen = new Set();
+  return scored
+    .sort((a, b) => (b.score - a.score) || (kindRank[a.kind] - kindRank[b.kind]))
+    .filter((r) => { const k = aiResultKey(r); if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, limit);
+}
+function mergeAiSuggestions(localResults, aiResults, cap) {
+  const seen = new Set((localResults || []).map(aiResultKey));
+  const out = [];
+  for (const r of aiResults || []) {
+    const k = aiResultKey(r);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(Object.assign({}, r, { ai: true }));
+    if (out.length >= (cap == null ? 6 : cap)) break;
+  }
+  return out;
+}
+function shouldUseAiSearch(rawQuery, localCount) {
+  const q = String(rawQuery || '').trim();
+  if (q.length < 3) return false;
+  if (/^[0-9০-৯+\s-]+$/.test(q)) return false; /* pure number: local is exact */
+  const parsed = parseLocalSearchIntent(q);
+  const natural = /(কিভাবে|কীভাবে|কে|কার|কোথায়|আছে|চাই|দরকার|how|who|where|ache|ase|chai|dorkar|lagbe)/i.test(q);
+  if (localCount === 0) return true;
+  if (natural && localCount < 8) return true;
+  if (parsed.tokens.length >= 3 && localCount < 5) return true;
+  if (parsed.tokens.length >= 2 && localCount < 3 && !parsed.blood && !parsed.company) return true;
+  return false;
+}
+/* --- Search history (on-device only) --- */
+function normalizeSearchHistory(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    const q = typeof item === 'string' ? item.trim()
+      : String((item && item.q) || '').trim();
+    if (!q || seen.has(q.toLowerCase())) continue;
+    seen.add(q.toLowerCase());
+    out.push({
+      q: q.slice(0, 120),
+      count: Math.max(1, Number(item && item.count) || 1),
+      last: Number(item && item.last) || 0
+    });
+  }
+  return out.slice(0, 30);
+}
+function addSearchHistory(list, query, now) {
+  const q = String(query || '').trim().slice(0, 120);
+  if (!q) return normalizeSearchHistory(list);
+  const t = now == null ? Date.now() : now;
+  const rest = normalizeSearchHistory(list)
+    .filter((x) => x.q.toLowerCase() !== q.toLowerCase());
+  const prev = normalizeSearchHistory(list)
+    .find((x) => x.q.toLowerCase() === q.toLowerCase());
+  return [{ q, count: (prev ? prev.count : 0) + 1, last: t }, ...rest].slice(0, 30);
+}
+function searchHistorySuggestions(list, limit) {
+  const items = normalizeSearchHistory(list);
+  const cap = limit == null ? 8 : limit;
+  const recent = items.slice().sort((a, b) => b.last - a.last).slice(0, 4);
+  const frequent = items.filter((x) => x.count >= 2)
+    .sort((a, b) => (b.count - a.count) || (b.last - a.last));
+  const out = [];
+  const seen = new Set();
+  for (const x of [...recent, ...frequent, ...items]) {
+    if (seen.has(x.q.toLowerCase())) continue;
+    seen.add(x.q.toLowerCase());
+    out.push(Object.assign({}, x, { frequent: x.count >= 2 }));
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+/* --- AI Q&A: person-info questions stay local --- */
+function detectPersonInfoQuery(rawQuery) {
+  const q = normalizeDigits(String(rawQuery || '')).trim();
+  const low = q.toLowerCase();
+  const parsed = parseLocalSearchIntent(q);
+  const numberIntent = /(নম্বর|নাম্বার|মোবাইল|ফোন|number|nambar|mobile|phone|contact|যোগাযোগ)/i.test(low);
+  const whoIntent = /(কার|কে আছে|কে হবে|who|kar|ke ache)/i.test(low) ||
+    parsed.tokens.includes('কে') || parsed.tokens.includes('ke');
+  if (parsed.brush && (numberIntent || whoIntent || parsed.nameTokens.length)) {
+    return { person: true, query: q };
+  }
+  if (parsed.blood && (whoIntent || numberIntent || /(দাতা|donor|আছে|ache)/i.test(low))) {
+    return { person: true, query: q };
+  }
+  if (numberIntent && parsed.nameTokens.length &&
+      !/^(mi|এমআই|medical|মেডিকেল|thana|থানা|oc|ওসি|hospital|হাসপাতাল|control|কন্ট্রোল|emergency|জরুরি|999)$/i
+        .test(parsed.nameTokens[0] || '')) {
+    return { person: true, query: q };
+  }
+  if (parsed.driver && parsed.nameTokens.length) return { person: true, query: q };
+  if (whoIntent && parsed.nameTokens.length && !parsed.application) {
+    return { person: true, query: q };
+  }
+  if (/^\d{3,6}$/.test(q)) return { person: true, query: q };
+  return { person: false, query: q };
+}
+function normalizeAiChat(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  return list.filter((m) => m && (m.role === 'user' || m.role === 'ai') &&
+      String(m.text || '').trim())
+    .map((m) => ({ role: m.role, text: String(m.text).trim().slice(0, 2000),
+      error: Boolean(m.error), at: Number(m.at) || 0 }))
+    .slice(-40);
+}
+function addAiChatMessage(list, role, text, opts) {
+  const o = opts || {};
+  return normalizeAiChat([...normalizeAiChat(list),
+    { role, text, error: Boolean(o.error), at: o.at == null ? Date.now() : o.at }]);
+}
+/* --- Standby list parsing (AI entries + local fallback) --- */
+const STANDBY_LABEL_WORDS = new Set([
+  'কং', 'kong', 'constable', 'কনস্টেবল', 'brush', 'ব্রাশ', 'নম্বর', 'নাম্বার',
+  'number', 'standby', 'স্ট্যান্ডবাই', 'list', 'লিস্ট', 'day', 'night', 'ডে',
+  'নাইট', 'তারিখ', 'date', 'serial', 'সিরিয়াল', 'নং', 'no', 'name', 'নাম'
+]);
+function parseStandbyTextLocal(rawText) {
+  const text = normalizeDigits(String(rawText || ''))
+    .replace(/\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/g, ' ');
+  const entries = [];
+  const seen = new Set();
+  const push = (brush, name, raw) => {
+    const b = digitsOnly(brush || '');
+    const n = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!b && !n) return;
+    const key = b ? 'b:' + b : 'n:' + n.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    entries.push({ brush: b, name: n, raw: String(raw || '').trim() });
+  };
+  for (const lineRaw of text.split(/\n+/)) {
+    const line = lineRaw.replace(/^\s*\d{1,3}\s*[.)]\s*/, ' ').trim();
+    if (!line) continue;
+    /* Segments split on any separator sign; spaces group name+brush. */
+    const segments = line.split(/[,;|/\\•·\t]+/).map((s) => s.trim()).filter(Boolean);
+    for (const segment of segments) {
+      const seg = segment.replace(/([^\d])\s*-\s*(\d)/g, '$1 $2')
+        .replace(/(\d)\s*-\s*([^\d])/g, '$1 $2');
+      const tokens = seg.split(/\s+/).map((t) => t.replace(/^[()[\]{}:：]+|[()[\]{}:：]+$/g, ''))
+        .filter((t) => t && !STANDBY_LABEL_WORDS.has(t.toLowerCase().replace(/\/$/, '')));
+      let nameParts = [];
+      let pendingBrush = '';
+      const flush = () => {
+        if (pendingBrush || nameParts.length) {
+          push(pendingBrush, nameParts.join(' '), segment);
+        }
+        nameParts = []; pendingBrush = '';
+      };
+      for (const tok of tokens) {
+        const clean = tok.replace(/^কং\//, '').replace(/\/$/, '');
+        if (/^\d+$/.test(clean)) {
+          if (clean.length < 3) {
+            /* Serial / shift numbers (Day Standby 01) are not brushes. */
+          } else if (clean.length >= 7) {
+            /* Phone-like number: never silently drop it. */
+            flush();
+            push('', clean, segment);
+          } else if (pendingBrush && !nameParts.length) {
+            push(pendingBrush, '', segment);
+            pendingBrush = clean;
+          } else if (pendingBrush && nameParts.length) {
+            flush();
+            pendingBrush = clean;
+          } else if (nameParts.length) {
+            push(clean, nameParts.join(' '), segment);
+            nameParts = [];
+          } else {
+            pendingBrush = clean;
+          }
+        } else if (/[a-zA-Z\u0980-\u09ff]/.test(clean)) {
+          nameParts.push(clean);
+        }
+      }
+      flush();
+    }
+  }
+  return entries;
+}
+function normalizeStandbyEntries(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const out = [];
+  const seen = new Set();
+  for (const e of list) {
+    const brush = digitsOnly(e && e.brush || '');
+    const name = String((e && e.name) || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!brush && !name) continue;
+    const key = brush ? 'b:' + brush : 'n:' + name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ brush, name, raw: String((e && e.raw) || '').trim() });
+  }
+  return out.slice(0, 200);
+}
+function matchStandbyEntries(entries, members) {
+  const list = members || [];
+  const byBrush = new Map();
+  for (const m of list) {
+    const k = brushKey(m.brush);
+    if (k && !byBrush.has(k)) byBrush.set(k, m);
+  }
+  return normalizeStandbyEntries(entries).map((e) => {
+    if (e.brush && byBrush.has(brushKey(e.brush))) {
+      const member = byBrush.get(brushKey(e.brush));
+      const nameOk = !e.name || e.name.toLowerCase().split(/\s+/)
+        .some((t) => nameTokenScore(t, member.fullName || '') >= 2);
+      return Object.assign({}, e, { member, matched: true, ambiguous: false,
+        candidates: [], nameMismatch: !nameOk });
+    }
+    if (e.name) {
+      const toks = e.name.toLowerCase().split(/\s+/).filter(Boolean);
+      const scored = list.map((m) => {
+        const scores = toks.map((t) => nameTokenScore(t, m.fullName || ''));
+        const all = scores.every((s) => s >= 2);
+        const total = scores.reduce((a, b) => a + b, 0);
+        return { m, all, total };
+      }).filter((x) => x.all && brushKey(x.m.brush))
+        .sort((a, b) => b.total - a.total);
+      if (scored.length === 1 ||
+          (scored.length > 1 && scored[0].total > scored[1].total && toks.length > 1)) {
+        return Object.assign({}, e, { member: scored[0].m, matched: true,
+          ambiguous: false, candidates: [], nameMismatch: false });
+      }
+      if (scored.length > 1) {
+        return Object.assign({}, e, { member: null, matched: false,
+          ambiguous: true, candidates: scored.slice(0, 3).map((x) => x.m),
+          nameMismatch: false });
+      }
+    }
+    return Object.assign({}, e, { member: null, matched: false,
+      ambiguous: false, candidates: [], nameMismatch: false });
+  });
+}
+
 function searchMembers(members, rawQuery) {
   const q = String(rawQuery || '').trim().toLowerCase();
   if (!q) return members.slice();
   const qDigits = digitsOnly(q);
   const nq = normalizeSearchText(q);
+  const parsed = parseLocalSearchIntent(q);
+  const structured = Boolean(parsed.blood || parsed.company || parsed.rank ||
+    parsed.brush || parsed.driver || parsed.tokens.length > 1);
   const scored = [];
-  for (const m of members) {
+  members.forEach((m, idx) => {
     const name = m.fullName.toLowerCase();
     const hay = [m.fullName, m.rank, m.comp, m.batchTag, m.joinDate, m.blood].join(' ').toLowerCase();
     const nName = normalizeSearchText(m.fullName);
@@ -392,10 +1080,25 @@ function searchMembers(members, rawQuery) {
     else if (m.blood && m.blood.toUpperCase() === q.toUpperCase()) score = 50;
     else if (hay.includes(q)) score = 40;
     else if (nq && nHay.includes(nq)) score = 35;
-    if (score >= 0) scored.push({ m, score });
-  }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.map((s) => s.m);
+    /* Smart local layer: Banglish/Bengali normalisation, fuzzy name
+       tokens and blood/company/rank/brush intent (offline). */
+    const intentScore = scoreMemberIntent(m, parsed);
+    if (structured) {
+      if (intentScore < 0) {
+        /* A structured filter (blood/company/...) that this member
+           fails excludes them even on a loose text hit, unless the
+           brush matches exactly. */
+        if (!(parsed.brush && digitsOnly(m.brush) === parsed.brush)) score = -1;
+      } else {
+        score = Math.max(score, 30 + intentScore);
+      }
+    } else if (intentScore >= 0) {
+      score = Math.max(score, Math.min(64, 20 + intentScore));
+    }
+    if (score >= 0) scored.push({ m, score, idx });
+  });
+  scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+  return scored.map((x) => x.m);
 }
 
 /* Cross-source dialer search: members + drivers + police phonebook.
@@ -409,6 +1112,7 @@ function searchDialerAll(data, book, rawQuery, cap) {
   if (!q) return { total: 0, results: [] };
   const qDigits = digitsOnly(q);
   const nq = normalizeSearchText(q);
+  const parsed = parseLocalSearchIntent(q);
   const scored = [];
   const phoneScore = (phones) => {
     if (qDigits.length < 3) return -1;
@@ -431,6 +1135,13 @@ function searchDialerAll(data, book, rawQuery, cap) {
     if (name.startsWith(q) || (nq && normalizeSearchText(name).startsWith(nq))) score = Math.max(score, 85);
     else if (name.includes(q) || (nq && normalizeSearchText(name).includes(nq))) score = Math.max(score, 65);
     if (qDigits.length >= 5 && digitsOnly(m.bp).includes(qDigits)) score = Math.max(score, 50);
+    const intentScore = scoreMemberIntent(m, parsed);
+    if (parsed.blood || parsed.company || parsed.rank) {
+      score = intentScore >= 0 ? Math.max(score, 30 + intentScore) : -1;
+      if (parsed.brush && brush === parsed.brush) score = Math.max(score, 100);
+    } else if (intentScore >= 0) {
+      score = Math.max(score, Math.min(88, 25 + intentScore));
+    }
     if (score >= 0) scored.push({ kind: 'member', member: m, score });
   }
   for (const dr of (data && data.drivers) || []) {
@@ -442,20 +1153,45 @@ function searchDialerAll(data, book, rawQuery, cap) {
     else if (qDigits && code.includes(qDigits)) score = Math.max(score, 60);
     if (name.startsWith(q) || (nq && normalizeSearchText(name).startsWith(nq))) score = Math.max(score, 85);
     else if (name.includes(q) || (nq && normalizeSearchText(name).includes(nq))) score = Math.max(score, 65);
+    const intentScore = scoreDriverIntent(dr, parsed);
+    if (intentScore >= 0) {
+      score = Math.max(score, Math.min(96, 25 + intentScore + (parsed.driver ? 15 : 0)));
+    } else if (parsed.blood || parsed.company) {
+      score = -1;
+    }
     if (score >= 0) scored.push({ kind: 'driver', driver: dr, score });
   }
-  if (book && Array.isArray(book.entries)) {
-    for (const e of book.entries) {
-      let score = phoneScore(e.phones);
-      const tBn = e.titleBn.toLowerCase(), tEn = e.titleEn.toLowerCase();
-      if (tBn.startsWith(q) || tEn.startsWith(q)) score = Math.max(score, 85);
-      else if (tBn.includes(q) || tEn.includes(q) ||
-               (nq && normalizeSearchText(tBn).includes(nq))) score = Math.max(score, 65);
-      else if (e.search.includes(q) || (nq && e.searchNorm.includes(nq))) score = Math.max(score, 45);
-      if (score >= 0) scored.push({ kind: 'phonebook', entry: e, score });
+  const kwTokens = parsed.keywords.length ? parsed.keywords : parsed.tokens;
+  if (!parsed.blood && !parsed.company) {
+    for (const e of (data && data.emergency) || []) {
+      let score = -1;
+      const d = digitsOnly(e.number);
+      if (qDigits.length >= 3 && d === qDigits) score = 95;
+      else if (qDigits.length >= 3 && d.includes(qDigits)) score = 55;
+      const hay = [e.title, e.category, e.note, e.unit || ''].join(' ');
+      if (kwTokens.length && kwTokens.every((t) => textTokenHit(hay, t))) {
+        score = Math.max(score, parsed.emergency ? 82 : 60);
+      }
+      if (score >= 0) scored.push({ kind: 'emergency', emergency: e, score });
+    }
+    if (book && Array.isArray(book.entries)) {
+      for (const e of book.entries) {
+        let score = phoneScore(e.phones);
+        const tBn = e.titleBn.toLowerCase(), tEn = e.titleEn.toLowerCase();
+        if (tBn.startsWith(q) || tEn.startsWith(q)) score = Math.max(score, 85);
+        else if (tBn.includes(q) || tEn.includes(q) ||
+                 (nq && normalizeSearchText(tBn).includes(nq))) score = Math.max(score, 65);
+        else if (e.search.includes(q) || (nq && e.searchNorm.includes(nq))) score = Math.max(score, 45);
+        if (kwTokens.length && kwTokens.length !== parsed.tokens.length || parsed.emergency) {
+          if (kwTokens.length && kwTokens.every((t) => textTokenHit(e.search, t))) {
+            score = Math.max(score, parsed.emergency ? 80 : 62);
+          }
+        }
+        if (score >= 0) scored.push({ kind: 'phonebook', entry: e, score });
+      }
     }
   }
-  const kindRank = { member: 0, driver: 1, phonebook: 2 };
+  const kindRank = { member: 0, driver: 1, emergency: 2, phonebook: 3 };
   scored.sort((a, b) => (b.score - a.score) || (kindRank[a.kind] - kindRank[b.kind]));
   return { total: scored.length, results: scored.slice(0, limit) };
 }
@@ -1139,11 +1875,16 @@ function searchEmergency(list, rawQuery) {
   if (!q) return (list || []).slice();
   const qDigits = digitsOnly(q);
   const nq = normalizeSearchText(q);
+  const parsed = parseLocalSearchIntent(q);
+  const kwTokens = parsed.keywords.length ? parsed.keywords : parsed.tokens;
   return (list || []).filter((e) => {
     const hay = [e.title, e.category, e.note, e.unit || ''].join(' ').toLowerCase();
     if (hay.includes(q)) return true;
     if (nq && normalizeSearchText(hay).includes(nq)) return true;
     if (qDigits && digitsOnly(e.number).includes(qDigits)) return true;
+    if (kwTokens.length > 1 || parsed.emergency) {
+      if (kwTokens.length && kwTokens.every((t) => textTokenHit(hay, t))) return true;
+    }
     return false;
   });
 }
@@ -1344,14 +2085,18 @@ function searchPhonebook(book, rawQuery, cap) {
   const limit = cap == null ? PHONEBOOK_SEARCH_CAP : cap;
   const q = String(rawQuery || '').trim().toLowerCase();
   if (!book || !q) return { total: 0, results: [] };
-  const tokens = q.split(/\s+/).filter(Boolean)
+  const rawTokens = q.split(/\s+/).filter(Boolean);
+  const keptTokens = rawTokens.filter((tok) =>
+    !/^(number|nambar|nombor|mobile|phone|নম্বর|নাম্বার|মোবাইল|ফোন)$/.test(tok));
+  const tokens = (keptTokens.length ? keptTokens : rawTokens)
     .map((tok) => ({ tok, norm: normalizeSearchText(tok), digits: digitsOnly(tok) }));
   const qDigits = digitsOnly(q);
   const scored = [];
   for (const e of book.entries) {
     let okAll = true;
     for (const t of tokens) {
-      const textHit = e.search.includes(t.tok) || e.searchNorm.includes(t.norm);
+      const textHit = e.search.includes(t.tok) || e.searchNorm.includes(t.norm) ||
+        textTokenHit(e.search, t.tok);
       const digitHit = t.digits.length >= 2 && e.digits.includes(t.digits);
       if (!textHit && !digitHit) { okAll = false; break; }
     }
@@ -1907,7 +2652,36 @@ owner_dashboard_title: 'Live Dashboard',
     guide_step4: '"তবুও ইনস্টল করুন" (Install anyway) বাটনে চাপ দিন।',
     guide_step5: 'ইনস্টল শেষ হলে অ্যাপ খুলুন — আগের ডাটা ঠিক থাকবে।',
     guide_svg_update: 'আপডেট', guide_svg_more: 'আরও বিবরণ', guide_svg_install: 'তবুও ইনস্টল করুন',
-    guide_svg_open: 'খুলুন', guide_svg_cancel: 'বাতিল'
+    guide_svg_open: 'খুলুন', guide_svg_cancel: 'বাতিল',
+    ai_search_btn: 'AI দিয়ে খুঁজুন', ai_searching: 'AI খুঁজছে…',
+    ai_suggestion: 'AI সাজেশন', ai_understood: 'AI বুঝেছে: {q}',
+    ai_search_failed: 'AI এখন পাওয়া যাচ্ছে না — সাধারণ সার্চের ফলাফল দেখানো হচ্ছে।',
+    ai_quota: 'আজকের AI সীমা শেষ — সাধারণ সার্চ ব্যবহার করুন।',
+    ai_offline: 'ইন্টারনেট নেই — এই ফোনের তথ্য থেকে খোঁজা হচ্ছে।',
+    ai_history_title: 'আগের সার্চ', ai_history_clear: 'হিস্ট্রি মুছুন',
+    ai_history_cleared: 'সার্চ হিস্ট্রি মুছে ফেলা হয়েছে',
+    ai_qa_title: 'AI সাহায্য', ai_qa_sub: 'প্রশ্ন করুন, ছোট করে উত্তর পাবেন',
+    ai_qa_placeholder: 'আপনার প্রশ্ন লিখুন…', ai_qa_send: 'পাঠান',
+    ai_qa_thinking: 'AI উত্তর দিচ্ছে…', ai_qa_retry: 'আবার চেষ্টা করুন',
+    ai_qa_clear: 'কথোপকথন মুছুন', ai_qa_cleared: 'কথোপকথন মুছে ফেলা হয়েছে',
+    ai_qa_empty: 'আসসালামু আলাইকুম! অ্যাপ ব্যবহার বা সাধারণ প্রশ্ন করুন।',
+    ai_qa_person: 'কারো নম্বর বা তথ্য AI-কে পাঠানো হয় না। এই ফোনের তথ্য থেকে খুঁজে দেখুন:',
+    ai_qa_open_search: 'সার্চে দেখুন',
+    ai_qa_failed: 'AI এখন উত্তর দিতে পারছে না। একটু পরে আবার চেষ্টা করুন।',
+    ai_qa_bad: 'প্রশ্নটা আরেকটু স্পষ্ট করে লিখুন।',
+    ai_starter1: 'আবেদন কিভাবে করবো?', ai_starter2: 'স্ট্যান্ডবাই লিস্ট কিভাবে বানাবো?',
+    ai_starter3: 'অ্যাপ আপডেট কিভাবে করবো?', ai_starter4: 'রক্তের গ্রুপ দিয়ে কিভাবে খুঁজবো?',
+    ai_standby_btn: 'AI দিয়ে লিস্ট বানান', ai_standby_working: 'লিস্ট বুঝে সাজানো হচ্ছে…',
+    ai_standby_preview: 'লিস্টের প্রিভিউ', ai_standby_ready: 'তৈরি: {n} জন',
+    ai_standby_unmatched: 'মেলেনি — ঠিক করুন বা বাদ দিন',
+    ai_standby_confirm: 'এই লিস্ট ব্যবহার করুন', ai_standby_remove: 'বাদ দিন',
+    ai_standby_source_ai: 'AI দিয়ে সাজানো হয়েছে',
+    ai_standby_source_local: 'ইন্টারনেট/AI ছাড়া এই ফোনেই সাজানো হয়েছে',
+    ai_standby_empty: 'আগে লিস্টটা লিখুন বা পেস্ট করুন।',
+    ai_standby_none: 'কোনো নাম/নম্বর বোঝা যায়নি। লিস্টটা আবার লিখে চেষ্টা করুন।',
+    ai_standby_done: 'স্ট্যান্ডবাই লিস্টে যোগ হয়েছে — এখন Save করতে পারবেন।',
+    ai_standby_mismatch: 'নাম মেলেনি, কং নম্বর ধরে নেওয়া হয়েছে',
+    ai_standby_ambiguous: 'একই নামে একাধিক জন — সঠিক জন বেছে নিন',
   },
   en: {
     sub_home: 'Home', sub_dialer: 'Dialer', sub_standby: 'Standby List', sub_search: 'Search',
@@ -2151,7 +2925,36 @@ owner_dashboard_title: 'Live Dashboard',
     guide_step4: 'Tap the "Install anyway" button.',
     guide_step5: 'When installation finishes, open the app — your previous data will remain intact.',
     guide_svg_update: 'Update', guide_svg_more: 'More details', guide_svg_install: 'Install anyway',
-    guide_svg_open: 'Open', guide_svg_cancel: 'Cancel'
+    guide_svg_open: 'Open', guide_svg_cancel: 'Cancel',
+    ai_search_btn: 'Search with AI', ai_searching: 'AI is searching…',
+    ai_suggestion: 'AI suggestion', ai_understood: 'AI understood: {q}',
+    ai_search_failed: 'AI is unavailable right now — showing normal search results.',
+    ai_quota: "Today's AI limit is finished — please use normal search.",
+    ai_offline: 'No internet — searching from data on this phone.',
+    ai_history_title: 'Previous searches', ai_history_clear: 'Clear history',
+    ai_history_cleared: 'Search history cleared',
+    ai_qa_title: 'AI Help', ai_qa_sub: 'Ask a question, get a short answer',
+    ai_qa_placeholder: 'Write your question…', ai_qa_send: 'Send',
+    ai_qa_thinking: 'AI is answering…', ai_qa_retry: 'Try again',
+    ai_qa_clear: 'Clear conversation', ai_qa_cleared: 'Conversation cleared',
+    ai_qa_empty: 'Assalamu alaikum! Ask about using the app or a general question.',
+    ai_qa_person: "A person's number or information is not sent to AI. Search from data on this phone:",
+    ai_qa_open_search: 'View in search',
+    ai_qa_failed: 'AI cannot answer right now. Please try again a little later.',
+    ai_qa_bad: 'Please write the question a little more clearly.',
+    ai_starter1: 'How do I make an application?', ai_starter2: 'How do I make a standby list?',
+    ai_starter3: 'How do I update the app?', ai_starter4: 'How do I search by blood group?',
+    ai_standby_btn: 'Make list with AI', ai_standby_working: 'Understanding and arranging the list…',
+    ai_standby_preview: 'List preview', ai_standby_ready: 'Ready: {n} people',
+    ai_standby_unmatched: 'Not matched — fix or remove',
+    ai_standby_confirm: 'Use this list', ai_standby_remove: 'Remove',
+    ai_standby_source_ai: 'Arranged with AI',
+    ai_standby_source_local: 'Arranged on this phone without internet/AI',
+    ai_standby_empty: 'Write or paste the list first.',
+    ai_standby_none: 'No name/number could be understood. Please write the list again.',
+    ai_standby_done: 'Added to the standby list — you can Save it now.',
+    ai_standby_mismatch: 'Name did not match; taken by constable number',
+    ai_standby_ambiguous: 'More than one person with this name — pick the right one',
   }
 };
 const EMERGENCY_CATEGORY_EN = {
@@ -2567,7 +3370,16 @@ function unreadNotificationCount(list, readIds) {
   return (list || []).filter((n) => !read.has(n.id)).length;
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink };
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+    SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, aiConfig,
+    romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
+    normalizeBloodValue, normalizeCompanyValue, companyMatches,
+    normalizeRankValue, rankMatches, scoreMemberIntent, scoreDriverIntent,
+    normalizeAiIntent, searchByAiIntent, mergeAiSuggestions, aiResultKey,
+    shouldUseAiSearch, normalizeSearchHistory, addSearchHistory,
+    searchHistorySuggestions, detectPersonInfoQuery, normalizeAiChat,
+    addAiChatMessage, parseStandbyTextLocal, normalizeStandbyEntries,
+    matchStandbyEntries, textTokenHit };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -2575,7 +3387,7 @@ if (typeof document !== 'undefined') {
   const $ = (id) => document.getElementById(id);
   const state = {
     data: { members: [], drivers: [], officers: [] },
-    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, latest_version: 0, update_text: '', welcome_text: '', news_text: '', update_link: '', notifications_url: '', blocked_brushes: '', updated_at: '' },
+    control: { data_version: 0, app_status: 'active', notice_text: '', min_version: 0, latest_version: 0, update_text: '', welcome_text: '', news_text: '', update_link: '', notifications_url: '', blocked_brushes: '', ai_enabled: '', ai_title: '', ai_title_en: '', ai_sub: '', ai_sub_en: '', updated_at: '' },
     hash: '', lastSyncAt: 0, source: 'fallback',
     view: 'home', memberShown: 60, memberQuery: '', memberFilter: 'ALL',
     driverQuery: '', officerQuery: '', dialerDigits: '', dialerQuery: '',
@@ -2588,6 +3400,12 @@ if (typeof document !== 'undefined') {
     gallery: { openCategory: null },
     notifications: { list: [], loaded: false, loading: false, open: false, recipient: null, toAll: false, knownIds: null },
     ownerLoginRows: null,
+    ai: {
+      member: { query: '', intent: null, results: [], note: '', loading: false, timer: null },
+      dialer: { query: '', intent: null, results: [], note: '', loading: false, timer: null },
+      qa: { open: false, loading: false, chat: [] },
+      standby: { loading: false, preview: null }
+    },
     session: null
   };
   function readPref(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
@@ -2629,6 +3447,12 @@ if (typeof document !== 'undefined') {
     renderAll();
     renderPhonebook();
     renderSessionArea();
+    renderAiChrome();
+    renderAiQa();
+    renderAiStandbyPreview();
+    renderAiSuggestions('member');
+    renderAiSuggestions('dialer');
+    renderRecent();
     renderNotifications();
     renderNotifRecipientState();
     applyControl();
@@ -3370,36 +4194,436 @@ if (typeof document !== 'undefined') {
       }));
     } catch (e) { /* storage unavailable: app keeps working in memory */ }
   }
+  /* ----- search history (on-device only, never sent anywhere) ----- */
+  function readSearchHistory() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SEARCH_HISTORY_KEY) || 'null');
+      if (Array.isArray(raw)) return normalizeSearchHistory(raw);
+      /* Migrate the pre-v48 recent list (plain strings). */
+      const legacy = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+      if (Array.isArray(legacy) && legacy.length) {
+        const migrated = normalizeSearchHistory(
+          legacy.map((q, i) => ({ q, count: 1, last: legacy.length - i })));
+        try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(migrated)); } catch (e) {}
+        return migrated;
+      }
+    } catch (e) { /* storage unavailable */ }
+    return [];
+  }
+  function saveSearchHistory(list) {
+    try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(normalizeSearchHistory(list))); } catch (e) {}
+  }
   function readRecent() {
-    try { const r = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(r) ? r : []; } catch (e) { return []; }
+    return searchHistorySuggestions(readSearchHistory()).map((x) => x.q);
   }
   function pushRecent(q) {
     const query = String(q || '').trim(); if (!query) return;
-    const list = [query, ...readRecent().filter((x) => x !== query)].slice(0, 8);
-    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (e) {}
+    saveSearchHistory(addSearchHistory(readSearchHistory(), query));
     renderRecent();
   }
+  function clearSearchHistory() {
+    try {
+      localStorage.removeItem(SEARCH_HISTORY_KEY);
+      localStorage.removeItem(RECENT_KEY);
+    } catch (e) {}
+    renderRecent();
+    toast(L('ai_history_cleared'));
+  }
   function renderRecent() {
-    const list = readRecent();
-    const html = list.map((q) => `<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('');
-    $('recent-wrap').hidden = list.length === 0;
-    $('recent-chips').innerHTML = html;
-    $('driver-recent-wrap').hidden = list.length === 0;
-    $('driver-recent-chips').innerHTML = html;
+    const suggestions = searchHistorySuggestions(readSearchHistory());
+    const memberInput = $('member-search');
+    const driverInput = $('driver-search');
+    const memberEmpty = !memberInput || !memberInput.value.trim();
+    const driverEmpty = !driverInput || !driverInput.value.trim();
+    const html = suggestions.map((x) =>
+      `<button type="button" class="chip" data-q="${esc(x.q)}">${esc(x.q)}</button>`).join('');
+    if ($('recent-wrap')) {
+      $('recent-wrap').hidden = suggestions.length === 0 || !memberEmpty;
+      $('recent-chips').innerHTML = html;
+    }
+    if ($('driver-recent-wrap')) {
+      $('driver-recent-wrap').hidden = suggestions.length === 0 || !driverEmpty;
+      $('driver-recent-chips').innerHTML = html;
+    }
     document.querySelectorAll('#recent-chips [data-q]').forEach((el) => {
       el.addEventListener('click', () => {
         const q = el.getAttribute('data-q');
         $('member-search').value = q; state.memberQuery = q; state.memberShown = 60;
-        $('member-search-clear').hidden = !q; renderMembers();
+        $('member-search-clear').hidden = !q; renderMembers(); pushRecent(q);
       });
     });
+    const dialerHistory = $('dialer-history');
+    if (dialerHistory) {
+      dialerHistory.hidden = suggestions.length === 0 || Boolean(state.dialerQuery.trim());
+      dialerHistory.innerHTML = html;
+      dialerHistory.querySelectorAll('[data-q]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const q = el.getAttribute('data-q');
+          state.dialerQuery = q;
+          ensurePhonebookData();
+          renderDialer();
+          pushRecent(q);
+        });
+      });
+    }
     document.querySelectorAll('#driver-recent-chips [data-q]').forEach((el) => {
       el.addEventListener('click', () => {
         const q = el.getAttribute('data-q');
         $('driver-search').value = q; state.driverQuery = q;
-        $('driver-search-clear').hidden = !q; renderDrivers();
+        $('driver-search-clear').hidden = !q; renderDrivers(); pushRecent(q);
       });
     });
+  }
+  /* ----- AI transport (web v48) -----
+     POST JSON as text/plain: Apps Script cannot answer a CORS
+     preflight, so application/json would fail in the browser.
+     Body carries ONLY the current query/pasted text plus brush/lang
+     for rate limiting (anonymous device id only if brush absent).
+     Member data and search history are never sent. */
+  async function aiRequest(action, query) {
+    const url = ownerBackendUrl();
+    if (!url) return { ok: false, error: 'unavailable' };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { ok: false, error: 'offline' };
+    }
+    const brush = state.session ? digitsOnly(state.session.brush || '') : '';
+    const body = { action, query: String(query || ''), brush, lang: state.lang };
+    if (!brush) body.device = statsDeviceId();
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify(body),
+        cache: 'no-store'
+      });
+      const data = await res.json();
+      return data && typeof data === 'object' ? data : { ok: false, error: 'unavailable' };
+    } catch (e) { return { ok: false, error: 'unavailable' }; }
+  }
+  function aiErrorText(data) {
+    if (data && data.error === 'quota') return L('ai_quota');
+    if (data && data.error === 'offline') return L('ai_offline');
+    if (data && data.error === 'bad_query') return L('ai_qa_bad');
+    if (data && data.message_bn && state.lang === 'bn') return String(data.message_bn);
+    return L('ai_search_failed');
+  }
+  function readAiIntentCache() {
+    try {
+      const v = JSON.parse(localStorage.getItem(AI_INTENT_CACHE_KEY) || '{}');
+      return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    } catch (e) { return {}; }
+  }
+  function cacheAiIntent(query, intent) {
+    try {
+      const cache = readAiIntentCache();
+      cache[query.toLowerCase()] = intent;
+      const keys = Object.keys(cache);
+      if (keys.length > 40) keys.slice(0, keys.length - 40).forEach((k) => delete cache[k]);
+      localStorage.setItem(AI_INTENT_CACHE_KEY, JSON.stringify(cache));
+    } catch (e) {}
+  }
+  function aiEnabledNow() { return aiConfig(state.control, state.lang).enabled; }
+  function renderAiChrome() {
+    const cfg = aiConfig(state.control, state.lang);
+    ['ai-member-bar', 'ai-dialer-bar'].forEach((id) => {
+      const el = $(id); if (el) el.hidden = !cfg.enabled;
+    });
+    const standbyBtn = $('ai-standby-btn');
+    if (standbyBtn) standbyBtn.hidden = !cfg.enabled;
+    const card = $('ai-qa-card');
+    if (card) card.hidden = !cfg.enabled;
+    if ($('ai-qa-title')) $('ai-qa-title').textContent = cfg.title;
+    if ($('ai-qa-sub')) $('ai-qa-sub').textContent = cfg.sub;
+    if (!cfg.enabled) {
+      if ($('ai-member-suggest')) $('ai-member-suggest').innerHTML = '';
+      if ($('ai-dialer-suggest')) $('ai-dialer-suggest').innerHTML = '';
+    }
+  }
+  function aiSuggestionRow(r) {
+    if (r.kind === 'emergency') {
+      const e = r.emergency;
+      const call = e.number
+        ? `<a class="call-circle" href="tel:${esc(e.number)}" aria-label="${L('aria_call')}">${callSvg}</a>` : '';
+      return `<div class="compact-row">${policeAvatarHtml(null)}<span class="compact-main"><span class="compact-name">${esc(e.title || '')}</span><span class="compact-sub">${esc([L('emergency_section'), e.number || ''].filter(Boolean).join(' · '))}</span></span>${copyInfoCircle(formatEmergencyCopyInfo(e))}${call}</div>`;
+    }
+    return compactRow(r);
+  }
+  function renderAiSuggestions(kind) {
+    const slot = state.ai[kind];
+    const box = $(kind === 'member' ? 'ai-member-suggest' : 'ai-dialer-suggest');
+    const note = $(kind === 'member' ? 'ai-member-note' : 'ai-dialer-note');
+    if (!box) return;
+    if (note) note.textContent = slot.note || '';
+    if (!slot.results.length) { box.innerHTML = ''; return; }
+    const understood = slot.intent && slot.intent.corrected_query &&
+        slot.intent.corrected_query.toLowerCase() !== slot.query.toLowerCase()
+      ? `<span class="ai-suggest-understood">${esc(L('ai_understood', { q: slot.intent.corrected_query }))}</span>` : '';
+    box.innerHTML = `<div class="ai-suggest"><div class="ai-suggest-head">` +
+      `<span class="ai-suggest-badge">${esc(L('ai_suggestion'))}</span>${understood}</div>` +
+      `<div class="card-list">${slot.results.map(aiSuggestionRow).join('')}</div></div>`;
+    bindCopyButtons(box);
+  }
+  async function runAiSearch(kind, query, explicit) {
+    const slot = state.ai[kind];
+    const q = String(query || '').trim();
+    if (!q || !aiEnabledNow()) return;
+    if (slot.loading && slot.query === q) return;
+    slot.query = q;
+    const cached = readAiIntentCache()[q.toLowerCase()];
+    if (cached) {
+      slot.intent = normalizeAiIntent(cached);
+      slot.results = searchByAiIntent(
+        Object.assign({}, state.data, { emergency: getEmergencyList() }),
+        state.phonebook.data, getEmergencyList(), cached, 6);
+      slot.note = '';
+      renderAiSuggestions(kind);
+      return;
+    }
+    slot.loading = true;
+    slot.note = L('ai_searching');
+    renderAiSuggestions(kind);
+    const data = await aiRequest('ai_search', q);
+    slot.loading = false;
+    if (slot.query !== q) return; /* query moved on meanwhile */
+    if (data && data.ok && data.intent) {
+      cacheAiIntent(q, data.intent);
+      slot.intent = normalizeAiIntent(data.intent);
+      if (slot.intent.emergency && !state.phonebook.data) ensurePhonebookData();
+      slot.results = searchByAiIntent(
+        Object.assign({}, state.data, { emergency: getEmergencyList() }),
+        state.phonebook.data, getEmergencyList(), data.intent, 6);
+      slot.note = '';
+    } else {
+      slot.results = [];
+      /* Silent on auto-search; a plain note only on explicit tap. */
+      slot.note = explicit ? aiErrorText(data) : '';
+    }
+    renderAiSuggestions(kind);
+  }
+  function scheduleAiSearch(kind, query, localCount) {
+    const slot = state.ai[kind];
+    if (slot.timer) { clearTimeout(slot.timer); slot.timer = null; }
+    const q = String(query || '').trim();
+    if (!q || !aiEnabledNow()) {
+      slot.query = ''; slot.results = []; slot.note = '';
+      renderAiSuggestions(kind);
+      return;
+    }
+    if (slot.query === q && slot.intent) {
+      slot.results = searchByAiIntent(
+        Object.assign({}, state.data, { emergency: getEmergencyList() }),
+        state.phonebook.data, getEmergencyList(), slot.intent, 6);
+      renderAiSuggestions(kind);
+      return;
+    }
+    if (slot.query === q && slot.loading) return;
+    if (!shouldUseAiSearch(q, localCount)) {
+      if (slot.query !== q) { slot.results = []; slot.note = ''; renderAiSuggestions(kind); }
+      return;
+    }
+    slot.timer = setTimeout(() => runAiSearch(kind, q, false), 800);
+  }
+  /* ----- AI Q&A (আপডেট tab, one entry) ----- */
+  function readAiChat() {
+    try { return normalizeAiChat(JSON.parse(localStorage.getItem(AI_CHAT_KEY) || '[]')); }
+    catch (e) { return []; }
+  }
+  function saveAiChat(list) {
+    try { localStorage.setItem(AI_CHAT_KEY, JSON.stringify(normalizeAiChat(list))); } catch (e) {}
+  }
+  function renderAiQa() {
+    const box = $('ai-qa-messages');
+    if (!box) return;
+    const chat = state.ai.qa.chat;
+    const starters = $('ai-qa-starters');
+    if (starters) {
+      starters.innerHTML = [1, 2, 3, 4].map((n) =>
+        `<button type="button" class="chip" data-ai-starter="${esc(L('ai_starter' + n))}">${esc(L('ai_starter' + n))}</button>`).join('');
+      starters.querySelectorAll('[data-ai-starter]').forEach((el) => {
+        el.addEventListener('click', () => askAiQa(el.getAttribute('data-ai-starter')));
+      });
+    }
+    if (!chat.length && !state.ai.qa.loading) {
+      box.innerHTML = `<div class="ai-qa-msg ai">${esc(L('ai_qa_empty'))}</div>`;
+      return;
+    }
+    box.innerHTML = chat.map((m, i) => {
+      let extra = '';
+      if (m.error) {
+        extra = `<button type="button" class="ai-qa-retry" data-ai-retry="${i}">${esc(L('ai_qa_retry'))}</button>`;
+      } else if (m.localQuery) {
+        extra = `<button type="button" class="ai-qa-open-search" data-ai-open-search="${esc(m.localQuery)}">${esc(L('ai_qa_open_search'))}</button>`;
+      }
+      return `<div class="ai-qa-msg ${m.role}${m.error ? ' error' : ''}">${esc(m.text)}${extra}</div>`;
+    }).join('') + (state.ai.qa.loading
+      ? `<div class="ai-qa-msg ai">${esc(L('ai_qa_thinking'))}</div>` : '');
+    box.querySelectorAll('[data-ai-retry]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = Number(el.getAttribute('data-ai-retry'));
+        for (let i = idx - 1; i >= 0; i--) {
+          if (chat[i].role === 'user') { askAiQa(chat[i].text, true); return; }
+        }
+      });
+    });
+    box.querySelectorAll('[data-ai-open-search]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const q = el.getAttribute('data-ai-open-search');
+        $('member-search').value = q; state.memberQuery = q; state.memberShown = 60;
+        $('member-search-clear').hidden = !q;
+        location.hash = '/search';
+        renderMembers();
+      });
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+  async function askAiQa(rawQuestion, isRetry) {
+    const q = String(rawQuestion || '').trim();
+    if (!q || state.ai.qa.loading || !aiEnabledNow()) return;
+    if (!isRetry) {
+      state.ai.qa.chat = addAiChatMessage(state.ai.qa.chat, 'user', q);
+      saveAiChat(state.ai.qa.chat);
+    }
+    /* A person's number/info is answered from this phone's data,
+       never sent to AI. */
+    const person = detectPersonInfoQuery(q);
+    if (person.person) {
+      const local = searchMembers(state.data.members, q).slice(0, 3);
+      const lines = local.map((m) =>
+        [rankBrushLabel(m), m.fullName, (m.phones || [])[0] || ''].filter(Boolean).join(' · '));
+      const text = L('ai_qa_person') + (lines.length ? '\n' + lines.join('\n') : '');
+      state.ai.qa.chat = normalizeAiChat([...state.ai.qa.chat,
+        { role: 'ai', text, localQuery: q, at: Date.now() }]);
+      /* localQuery is a UI hint; keep it in memory, persist text only. */
+      state.ai.qa.chat[state.ai.qa.chat.length - 1].localQuery = q;
+      saveAiChat(state.ai.qa.chat);
+      renderAiQa();
+      return;
+    }
+    state.ai.qa.loading = true;
+    renderAiQa();
+    const data = await aiRequest('ai_qa', q);
+    state.ai.qa.loading = false;
+    if (data && data.ok && String(data.answer || '').trim()) {
+      state.ai.qa.chat = addAiChatMessage(state.ai.qa.chat, 'ai', String(data.answer).trim());
+    } else {
+      const text = data && data.error === 'quota' ? L('ai_quota')
+        : data && data.error === 'offline' ? L('ai_offline')
+        : data && data.error === 'bad_query' ? L('ai_qa_bad')
+        : (data && data.message_bn && state.lang === 'bn')
+          ? String(data.message_bn) : L('ai_qa_failed');
+      state.ai.qa.chat = addAiChatMessage(state.ai.qa.chat, 'ai', text, { error: true });
+    }
+    saveAiChat(state.ai.qa.chat);
+    renderAiQa();
+  }
+  /* ----- AI standby list parsing ----- */
+  function renderAiStandbyPreview() {
+    const box = $('ai-standby-preview');
+    if (!box) return;
+    const preview = state.ai.standby.preview;
+    if (!preview) { box.innerHTML = ''; return; }
+    const ready = preview.entries.filter((e) => e.matched).length;
+    const rows = preview.entries.map((e, i) => {
+      if (e.matched && e.member) {
+        const sub = [L('session_rank_brush', { brush: D(brushKey(e.member.brush)) }),
+          e.member.comp || '', e.nameMismatch ? L('ai_standby_mismatch') : '']
+          .filter(Boolean).join(' · ');
+        return `<div class="ai-standby-row"><span class="standby-serial">${esc(D(i + 1))}</span>` +
+          `<span class="ai-standby-main"><span class="ai-standby-name">${esc(e.member.fullName || '')}</span>` +
+          `<span class="ai-standby-sub">${esc(sub)}</span></span>` +
+          `<button type="button" class="ai-standby-remove" data-ai-sb-remove="${i}">${esc(L('ai_standby_remove'))}</button></div>`;
+      }
+      const label = [e.brush ? L('session_rank_brush', { brush: D(e.brush) }) : '', e.name]
+        .filter(Boolean).join(' ') || e.raw || '—';
+      const candidates = (e.candidates || []).length
+        ? `<span class="ai-standby-candidates">${e.candidates.map((m) =>
+            `<button type="button" class="chip" data-ai-sb-pick="${i}" data-brush="${esc(brushKey(m.brush))}">${esc(m.fullName || '')} · ${esc(L('session_rank_brush', { brush: D(brushKey(m.brush)) }))}</button>`).join('')}</span>`
+        : '';
+      return `<div class="ai-standby-row unmatched"><span class="standby-serial">${esc(D(i + 1))}</span>` +
+        `<span class="ai-standby-main"><span class="ai-standby-name">${esc(label)}</span>` +
+        `<span class="ai-standby-unmatched-label">${esc(L(e.ambiguous ? 'ai_standby_ambiguous' : 'ai_standby_unmatched'))}</span>${candidates}</span>` +
+        `<button type="button" class="ai-standby-remove" data-ai-sb-remove="${i}">${esc(L('ai_standby_remove'))}</button></div>`;
+    }).join('');
+    box.innerHTML = `<div class="info-card ai-standby-card">` +
+      `<h3>${esc(L('ai_standby_preview'))} · ${esc(L('ai_standby_ready', { n: D(ready) }))}</h3>` +
+      `<p class="ai-standby-source">${esc(L(preview.source === 'ai' ? 'ai_standby_source_ai' : 'ai_standby_source_local'))}</p>` +
+      rows +
+      `<button type="button" id="ai-standby-confirm" class="gradient-btn grad-indigo ai-standby-confirm" ${ready ? '' : 'disabled'}>${esc(L('ai_standby_confirm'))}</button></div>`;
+    box.querySelectorAll('[data-ai-sb-remove]').forEach((el) => {
+      el.addEventListener('click', () => {
+        preview.entries.splice(Number(el.getAttribute('data-ai-sb-remove')), 1);
+        if (!preview.entries.length) state.ai.standby.preview = null;
+        renderAiStandbyPreview();
+      });
+    });
+    box.querySelectorAll('[data-ai-sb-pick]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const idx = Number(el.getAttribute('data-ai-sb-pick'));
+        const member = state.data.members.find((m) => brushKey(m.brush) === el.getAttribute('data-brush'));
+        if (member && preview.entries[idx]) {
+          preview.entries[idx] = Object.assign({}, preview.entries[idx],
+            { member, matched: true, ambiguous: false, candidates: [] });
+          renderAiStandbyPreview();
+        }
+      });
+    });
+    const confirm = $('ai-standby-confirm');
+    if (confirm) confirm.addEventListener('click', confirmAiStandby);
+  }
+  function confirmAiStandby() {
+    const preview = state.ai.standby.preview;
+    if (!preview) return;
+    const brushes = [];
+    for (const e of preview.entries) {
+      if (e.matched && e.member) {
+        const b = brushKey(e.member.brush);
+        if (b && !brushes.includes(b)) brushes.push(b);
+      }
+    }
+    if (!brushes.length) return;
+    /* Fill the existing builder: Save-for-all selection + the brush
+       input, so Save/WhatsApp share work exactly as before. */
+    state.standbySaved.selected = brushes;
+    $('standby-input').value = brushes.join(', ');
+    state.standbyResults = generateStandbyList(brushes, state.data.members);
+    state.ai.standby.preview = null;
+    renderAiStandbyPreview();
+    renderStandby();
+    toast(L('ai_standby_done'));
+    const saveCard = document.querySelector('.standby-save-card');
+    if (saveCard && saveCard.scrollIntoView) saveCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  async function runAiStandbyParse() {
+    const text = $('standby-input').value.trim();
+    if (!text) { toast(L('ai_standby_empty')); return; }
+    if (state.ai.standby.loading) return;
+    const btn = $('ai-standby-btn');
+    state.ai.standby.loading = true;
+    if (btn) btn.disabled = true;
+    let entries = null;
+    let source = 'local';
+    if (aiEnabledNow()) {
+      const data = await aiRequest('ai_standby_parse', text);
+      if (data && data.ok && Array.isArray(data.entries) && data.entries.length) {
+        entries = normalizeStandbyEntries(data.entries);
+        source = 'ai';
+      }
+    }
+    if (!entries || !entries.length) {
+      /* Offline / quota / unavailable: honest local fallback. */
+      entries = parseStandbyTextLocal(text);
+      source = 'local';
+    }
+    state.ai.standby.loading = false;
+    if (btn) btn.disabled = false;
+    if (!entries.length) { toast(L('ai_standby_none')); return; }
+    state.ai.standby.preview = {
+      source,
+      entries: matchStandbyEntries(entries, state.data.members)
+    };
+    renderAiStandbyPreview();
+    const box = $('ai-standby-preview');
+    if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   /* ----- shared card pieces ----- */
   /* Copy-information: the copy chip beside a number copies the whole
@@ -3605,6 +4829,7 @@ if (typeof document !== 'undefined') {
     more.hidden = results.length <= state.memberShown;
     if (!more.hidden) more.textContent = L('show_more', { n: D(results.length - state.memberShown) });
     $('member-empty').hidden = results.length !== 0;
+    scheduleAiSearch('member', state.memberQuery, results.length);
   }
   /* ----- drivers ----- */
   function renderDrivers() {
@@ -3740,11 +4965,14 @@ if (typeof document !== 'undefined') {
   }
   /* ----- dialer ----- */
   function dialerMatches(query) {
-    return searchDialerAll(state.data, state.phonebook.data, query);
+    return searchDialerAll(
+      Object.assign({}, state.data, { emergency: getEmergencyList() }),
+      state.phonebook.data, query);
   }
   function dialerSourceLabel(kind) {
     return L(kind === 'member' ? 'dialer_source_member'
-      : kind === 'driver' ? 'dialer_source_driver' : 'dialer_source_phonebook');
+      : kind === 'driver' ? 'dialer_source_driver'
+      : kind === 'emergency' ? 'emergency_section' : 'dialer_source_phonebook');
   }
   function matchHeroCard(match, digits) {
     if (match.kind === 'member') {
@@ -3760,6 +4988,19 @@ if (typeof document !== 'undefined') {
         <h3 class="card-name">${esc(m.fullName || L('no_name'))}</h3>
         <p class="match-sub">${esc(sub)}</p>
         ${phoneBox(m.phones, info)}${callRow}
+      </article>`;
+    }
+    if (match.kind === 'emergency') {
+      const e = match.emergency;
+      const info = formatEmergencyCopyInfo(e);
+      const callRow = e.number
+        ? `<div class="match-call-row"><a class="match-call-btn" href="tel:${esc(e.number)}">${callSvg}${L('call_with_num', { n: esc(e.number) })}</a>${copyInfoButton(info, 'match-copy-btn')}</div>`
+        : `<div class="match-call-row">${copyInfoButton(info, 'match-copy-btn')}</div>`;
+      return `<article class="card match-hero">
+        <div class="card-top">${policeAvatarHtml(null, 'avatar-md')}<span class="match-badge">${starSvg}${dialerSourceLabel(match.kind)}</span></div>
+        <h3 class="card-name">${esc(e.title || '')}</h3>
+        <p class="match-sub">${esc(e.category || '')}</p>
+        ${phoneBox(e.number ? [e.number] : [], info)}${callRow}
       </article>`;
     }
     if (match.kind === 'phonebook') {
@@ -3790,6 +5031,7 @@ if (typeof document !== 'undefined') {
     </article>`;
   }
   function compactRow(match) {
+    if (match.kind === 'emergency') return aiSuggestionRow(match);
     if (match.kind === 'member') {
       const m = match.member;
       const pair = rankAccentPair(m.rank);
@@ -3825,13 +5067,16 @@ if (typeof document !== 'undefined') {
       callBtn.href = '#'; $('dialer-call-label').textContent = L('call_now');
     }
     const box = $('dialer-results');
+    renderRecent();
     if (!q.trim()) {
       box.innerHTML = `<article class="card idle-card"><h3>${L('dialer_idle_title')}</h3><p>${L('dialer_idle_body')}</p></article>`;
       box.scrollTop = 0;
+      scheduleAiSearch('dialer', '', 0);
       return;
     }
     const found = dialerMatches(q);
     const matches = found.results;
+    scheduleAiSearch('dialer', q, found.total);
     const loadingNote = (!state.phonebook.data && state.phonebook.loading)
       ? `<p class="other-matches-head">${L('dialer_loading_phonebook')}</p>` : '';
     if (matches.length === 0) {
@@ -6091,6 +7336,7 @@ if (typeof document !== 'undefined') {
       closeDialog('update-dialog');
     }
     renderCounts();
+    renderAiChrome();
   }
   /* ----- sync ----- */
   function syncConfigured() {
@@ -6813,15 +8059,55 @@ if (typeof document !== 'undefined') {
     $('member-search').addEventListener('blur', (e) => { if (e.target.value.trim()) pushRecent(e.target.value); });
     $('member-search-clear').addEventListener('click', () => {
       $('member-search').value = ''; state.memberQuery = ''; state.memberShown = 60;
-      $('member-search-clear').hidden = true; renderMembers();
+      $('member-search-clear').hidden = true; renderMembers(); renderRecent();
     });
     $('member-more').addEventListener('click', () => { state.memberShown += 60; renderMembers(); });
+    /* AI smart search + history (web v48) */
+    $('ai-member-btn').addEventListener('click', () => {
+      const q = $('member-search').value.trim();
+      if (q) { pushRecent(q); runAiSearch('member', q, true); }
+      else $('member-search').focus();
+    });
+    $('ai-dialer-btn').addEventListener('click', () => {
+      const q = state.dialerQuery.trim();
+      if (q) { pushRecent(q); runAiSearch('dialer', q, true); }
+      else $('dialer-digits').focus();
+    });
+    const historyClear = $('search-history-clear');
+    if (historyClear) historyClear.addEventListener('click', clearSearchHistory);
+    $('member-search').addEventListener('focus', renderRecent);
+    $('driver-search').addEventListener('focus', renderRecent);
+    $('member-search').addEventListener('input', () => renderRecent());
+    $('driver-search').addEventListener('input', () => renderRecent());
+    $('ai-standby-btn').addEventListener('click', runAiStandbyParse);
+    /* AI Q&A panel */
+    $('ai-qa-entry').addEventListener('click', () => {
+      state.ai.qa.open = !state.ai.qa.open;
+      $('ai-qa-panel').hidden = !state.ai.qa.open;
+      $('ai-qa-entry').setAttribute('aria-expanded', state.ai.qa.open ? 'true' : 'false');
+      if (state.ai.qa.open) { renderAiQa(); $('ai-qa-input').focus(); }
+    });
+    $('ai-qa-send').addEventListener('click', () => {
+      const q = $('ai-qa-input').value.trim();
+      if (!q) return;
+      $('ai-qa-input').value = '';
+      askAiQa(q);
+    });
+    $('ai-qa-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') $('ai-qa-send').click();
+    });
+    $('ai-qa-clear').addEventListener('click', () => {
+      state.ai.qa.chat = [];
+      saveAiChat([]);
+      renderAiQa();
+      toast(L('ai_qa_cleared'));
+    });
     $('driver-search').addEventListener('input', debounce((e) => {
       state.driverQuery = e.target.value; $('driver-search-clear').hidden = !e.target.value; renderDrivers();
     }, 120));
     $('driver-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') pushRecent(e.target.value); });
     $('driver-search-clear').addEventListener('click', () => {
-      $('driver-search').value = ''; state.driverQuery = ''; $('driver-search-clear').hidden = true; renderDrivers();
+      $('driver-search').value = ''; state.driverQuery = ''; $('driver-search-clear').hidden = true; renderDrivers(); renderRecent();
     });
     $('officer-search').addEventListener('input', debounce((e) => {
       state.officerQuery = e.target.value; $('officer-search-clear').hidden = !e.target.value; renderOfficers();
@@ -7001,6 +8287,7 @@ if (typeof document !== 'undefined') {
   }
   async function init() {
     state.session = readSession();
+    state.ai.qa.chat = readAiChat();
     bindEvents();
     applyTheme();
     applyLanguage();
