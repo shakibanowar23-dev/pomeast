@@ -1449,8 +1449,7 @@ html.theme-anim .dialog-card,html.theme-anim .lp-sheet{transition:background-col
 #login-welcome.show .login-welcome-tick{animation:star-pop .5s var(--ease)}
 #lightbox-img{transition:transform .18s var(--ease);touch-action:none}
 #lightbox-img.lb-zoomed{cursor:grab}
-.bp-loader{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,var(--indigo,#3D5AFE),var(--cyan,#00B8D9));color:#fff;font-family:"Space Grotesk",sans-serif;font-weight:800;font-size:15px;letter-spacing:-1px;flex:none}
-.bp-loader .bp-p{margin-left:-2px;opacity:.85}
+.bp-loader{display:block;width:54px;height:47px;border-radius:12px;background:#05070a;object-fit:cover;flex:none;box-shadow:0 6px 18px rgba(0,0,0,.28)}
 .pull-refresh-indicator.spinning .bp-loader{animation:bp-pulse 1s ease-in-out infinite}
 @keyframes bp-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
 @media (prefers-reduced-motion:reduce){
