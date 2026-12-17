@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 48; /* kept in sync with sw.js CACHE_NAME 'pomeast-v48' */
+const WEB_VERSION = 49; /* kept in sync with sw.js CACHE_NAME 'pomeast-v49' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -383,7 +383,7 @@ function normalizeSearchText(s) {
     .replace(/\u099b/g, '\u09b8'); /* ছ -> স */
 }
 /* ============================================================
-   AI smart search + Q&A + standby parsing (web v48) — pure logic.
+   AI smart search + Q&A + standby parsing (web v49) — pure logic.
    Privacy architecture: only the current query / pasted standby
    text is ever sent to the server. Member data, mobiles, BP and
    search history stay on this device; the client searches its
@@ -836,14 +836,63 @@ function mergeAiSuggestions(localResults, aiResults, cap) {
   }
   return out;
 }
-function shouldUseAiSearch(rawQuery, localCount) {
+/* One search box per view (web v49): typing always searches locally
+   first; AI enhancement auto-runs only when the query looks natural-
+   language / messy / Banglish / misspelled, or local results are weak.
+   A neat brush/mobile/name that local search already matches strongly
+   never spends an AI call. localResults (members, or dialer result
+   objects) lets the decision tell an exact name hit from a merely
+   fuzzy one; without it the count-based fallback below applies. */
+function aiSearchCandidateNames(r) {
+  if (!r) return [];
+  if (r.kind === 'member' && r.member) return [r.member.fullName || ''];
+  if (r.kind === 'driver' && r.driver) return [r.driver.name || ''];
+  if (r.kind === 'phonebook' && r.entry) return [r.entry.titleBn || '', r.entry.titleEn || ''];
+  if (r.kind === 'emergency' && r.emergency) return [r.emergency.title || ''];
+  return [r.fullName || r.name || ''];
+}
+function aiSearchCandidateBrush(r) {
+  if (!r) return '';
+  if (r.kind === 'member' && r.member) return digitsOnly(r.member.brush);
+  if (r.kind === 'driver' && r.driver) return digitsOnly(r.driver.code);
+  return digitsOnly(r.brush || r.code || '');
+}
+function shouldUseAiSearch(rawQuery, localCount, localResults) {
   const q = String(rawQuery || '').trim();
   if (q.length < 3) return false;
-  if (/^[0-9০-৯+\s-]+$/.test(q)) return false; /* pure number: local is exact */
+  /* Pure brush/mobile/BP/batch: local is exact, never AI. */
+  if (/^[0-9০-৯+\s-]+$/.test(q)) return false;
+  if (/^(কং|kong|brush|ব্রাশ)[\s/:-]*[0-9০-৯]+$/i.test(q)) return false;
+  if (/^[0-9০-৯]{2}[a-z]?$/i.test(normalizeDigits(q))) return false; /* batch */
   const parsed = parseLocalSearchIntent(q);
-  const natural = /(কিভাবে|কীভাবে|কে|কার|কোথায়|আছে|চাই|দরকার|how|who|where|ache|ase|chai|dorkar|lagbe)/i.test(q);
-  if (localCount === 0) return true;
+  const naturalTokens = new Set([
+    'er', 'ache', 'ase', 'chai', 'dao', 'den', 'kothay', 'khujo', 'khujun',
+    'dekhao', 'bolo', 'bolun', 'lagbe', 'dorkar', 'proyojon', 'number',
+    'nambar', 'nombor', 'mobile', 'phone', 'contact', 'how', 'who', 'where',
+    'find', 'search', 'show', 'please', 'ke', 'kar',
+    'আছে', 'চাই', 'দাও', 'কোথায়', 'খুঁজুন', 'খুজুন', 'দেখাও', 'বলুন', 'বলো',
+    'নম্বর', 'নাম্বার', 'মোবাইল', 'ফোন', 'কার', 'কে', 'কিভাবে', 'কীভাবে',
+    'দরকার', 'লাগবে', 'প্রয়োজন'
+  ]);
+  const natural = parsed.tokens.some((t) => naturalTokens.has(t));
+  if (localCount === 0) return true; /* local weak/none: AI may correct it */
   if (natural && localCount < 8) return true;
+  /* Name strength against the best local candidates: every name token
+     exact/prefix/canonical (>=2) on one candidate (brush matching too,
+     when typed) is a neat name search — no AI. Only-fuzzy/partial
+     tokens mean misspelled/Banglish/messy — AI enhancement helps. */
+  const nameTokens = (parsed.nameTokens || []).filter((t) => !/^\d+$/.test(t));
+  if (nameTokens.length && Array.isArray(localResults) && localResults.length) {
+    const strong = localResults.slice(0, 8).some((r) => {
+      if (parsed.brush && aiSearchCandidateBrush(r) !== parsed.brush) return false;
+      const names = aiSearchCandidateNames(r).filter(Boolean);
+      return names.length && nameTokens.every((tok) =>
+        names.some((name) => nameTokenScore(tok, name) >= 2));
+    });
+    if (strong) return false;
+    if (localCount < 8) return true;
+    return false;
+  }
   if (parsed.tokens.length >= 3 && localCount < 5) return true;
   if (parsed.tokens.length >= 2 && localCount < 3 && !parsed.blood && !parsed.company) return true;
   return false;
@@ -957,6 +1006,7 @@ function parseStandbyTextLocal(rawText) {
     /* Segments split on any separator sign; spaces group name+brush. */
     const segments = line.split(/[,;|/\\•·\t]+/).map((s) => s.trim()).filter(Boolean);
     for (const segment of segments) {
+      const isHeader = /(day|night|standby|ডে|নাইট|স্ট্যান্ডবাই)/i.test(segment);
       const seg = segment.replace(/([^\d])\s*-\s*(\d)/g, '$1 $2')
         .replace(/(\d)\s*-\s*([^\d])/g, '$1 $2');
       const tokens = seg.split(/\s+/).map((t) => t.replace(/^[()[\]{}:：]+|[()[\]{}:：]+$/g, ''))
@@ -973,7 +1023,13 @@ function parseStandbyTextLocal(rawText) {
         const clean = tok.replace(/^কং\//, '').replace(/\/$/, '');
         if (/^\d+$/.test(clean)) {
           if (clean.length < 3) {
-            /* Serial / shift numbers (Day Standby 01) are not brushes. */
+            /* Serial / shift numbers (Day Standby 01) are not brushes,
+               but a standalone short number in the list itself is kept
+               (unmatched in preview) instead of silently dropped. */
+            if (!isHeader && !nameParts.length && !pendingBrush) pendingBrush = clean;
+            else if (!isHeader && (nameParts.length || pendingBrush)) {
+              flush(); pendingBrush = clean;
+            }
           } else if (clean.length >= 7) {
             /* Phone-like number: never silently drop it. */
             flush();
@@ -1052,6 +1108,44 @@ function matchStandbyEntries(entries, members) {
     return Object.assign({}, e, { member: null, matched: false,
       ambiguous: false, candidates: [], nameMismatch: false });
   });
+}
+
+/* One standby input, one create button (web v49): decide locally
+   whether the text is already a neat brush list (every entry is a
+   brush-only number that fully matches a member -> build instantly,
+   NO AI call) or messy / name-based / unmatched (auto-call AI, then
+   preview). Pure + unit-tested; never invents or drops an entry. */
+function analyzeStandbyInput(rawText, members) {
+  const text = String(rawText || '').trim();
+  const entries = parseStandbyTextLocal(text);
+  const matched = matchStandbyEntries(entries, members);
+  const codes = matched.map((e) => brushKey(e.brush)).filter(Boolean);
+  if (!text) return { needsAi: false, reason: 'empty', entries, matched, codes: [] };
+  if (!entries.length) {
+    const hasAlnum = /[0-9a-zA-Z\u0980-\u09ff]/.test(normalizeDigits(text));
+    return { needsAi: hasAlnum, reason: 'unparsed', entries, matched, codes: [] };
+  }
+  const messySymbols = /[@#$%^*_=+<>~`]/.test(text);
+  const needsAi = messySymbols || matched.some((e) =>
+    !e.matched || e.ambiguous || e.nameMismatch || Boolean(e.name));
+  return { needsAi, reason: needsAi ? 'messy' : 'neat', entries, matched,
+    codes: needsAi ? [] : codes };
+}
+/* Merge AI-matched entries with the local parse so a person the AI
+   missed is never dropped: AI order wins, local-only entries are
+   re-inserted at their original serial position. */
+function mergeStandbyPreview(localMatched, aiMatched) {
+  const result = (aiMatched || []).slice();
+  const represented = (local) => result.some((e) =>
+    (local.member && e.member &&
+      brushKey(local.member.brush) === brushKey(e.member.brush)) ||
+    (local.brush && e.brush && brushKey(local.brush) === brushKey(e.brush)) ||
+    (local.name && e.name &&
+      local.name.toLowerCase() === e.name.toLowerCase()));
+  (localMatched || []).forEach((local, i) => {
+    if (!represented(local)) result.splice(Math.min(i, result.length), 0, local);
+  });
+  return result;
 }
 
 function searchMembers(members, rawQuery) {
@@ -2434,7 +2528,7 @@ const UI_TEXTS = {
     dialer_idle_body: 'নাম, ব্রাশ নম্বর, গাড়ির নম্বর বা যেকোনো ফোন নম্বর লিখলেই সদস্য, ড্রাইভার ও পুলিশ ফোনবুক — সব জায়গা থেকে মিল দেখাবে এবং এক ট্যাপে কল করা যাবে।',
     no_match_badge: 'মিল পাওয়া যায়নি', no_match_body: 'এই নামে/নম্বরে কোথাও কোনো মিল পাওয়া যায়নি',
     other_matches: 'অন্যান্য মিল ({n})', aria_call: 'কল করুন',
-    generate_btn: 'Generate ({n})', standby_people: '{n} জন', copy_list: 'কপি করুন · {h} ({n})',
+    generate_btn: 'তালিকা তৈরি করুন ({n})', standby_people: '{n} জন', copy_list: 'কপি করুন · {h} ({n})',
     list_copied: 'পুরো লিস্ট কপি হয়েছে', add_missing: 'যোগ করুন', standby_empty: 'কোনো নম্বর পাওয়া যায়নি',
     standby_create_title: 'স্ট্যান্ডবাই লিস্ট তৈরি ও Save',
     standby_title_ph: 'লিস্টের নাম (খালি রাখলে স্ট্যান্ডবাই ১, ২… হবে)',
@@ -2601,7 +2695,7 @@ owner_dashboard_title: 'Live Dashboard',
     phonebook_email: 'ইমেইল', field_ration_id: 'রেশন আইডি নম্বর',
     faq_sub: 'প্রশ্নে ক্লিক করলে উত্তর দেখতে পাবেন',
     faq_q1: 'Q- কিভাবে Standby পার্টির লিস্ট তৈরী করবেন?',
-    faq_a1: 'স্ট্যান্ডবাই পার্টির প্রত্যেকের ব্রাশ নম্বরগুলো সিরিয়াল অনুযায়ী কমা (,) দিয়ে লিখুন, Day/Night ও নম্বর নির্বাচন করে জেনারেট বাটনে চাপ দিন। নিচের ছবিতে উদাহরণ দেখানো হলো:',
+    faq_a1: 'একই বক্সে যেকোনোভাবে লিখুন — কমা দিয়ে ব্রাশ নম্বর, প্রতি লাইনে একজন, বা নাম-কং মিশিয়ে পেস্ট করুন। Day/Night ও নম্বর বেছে "তালিকা তৈরি করুন" বাটনে চাপ দিন; এলোমেলো লেখা নিজে বুঝে সাজিয়ে দেবে। নিচের ছবিতে উদাহরণ দেখানো হলো:',
     faq_q2: 'Q- Apps টি দিয়ে কি কি করা যাবে?',
     faq_a2_1: 'যেকোনো Force-এর নাম্বার খুঁজতে পারবেন।',
     faq_a2_2: 'যেকোনো ড্রাইভারের নাম্বার খুঁজতে পারবেন।',
@@ -2630,7 +2724,9 @@ owner_dashboard_title: 'Live Dashboard',
     member_search_placeholder: 'নাম, ব্রাশ/বিপি, ব্যাচ (23A/25/26), মোবাইল, রক্ত',
     driver_search_placeholder: 'নাম, কোড বা মোবাইল খুঁজুন',
     officer_search_placeholder: 'নাম বা পদবি দিয়ে সার্চ করুন...',
-    standby_placeholder: 'ব্রাশ নম্বর লিখুন বা পেস্ট করুন\nযেমন: 38382, 37966, 9561',
+    standby_placeholder: 'যেকোনোভাবে লিখুন বা পেস্ট করুন — কমা, লাইন, নাম, কং সব চলবে\nযেমন: 38382, 37966, 9561 অথবা কং/৯৫৬১ আনোয়ার, হাসান ৯৪৫২',
+    standby_help: 'কমা দিয়ে, প্রতি লাইনে একজন, বা নাম-কং মিশিয়ে — যেভাবেই লিখুন, এক বাটনেই তালিকা তৈরি হবে।',
+    standby_ai_fallback: 'AI পাওয়া যায়নি — এই ফোনেই বুঝে সাজানো হয়েছে। মেলেনি এমনগুলো দেখে ঠিক করুন বা বাদ দিন।',
     dialpad_hint: 'ব্রাশ, গাড়ির বা মোবাইল নম্বর ডায়াল করুন', key_clear: 'মুছুন',
     empty_member: 'কোনো সদস্য পাওয়া যায়নি।', empty_driver: 'কোনো ড্রাইভার পাওয়া যায়নি।', empty_officer: 'কোনো অফিসার পাওয়া যায়নি।',
     aria_back_home: 'হোমে ফিরুন', aria_share: 'অ্যাপ শেয়ার করুন', aria_dev: 'ডেভেলপার পরিচিতি',
@@ -2639,7 +2735,7 @@ owner_dashboard_title: 'Live Dashboard',
     aria_standby_number: 'স্ট্যান্ডবাই নম্বর', aria_minus: 'নম্বর কমান', aria_plus: 'নম্বর বাড়ান',
     aria_eye: 'নম্বর দেখুন বা লুকান', aria_nav: 'প্রধান নেভিগেশন', aria_filter: 'পদবি ফিল্টার',
     aria_developer_img: 'ডেভেলপার', aria_standby_img: 'স্ট্যান্ডবাই লিস্টের উদাহরণ', aria_mobile: 'মোবাইল নম্বর', aria_brush: 'কনস্টেবল/ব্রাশ নম্বর', aria_police_logo: 'বাংলাদেশ পুলিশ',
-    aria_welcome_img: 'উদাহরণ: কমা দিয়ে ব্রাশ নম্বর লিখে জেনারেট করুন',
+    aria_welcome_img: 'উদাহরণ: যেকোনোভাবে লিখে তালিকা তৈরি করুন',
     settings_language: 'Language / ভাষা', settings_theme: 'Theme / থিম',
     theme_dark: 'ডার্ক', theme_light: 'লাইট',
     guide_title: 'কীভাবে ইনস্টল করবেন?',
@@ -2653,7 +2749,7 @@ owner_dashboard_title: 'Live Dashboard',
     guide_step5: 'ইনস্টল শেষ হলে অ্যাপ খুলুন — আগের ডাটা ঠিক থাকবে।',
     guide_svg_update: 'আপডেট', guide_svg_more: 'আরও বিবরণ', guide_svg_install: 'তবুও ইনস্টল করুন',
     guide_svg_open: 'খুলুন', guide_svg_cancel: 'বাতিল',
-    ai_search_btn: 'AI দিয়ে খুঁজুন', ai_searching: 'AI খুঁজছে…',
+    ai_searching: 'AI খুঁজছে…',
     ai_suggestion: 'AI সাজেশন', ai_understood: 'AI বুঝেছে: {q}',
     ai_search_failed: 'AI এখন পাওয়া যাচ্ছে না — সাধারণ সার্চের ফলাফল দেখানো হচ্ছে।',
     ai_quota: 'আজকের AI সীমা শেষ — সাধারণ সার্চ ব্যবহার করুন।',
@@ -2671,7 +2767,7 @@ owner_dashboard_title: 'Live Dashboard',
     ai_qa_bad: 'প্রশ্নটা আরেকটু স্পষ্ট করে লিখুন।',
     ai_starter1: 'আবেদন কিভাবে করবো?', ai_starter2: 'স্ট্যান্ডবাই লিস্ট কিভাবে বানাবো?',
     ai_starter3: 'অ্যাপ আপডেট কিভাবে করবো?', ai_starter4: 'রক্তের গ্রুপ দিয়ে কিভাবে খুঁজবো?',
-    ai_standby_btn: 'AI দিয়ে লিস্ট বানান', ai_standby_working: 'লিস্ট বুঝে সাজানো হচ্ছে…',
+    ai_standby_working: 'লিস্ট বুঝে সাজানো হচ্ছে…',
     ai_standby_preview: 'লিস্টের প্রিভিউ', ai_standby_ready: 'তৈরি: {n} জন',
     ai_standby_unmatched: 'মেলেনি — ঠিক করুন বা বাদ দিন',
     ai_standby_confirm: 'এই লিস্ট ব্যবহার করুন', ai_standby_remove: 'বাদ দিন',
@@ -2707,7 +2803,7 @@ owner_dashboard_title: 'Live Dashboard',
     dialer_idle_body: 'Type a name, brush number, vehicle number or any phone number to search members, drivers and the Police Phonebook together, then call with one tap.',
     no_match_badge: 'No match', no_match_body: 'No match anywhere for this name/number',
     other_matches: 'Other matches ({n})', aria_call: 'Call',
-    generate_btn: 'Generate ({n})', standby_people: '{n} people', copy_list: 'Copy · {h} ({n})',
+    generate_btn: 'Create list ({n})', standby_people: '{n} people', copy_list: 'Copy · {h} ({n})',
     list_copied: 'Full list copied', add_missing: 'Add', standby_empty: 'No numbers found',
     standby_create_title: 'Create & save standby list',
     standby_title_ph: 'List title (blank = স্ট্যান্ডবাই ১, ২…)',
@@ -2874,7 +2970,7 @@ owner_dashboard_title: 'Live Dashboard',
     phonebook_email: 'Email', field_ration_id: 'Ration ID No.',
     faq_sub: 'Tap a question to see the answer',
     faq_q1: 'Q- How do I create a Standby party list?',
-    faq_a1: 'Write each standby member\'s brush number in serial order, separated by commas (,), choose Day/Night and the number, then tap Generate. See the example below:',
+    faq_a1: 'Write in the one box any way you like — brush numbers separated by commas, one person per line, or paste names and constable numbers mixed together. Choose Day/Night and the number, then tap "Create list"; messy writing is understood and arranged for you. See the example below:',
     faq_q2: 'Q- What can I do with this app?',
     faq_a2_1: 'Find any force member\'s number.',
     faq_a2_2: 'Find any driver\'s number.',
@@ -2903,7 +2999,9 @@ owner_dashboard_title: 'Live Dashboard',
     member_search_placeholder: 'Name, brush/BP, batch (23A/25/26), mobile, blood',
     driver_search_placeholder: 'Search by name, code or mobile',
     officer_search_placeholder: 'Search by name or designation...',
-    standby_placeholder: 'Write or paste brush numbers\ne.g. 38382, 37966, 9561',
+    standby_placeholder: 'Write or paste any way — commas, lines, names, constable numbers all work\ne.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452',
+    standby_help: 'Commas, one person per line, or names and constable numbers mixed — however you write it, one button makes the list.',
+    standby_ai_fallback: 'AI was unavailable — arranged on this phone instead. Please check the unmatched ones, fix or remove them.',
     dialpad_hint: 'Dial a brush, vehicle or mobile number', key_clear: 'Clear',
     empty_member: 'No member found.', empty_driver: 'No driver found.', empty_officer: 'No officer found.',
     aria_back_home: 'Back to home', aria_share: 'Share the app', aria_dev: 'Developer profile',
@@ -2912,7 +3010,7 @@ owner_dashboard_title: 'Live Dashboard',
     aria_standby_number: 'Standby number', aria_minus: 'Decrease number', aria_plus: 'Increase number',
     aria_eye: 'Show or hide the number', aria_nav: 'Main navigation', aria_filter: 'Designation filter',
     aria_developer_img: 'Developer', aria_standby_img: 'Standby list example', aria_mobile: 'Mobile number', aria_brush: 'Constable/brush number', aria_police_logo: 'Bangladesh Police',
-    aria_welcome_img: 'Example: write brush numbers separated by commas, then generate',
+    aria_welcome_img: 'Example: write any way, then create the list',
     settings_language: 'Language / ভাষা', settings_theme: 'Theme / থিম',
     theme_dark: 'Dark', theme_light: 'Light',
     guide_title: 'How to install?',
@@ -2926,7 +3024,7 @@ owner_dashboard_title: 'Live Dashboard',
     guide_step5: 'When installation finishes, open the app — your previous data will remain intact.',
     guide_svg_update: 'Update', guide_svg_more: 'More details', guide_svg_install: 'Install anyway',
     guide_svg_open: 'Open', guide_svg_cancel: 'Cancel',
-    ai_search_btn: 'Search with AI', ai_searching: 'AI is searching…',
+    ai_searching: 'AI is searching…',
     ai_suggestion: 'AI suggestion', ai_understood: 'AI understood: {q}',
     ai_search_failed: 'AI is unavailable right now — showing normal search results.',
     ai_quota: "Today's AI limit is finished — please use normal search.",
@@ -2944,7 +3042,7 @@ owner_dashboard_title: 'Live Dashboard',
     ai_qa_bad: 'Please write the question a little more clearly.',
     ai_starter1: 'How do I make an application?', ai_starter2: 'How do I make a standby list?',
     ai_starter3: 'How do I update the app?', ai_starter4: 'How do I search by blood group?',
-    ai_standby_btn: 'Make list with AI', ai_standby_working: 'Understanding and arranging the list…',
+    ai_standby_working: 'Understanding and arranging the list…',
     ai_standby_preview: 'List preview', ai_standby_ready: 'Ready: {n} people',
     ai_standby_unmatched: 'Not matched — fix or remove',
     ai_standby_confirm: 'Use this list', ai_standby_remove: 'Remove',
@@ -3379,7 +3477,7 @@ if (typeof module !== 'undefined' && module.exports) {
     shouldUseAiSearch, normalizeSearchHistory, addSearchHistory,
     searchHistorySuggestions, detectPersonInfoQuery, normalizeAiChat,
     addAiChatMessage, parseStandbyTextLocal, normalizeStandbyEntries,
-    matchStandbyEntries, textTokenHit };
+    matchStandbyEntries, analyzeStandbyInput, mergeStandbyPreview, textTokenHit };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -3401,8 +3499,8 @@ if (typeof document !== 'undefined') {
     notifications: { list: [], loaded: false, loading: false, open: false, recipient: null, toAll: false, knownIds: null },
     ownerLoginRows: null,
     ai: {
-      member: { query: '', intent: null, results: [], note: '', loading: false, timer: null },
-      dialer: { query: '', intent: null, results: [], note: '', loading: false, timer: null },
+      member: { query: '', intent: null, results: [], note: '', loading: false, timer: null, localResults: [], failed: false },
+      dialer: { query: '', intent: null, results: [], note: '', loading: false, timer: null, localResults: [], failed: false },
       qa: { open: false, loading: false, chat: [] },
       standby: { loading: false, preview: null }
     },
@@ -4274,7 +4372,7 @@ if (typeof document !== 'undefined') {
       });
     });
   }
-  /* ----- AI transport (web v48) -----
+  /* ----- AI transport (web v49) -----
      POST JSON as text/plain: Apps Script cannot answer a CORS
      preflight, so application/json would fail in the browser.
      Body carries ONLY the current query/pasted text plus brush/lang
@@ -4325,11 +4423,6 @@ if (typeof document !== 'undefined') {
   function aiEnabledNow() { return aiConfig(state.control, state.lang).enabled; }
   function renderAiChrome() {
     const cfg = aiConfig(state.control, state.lang);
-    ['ai-member-bar', 'ai-dialer-bar'].forEach((id) => {
-      const el = $(id); if (el) el.hidden = !cfg.enabled;
-    });
-    const standbyBtn = $('ai-standby-btn');
-    if (standbyBtn) standbyBtn.hidden = !cfg.enabled;
     const card = $('ai-qa-card');
     if (card) card.hidden = !cfg.enabled;
     if ($('ai-qa-title')) $('ai-qa-title').textContent = cfg.title;
@@ -4348,33 +4441,42 @@ if (typeof document !== 'undefined') {
     }
     return compactRow(r);
   }
+  /* Suggestions merge into the same result list area, labelled
+     "AI সাজেশন", deduped against the local results already shown.
+     A small plain note (searching / offline / quota) sits in the same
+     place — no separate bar, button or retry. */
   function renderAiSuggestions(kind) {
     const slot = state.ai[kind];
     const box = $(kind === 'member' ? 'ai-member-suggest' : 'ai-dialer-suggest');
-    const note = $(kind === 'member' ? 'ai-member-note' : 'ai-dialer-note');
     if (!box) return;
-    if (note) note.textContent = slot.note || '';
-    if (!slot.results.length) { box.innerHTML = ''; return; }
+    const note = slot.note
+      ? `<p class="ai-search-note" role="status">${esc(slot.note)}</p>` : '';
+    if (!slot.results.length) { box.innerHTML = note; return; }
     const understood = slot.intent && slot.intent.corrected_query &&
         slot.intent.corrected_query.toLowerCase() !== slot.query.toLowerCase()
       ? `<span class="ai-suggest-understood">${esc(L('ai_understood', { q: slot.intent.corrected_query }))}</span>` : '';
-    box.innerHTML = `<div class="ai-suggest"><div class="ai-suggest-head">` +
+    box.innerHTML = note + `<div class="ai-suggest"><div class="ai-suggest-head">` +
       `<span class="ai-suggest-badge">${esc(L('ai_suggestion'))}</span>${understood}</div>` +
       `<div class="card-list">${slot.results.map(aiSuggestionRow).join('')}</div></div>`;
     bindCopyButtons(box);
   }
-  async function runAiSearch(kind, query, explicit) {
+  function aiMergedResults(slot, intent) {
+    return mergeAiSuggestions(slot.localResults || [],
+      searchByAiIntent(
+        Object.assign({}, state.data, { emergency: getEmergencyList() }),
+        state.phonebook.data, getEmergencyList(), intent, 12), 6);
+  }
+  async function runAiSearch(kind, query) {
     const slot = state.ai[kind];
     const q = String(query || '').trim();
     if (!q || !aiEnabledNow()) return;
     if (slot.loading && slot.query === q) return;
     slot.query = q;
+    slot.failed = false;
     const cached = readAiIntentCache()[q.toLowerCase()];
     if (cached) {
       slot.intent = normalizeAiIntent(cached);
-      slot.results = searchByAiIntent(
-        Object.assign({}, state.data, { emergency: getEmergencyList() }),
-        state.phonebook.data, getEmergencyList(), cached, 6);
+      slot.results = aiMergedResults(slot, cached);
       slot.note = '';
       renderAiSuggestions(kind);
       return;
@@ -4389,39 +4491,45 @@ if (typeof document !== 'undefined') {
       cacheAiIntent(q, data.intent);
       slot.intent = normalizeAiIntent(data.intent);
       if (slot.intent.emergency && !state.phonebook.data) ensurePhonebookData();
-      slot.results = searchByAiIntent(
-        Object.assign({}, state.data, { emergency: getEmergencyList() }),
-        state.phonebook.data, getEmergencyList(), data.intent, 6);
+      slot.results = aiMergedResults(slot, data.intent);
       slot.note = '';
     } else {
+      /* Offline/quota/error: local results stay, one small plain note,
+         no retry button. The same query is not retried on re-render. */
       slot.results = [];
-      /* Silent on auto-search; a plain note only on explicit tap. */
-      slot.note = explicit ? aiErrorText(data) : '';
+      slot.failed = true;
+      slot.note = aiErrorText(data);
     }
     renderAiSuggestions(kind);
   }
-  function scheduleAiSearch(kind, query, localCount) {
+  /* Called on every typing render, after local results are already on
+     screen (local search is never slowed). Debounced 800ms, intent
+     cached on-device, so quota is spent only on a settled messy query. */
+  function scheduleAiSearch(kind, query, localCount, localResults) {
     const slot = state.ai[kind];
     if (slot.timer) { clearTimeout(slot.timer); slot.timer = null; }
+    slot.localResults = Array.isArray(localResults) ? localResults : [];
     const q = String(query || '').trim();
     if (!q || !aiEnabledNow()) {
-      slot.query = ''; slot.results = []; slot.note = '';
+      slot.query = ''; slot.intent = null; slot.results = []; slot.note = '';
+      slot.failed = false;
       renderAiSuggestions(kind);
       return;
     }
     if (slot.query === q && slot.intent) {
-      slot.results = searchByAiIntent(
-        Object.assign({}, state.data, { emergency: getEmergencyList() }),
-        state.phonebook.data, getEmergencyList(), slot.intent, 6);
+      slot.results = aiMergedResults(slot, slot.intent);
       renderAiSuggestions(kind);
       return;
     }
-    if (slot.query === q && slot.loading) return;
-    if (!shouldUseAiSearch(q, localCount)) {
-      if (slot.query !== q) { slot.results = []; slot.note = ''; renderAiSuggestions(kind); }
+    if (slot.query === q && (slot.loading || slot.failed)) return;
+    if (!shouldUseAiSearch(q, localCount, slot.localResults)) {
+      if (slot.query !== q) {
+        slot.query = q; slot.intent = null; slot.failed = false;
+        slot.results = []; slot.note = ''; renderAiSuggestions(kind);
+      }
       return;
     }
-    slot.timer = setTimeout(() => runAiSearch(kind, q, false), 800);
+    slot.timer = setTimeout(() => runAiSearch(kind, q), 800);
   }
   /* ----- AI Q&A (আপডেট tab, one entry) ----- */
   function readAiChat() {
@@ -4547,6 +4655,7 @@ if (typeof document !== 'undefined') {
     box.innerHTML = `<div class="info-card ai-standby-card">` +
       `<h3>${esc(L('ai_standby_preview'))} · ${esc(L('ai_standby_ready', { n: D(ready) }))}</h3>` +
       `<p class="ai-standby-source">${esc(L(preview.source === 'ai' ? 'ai_standby_source_ai' : 'ai_standby_source_local'))}</p>` +
+      (preview.note ? `<p class="ai-standby-source">${esc(preview.note)}</p>` : '') +
       rows +
       `<button type="button" id="ai-standby-confirm" class="gradient-btn grad-indigo ai-standby-confirm" ${ready ? '' : 'disabled'}>${esc(L('ai_standby_confirm'))}</button></div>`;
     box.querySelectorAll('[data-ai-sb-remove]').forEach((el) => {
@@ -4593,34 +4702,53 @@ if (typeof document !== 'undefined') {
     const saveCard = document.querySelector('.standby-save-card');
     if (saveCard && saveCard.scrollIntoView) saveCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  async function runAiStandbyParse() {
+  /* One input, one create button: neat brush list builds locally
+     with no AI call; messy/name-based/unmatched auto-calls AI and
+     shows the preview; offline/quota/error falls back to the local
+     parse with a plain note. Input is never blanked or dropped. */
+  async function createStandbyList() {
     const text = $('standby-input').value.trim();
     if (!text) { toast(L('ai_standby_empty')); return; }
     if (state.ai.standby.loading) return;
-    const btn = $('ai-standby-btn');
+    const analysis = analyzeStandbyInput(text, state.data.members);
+    if (!analysis.needsAi) {
+      if (!analysis.codes.length) { toast(L('ai_standby_none')); return; }
+      state.ai.standby.preview = null;
+      renderAiStandbyPreview();
+      state.standbySaved.selected = analysis.codes.slice();
+      state.standbyResults = generateStandbyList(analysis.codes, state.data.members);
+      renderStandby();
+      return;
+    }
+    const btn = $('standby-generate');
     state.ai.standby.loading = true;
-    if (btn) btn.disabled = true;
+    if (btn) { btn.disabled = true; btn.textContent = L('ai_standby_working'); }
     let entries = null;
     let source = 'local';
+    let note = '';
     if (aiEnabledNow()) {
       const data = await aiRequest('ai_standby_parse', text);
       if (data && data.ok && Array.isArray(data.entries) && data.entries.length) {
-        entries = normalizeStandbyEntries(data.entries);
+        entries = matchStandbyEntries(
+          normalizeStandbyEntries(data.entries), state.data.members);
         source = 'ai';
+      } else {
+        note = (data && !data.ok && data.error && data.error !== 'unavailable')
+          ? aiErrorText(data) : L('standby_ai_fallback');
       }
+    } else {
+      note = L('standby_ai_fallback');
     }
-    if (!entries || !entries.length) {
-      /* Offline / quota / unavailable: honest local fallback. */
-      entries = parseStandbyTextLocal(text);
-      source = 'local';
-    }
+    /* Merge with the local parse (or use it alone on fallback) so
+       nobody the AI missed is silently dropped. */
+    entries = entries
+      ? mergeStandbyPreview(analysis.matched, entries)
+      : analysis.matched;
     state.ai.standby.loading = false;
     if (btn) btn.disabled = false;
+    renderStandby();
     if (!entries.length) { toast(L('ai_standby_none')); return; }
-    state.ai.standby.preview = {
-      source,
-      entries: matchStandbyEntries(entries, state.data.members)
-    };
+    state.ai.standby.preview = { source, note, text, entries };
     renderAiStandbyPreview();
     const box = $('ai-standby-preview');
     if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -4829,7 +4957,8 @@ if (typeof document !== 'undefined') {
     more.hidden = results.length <= state.memberShown;
     if (!more.hidden) more.textContent = L('show_more', { n: D(results.length - state.memberShown) });
     $('member-empty').hidden = results.length !== 0;
-    scheduleAiSearch('member', state.memberQuery, results.length);
+    scheduleAiSearch('member', state.memberQuery, results.length,
+      results.map((m) => ({ kind: 'member', member: m })));
   }
   /* ----- drivers ----- */
   function renderDrivers() {
@@ -5076,7 +5205,7 @@ if (typeof document !== 'undefined') {
     }
     const found = dialerMatches(q);
     const matches = found.results;
-    scheduleAiSearch('dialer', q, found.total);
+    scheduleAiSearch('dialer', q, found.total, found.results);
     const loadingNote = (!state.phonebook.data && state.phonebook.loading)
       ? `<p class="other-matches-head">${L('dialer_loading_phonebook')}</p>` : '';
     if (matches.length === 0) {
@@ -5106,8 +5235,9 @@ if (typeof document !== 'undefined') {
     renderStandbySelected();
     renderSavedStandbyLists();
     const input = $('standby-input').value;
-    const codes = extractBrushCodes(input);
-    $('standby-generate').textContent = L('generate_btn', { n: D(codes.length) });
+    const count = parseStandbyTextLocal(input).length;
+    $('standby-generate').textContent = state.ai.standby.loading
+      ? L('ai_standby_working') : L('generate_btn', { n: D(count) });
     $('standby-number').textContent = D(state.standbyNumber);
     document.querySelectorAll('.shift-chip').forEach((c) => c.classList.toggle('active', c.getAttribute('data-shift') === state.standbyShift));
     const box = $('standby-results');
@@ -7406,7 +7536,7 @@ if (typeof document !== 'undefined') {
         state.source = 'remote';
         state.memberShown = 60;
         if (state.standbyResults != null) {
-          state.standbyResults = generateStandbyList(extractBrushCodes($('standby-input').value), state.data.members);
+          state.standbyResults = generateStandbyList(state.standbyResults.map((r) => r.brushDigits), state.data.members);
         }
         renderAll();
         if (manual) toast(L('data_updated'));
@@ -8062,24 +8192,18 @@ if (typeof document !== 'undefined') {
       $('member-search-clear').hidden = true; renderMembers(); renderRecent();
     });
     $('member-more').addEventListener('click', () => { state.memberShown += 60; renderMembers(); });
-    /* AI smart search + history (web v48) */
-    $('ai-member-btn').addEventListener('click', () => {
-      const q = $('member-search').value.trim();
-      if (q) { pushRecent(q); runAiSearch('member', q, true); }
-      else $('member-search').focus();
-    });
-    $('ai-dialer-btn').addEventListener('click', () => {
-      const q = state.dialerQuery.trim();
-      if (q) { pushRecent(q); runAiSearch('dialer', q, true); }
-      else $('dialer-digits').focus();
-    });
+    /* One search box per view (web v49): typing searches locally at
+       once and AI enhancement auto-runs when needed — there is no
+       separate AI search button. History chips live in the same
+       search and are recorded on Enter/blur, on-device only. */
+    $('dialer-digits').addEventListener('keydown', (e) => { if (e.key === 'Enter') pushRecent(e.target.value); });
+    $('dialer-digits').addEventListener('blur', (e) => { if (e.target.value.trim()) pushRecent(e.target.value); });
     const historyClear = $('search-history-clear');
     if (historyClear) historyClear.addEventListener('click', clearSearchHistory);
     $('member-search').addEventListener('focus', renderRecent);
     $('driver-search').addEventListener('focus', renderRecent);
     $('member-search').addEventListener('input', () => renderRecent());
     $('driver-search').addEventListener('input', () => renderRecent());
-    $('ai-standby-btn').addEventListener('click', runAiStandbyParse);
     /* AI Q&A panel */
     $('ai-qa-entry').addEventListener('click', () => {
       state.ai.qa.open = !state.ai.qa.open;
@@ -8132,18 +8256,22 @@ if (typeof document !== 'undefined') {
       renderDialer();
     }, 120));
     /* standby */
-    $('standby-input').addEventListener('input', debounce(() => renderStandby(), 150));
+    $('standby-input').addEventListener('input', debounce(() => {
+      const preview = state.ai.standby.preview;
+      if (preview && preview.text !== $('standby-input').value.trim()) {
+        state.ai.standby.preview = null; renderAiStandbyPreview();
+      }
+      renderStandby();
+    }, 150));
     document.querySelectorAll('.shift-chip').forEach((c) => {
       c.addEventListener('click', () => { state.standbyShift = c.getAttribute('data-shift'); renderStandby(); });
     });
     $('standby-minus').addEventListener('click', () => { state.standbyNumber = Math.max(1, state.standbyNumber - 1); renderStandby(); });
     $('standby-plus').addEventListener('click', () => { state.standbyNumber = Math.min(99, state.standbyNumber + 1); renderStandby(); });
-    $('standby-generate').addEventListener('click', () => {
-      state.standbyResults = generateStandbyList(extractBrushCodes($('standby-input').value), state.data.members);
-      renderStandby();
-    });
+    $('standby-generate').addEventListener('click', createStandbyList);
     $('standby-clear').addEventListener('click', () => {
-      $('standby-input').value = ''; state.standbyResults = null; renderStandby();
+      $('standby-input').value = ''; state.standbyResults = null;
+      state.ai.standby.preview = null; renderAiStandbyPreview(); renderStandby();
     });
     $('standby-pick-search').addEventListener('input', renderStandbyPickResults);
     $('standby-save-btn').addEventListener('click', saveStandbyList);

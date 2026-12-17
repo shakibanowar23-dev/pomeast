@@ -201,10 +201,6 @@
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
-      <div id="ai-dialer-bar" class="ai-search-bar">
-        <button id="ai-dialer-btn" class="ai-search-btn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2zm7 11l.9 3.1L23 17l-3.1.9L19 21l-.9-3.1L15 17l3.1-.9L19 13zM5 15l.7 2.3L8 18l-2.3.7L5 21l-.7-2.3L2 18l2.3-.7L5 15z"/></svg><span data-i18n="ai_search_btn">Search with AI</span></button>
-        <span id="ai-dialer-note" class="ai-search-note" role="status"></span>
-      </div>
       <div id="dialer-history" class="chips dialer-history" hidden></div>
       <div id="dialer-results"></div>
       <div id="ai-dialer-suggest"></div>
@@ -237,8 +233,9 @@
   <!-- ================= STANDBY ================= -->
   <section id="view-standby" class="view" aria-label="Standby List" data-i18n-aria="sub_standby">
     <div class="hero">
-      <textarea id="standby-input" class="standby-input" rows="3" data-i18n-ph="standby_placeholder" placeholder="Write or paste brush numbers
-e.g. 38382, 37966, 9561"></textarea>
+      <textarea id="standby-input" class="standby-input" rows="3" data-i18n-ph="standby_placeholder" placeholder="Write or paste any way — commas, lines, names, constable numbers all work
+e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
+      <p class="standby-help" data-i18n="standby_help">Commas, one person per line, or names and constable numbers mixed — however you write it, one button makes the list.</p>
       <div class="standby-controls">
         <div class="shift-chips" role="group" aria-label="Choose shift" data-i18n-aria="aria_shift">
           <button type="button" class="shift-chip active" data-shift="day">Day</button>
@@ -251,9 +248,8 @@ e.g. 38382, 37966, 9561"></textarea>
         </div>
       </div>
       <div class="standby-actions">
-        <button id="standby-generate" class="gradient-btn grad-indigo" type="button">Generate (0)</button>
+        <button id="standby-generate" class="gradient-btn grad-indigo" type="button">Create list (0)</button>
         <button id="standby-clear" class="dark-outline-btn" type="button" data-i18n="key_clear">Clear</button>
-        <button id="ai-standby-btn" class="gradient-btn grad-purple" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2zm7 11l.9 3.1L23 17l-3.1.9L19 21l-.9-3.1L15 17l3.1-.9L19 13zM5 15l.7 2.3L8 18l-2.3.7L5 21l-.7-2.3L2 18l2.3-.7L5 15z"/></svg><span data-i18n="ai_standby_btn">Make list with AI</span></button>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
@@ -295,10 +291,6 @@ e.g. 38382, 37966, 9561"></textarea>
           <button id="search-history-clear" class="recent-clear" type="button" data-i18n="ai_history_clear">Clear history</button>
         </div>
         <div id="recent-chips" class="chips"></div>
-      </div>
-      <div id="ai-member-bar" class="ai-search-bar">
-        <button id="ai-member-btn" class="ai-search-btn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2zm7 11l.9 3.1L23 17l-3.1.9L19 21l-.9-3.1L15 17l3.1-.9L19 13zM5 15l.7 2.3L8 18l-2.3.7L5 21l-.7-2.3L2 18l2.3-.7L5 15z"/></svg><span data-i18n="ai_search_btn">Search with AI</span></button>
-        <span id="ai-member-note" class="ai-search-note" role="status"></span>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
@@ -763,7 +755,7 @@ e.g. 38382, 37966, 9561"></textarea>
     <div class="faq-item">
       <button class="faq-q" type="button" data-faq="standby"><span data-i18n="faq_q1">Q- How do I create a Standby party list?</span><span class="faq-chev">▾</span></button>
       <div class="faq-a" id="faq-a-standby" hidden>
-        <p data-i18n="faq_a1">Write each standby member's brush number in serial order, separated by commas (,), choose Day/Night and the number, then tap Generate. See the example below:</p>
+        <p data-i18n="faq_a1">Write in the one box any way you like — brush numbers separated by commas, one person per line, or paste names and constable numbers mixed together. Choose Day/Night and the number, then tap "Create list"; messy writing is understood and arranged for you. See the example below:</p>
         <img src="images/img_welcome_example.jpg" alt="Standby list example" data-i18n-alt="aria_standby_img" class="faq-img">
       </div>
     </div>
@@ -835,8 +827,8 @@ e.g. 38382, 37966, 9561"></textarea>
       <li data-i18n="welcome_dialog_li4">Find police unit numbers nationwide in the Police Phonebook and call with one tap.</li>
     </ul>
     <h3 class="dialog-h3" data-i18n="welcome_dialog_h2">How to generate a list:</h3>
-    <p class="dialog-body" data-i18n="faq_a1">Write each standby member's brush number in serial order, separated by commas (,), choose Day/Night and the number, then tap Generate. See the example below:</p>
-    <img src="images/img_welcome_example.jpg" alt="Example: write brush numbers separated by commas, then generate" data-i18n-alt="aria_welcome_img" class="faq-img">
+    <p class="dialog-body" data-i18n="faq_a1">Write in the one box any way you like — brush numbers separated by commas, one person per line, or paste names and constable numbers mixed together. Choose Day/Night and the number, then tap "Create list"; messy writing is understood and arranged for you. See the example below:</p>
+    <img src="images/img_welcome_example.jpg" alt="Example: write any way, then create the list" data-i18n-alt="aria_welcome_img" class="faq-img">
     <p class="dialog-caption" data-i18n="welcome_dialog_caption">Example: write brush numbers separated by commas, then generate</p>
     <button id="welcome-close" class="gradient-btn grad-indigo dialog-main-btn" type="button" data-i18n="welcome_dialog_btn">OK / Get started</button>
   </div>
