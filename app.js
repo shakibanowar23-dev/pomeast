@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 52; /* kept in sync with sw.js CACHE_NAME 'pomeast-v52' */
+const WEB_VERSION = 53; /* kept in sync with sw.js CACHE_NAME 'pomeast-v53' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -3328,7 +3328,7 @@ owner_dashboard_title: 'Live Dashboard',
     login_wait: 'অনেকবার ভুল চেষ্টা হয়েছে। {s} সেকেন্ড পর আবার চেষ্টা করুন।',
     login_welcome_title: 'ওয়েলকাম',
     login_welcome_text: 'এই অ্যাপটি বাংলাদেশ পুলিশের ডিএমপি-এর বিভিন্ন কাজের সুবিধার জন্য তৈরি করা হয়েছে।',
-    login_dev_help: 'যেকোনো সমস্যার জন্য ডেভেলপারকে জানান', welcome_dev_btn: 'ডেভেলপারকে জানান',
+    login_dev_help: 'যেকোনো সমস্যার জন্য ডেভেলপারকে জানান', welcome_dev_btn: 'ডেভেলপারকে জানান', welcome_update_btn: 'আপডেট',
     abedon_note: 'আবেদনপত্র এই ফোনেই তৈরি হয়। ডাউনলোড/প্রিন্ট করলে আবেদনের ধরন ও আপনার নাম-কং নম্বর ডেভেলপারের কাছে রেকর্ড হিসেবে যাবে।',
     abedon_form_sub: 'তথ্য পূরণ করুন — নিচে আবেদনপত্র তৈরি হচ্ছে',
     subject_label: 'বিষয়', body_label: 'আবেদনের লেখা — চাইলে বদলে নিন',
@@ -3658,7 +3658,7 @@ owner_dashboard_title: 'Live Dashboard',
     login_wait: 'Too many failed attempts. Please try again in {s} seconds.',
     login_welcome_title: 'Welcome',
     login_welcome_text: 'This app is made for the convenience of Bangladesh Police DMP work.',
-    login_dev_help: 'For any problem, contact the developer', welcome_dev_btn: 'Contact the developer',
+    login_dev_help: 'For any problem, contact the developer', welcome_dev_btn: 'Contact the developer', welcome_update_btn: 'Update',
     abedon_note: 'The letter is prepared on this phone. When you download/print, the application type and your name/brush number are recorded with the developer.',
     abedon_form_sub: 'Fill in your details — the application is being prepared below',
     subject_label: 'Subject', body_label: 'Application text — edit if you wish',
@@ -4286,6 +4286,7 @@ if (typeof document !== 'undefined') {
       standby: { loading: false, preview: null }
     },
     favourites: { list: [], open: false, query: '' },
+    welcomeUpdate: { control: false, sw: false, worker: null },
     voice: { recognition: null, kind: null },
     weather: { loaded: false, data: null },
     profilePhotos: { map: {}, loaded: false },
@@ -9102,6 +9103,28 @@ if (typeof document !== 'undefined') {
     } catch (e) { toast(L('print_failed')); return; }
     setTimeout(() => window.print(), 60);
   }
+  /* Welcome-box update button (owner, v53): visible only while an
+     update is available (forced min_version or a waiting service
+     worker); the developer button then shrinks/shifts left and the
+     same-style আপডেট box sits on its right. Tap reuses the existing
+     update flow (update_link download, else SW skip-waiting/reload). */
+  function renderWelcomeUpdate() {
+    const btn = $('welcome-update-btn');
+    const row = document.querySelector('.welcome-actions');
+    if (!btn || !row) return;
+    const available = !!(state.welcomeUpdate.control || state.welcomeUpdate.sw);
+    btn.hidden = !available;
+    row.classList.toggle('has-update', available);
+  }
+  function onWelcomeUpdateTap() {
+    if (state.welcomeUpdate.worker) {
+      state.welcomeUpdate.worker.postMessage({ type: 'SKIP_WAITING' });
+    } else if (state.control && state.control.update_link) {
+      window.open(state.control.update_link, '_blank', 'noopener');
+    } else {
+      location.reload();
+    }
+  }
   /* ----- admin controls ----- */
   function applyControl() {
     const c = state.control;
@@ -9139,6 +9162,8 @@ if (typeof document !== 'undefined') {
        stale Android copy — neither may drive a web banner. Only the
        service-worker flow (soft) and min_version (force) apply here. */
     const { forced: forcedUpdate, needsUpdate } = evaluateWebUpdate(c);
+    state.welcomeUpdate.control = needsUpdate;
+    renderWelcomeUpdate();
     const updateMsg = L('update_available_msg');
     $('update-banner').hidden = !needsUpdate;
     $('manage-update').hidden = !needsUpdate;
@@ -9970,6 +9995,7 @@ if (typeof document !== 'undefined') {
     $('home-search-pill').addEventListener('click', () => { goto('search'); setTimeout(() => $('member-search').focus(), 60); });
     $('home-big-search').addEventListener('click', () => { goto('search'); setTimeout(() => $('member-search').focus(), 60); });
     $('welcome-dev-btn').addEventListener('click', openDeveloper);
+    $('welcome-update-btn').addEventListener('click', onWelcomeUpdateTap);
     const loginErrorDev = $('login-error-dev');
     if (loginErrorDev) loginErrorDev.addEventListener('click', openDeveloper);
     const loginDevBtn = $('login-dev-btn');
@@ -10321,6 +10347,9 @@ if (typeof document !== 'undefined') {
         let refreshing = false;
         const showSwBanner = (worker) => {
           if (!worker) return;
+          state.welcomeUpdate.sw = true;
+          state.welcomeUpdate.worker = worker;
+          renderWelcomeUpdate();
           $('sw-update-banner').hidden = false;
           toast(L('sw_toast'));
           $('sw-refresh-btn').onclick = () => worker.postMessage({ type: 'SKIP_WAITING' });

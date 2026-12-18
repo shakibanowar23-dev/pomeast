@@ -198,7 +198,15 @@ a{color:var(--indigo-fg)}
 .welcome-rotator .welcome-pane.is-next{display:none}
 .welcome-rotator.rotating .welcome-pane{position:absolute;top:0;left:0;right:0;will-change:transform}
 .welcome-rotator.rotating .welcome-pane.is-next{display:block}
-.welcome-actions{display:flex;justify-content:flex-end;margin-top:11px}
+.welcome-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:11px}
+/* Welcome update box (owner, v53): only while an update is available
+   the developer button shrinks/shifts left and a same-style small
+   আপডেট box appears on its right; otherwise exactly as before. */
+.welcome-actions.has-update{justify-content:space-between}
+.welcome-actions.has-update #welcome-dev-btn{flex:1;min-width:0}
+.welcome-update-btn{flex:none;min-width:96px;text-align:center}
+.welcome-update-btn[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.welcome-actions,.outline-cyan-btn{transition:none}}
 .outline-cyan-btn{
   background:rgba(56,189,248,.08);border:1px solid #2E7FA8;color:#4FC3F7;
   border-radius:999px;padding:8px 15px;font-size:13px;font-weight:600;transition:transform .15s var(--ease);
@@ -352,7 +360,7 @@ a{color:var(--indigo-fg)}
 #dialer-results{
   flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
 }
-#view-dialer .dialpad-panel{flex:none;margin-top:10px}
+#view-dialer .dialpad-panel{flex:none;margin-top:18px}
 @media (max-height:720px){
   #view-dialer .hero{padding:10px 14px 32px}
   .dialer-display{min-height:60px;padding:10px 14px}
@@ -375,6 +383,7 @@ a{color:var(--indigo-fg)}
 .dialer-digits{font-family:"Space Grotesk","Plus Jakarta Sans",sans-serif;font-size:25px;font-weight:700;letter-spacing:2px;color:var(--on-dark);text-align:left;word-break:break-all}
 .dialer-digits.placeholder{font-family:inherit;font-size:13.5px;font-weight:400;letter-spacing:0;color:var(--on-dark-muted)}
 .dialer-clear{background:none;border:none;color:var(--on-dark-muted);padding:6px;flex:none;display:inline-flex}
+.dialer-clear[hidden]{display:none!important}
 .match-hero{border-radius:22px}
 .match-badge{
   display:inline-flex;align-items:center;gap:5px;padding:2px 10px;border-radius:999px;color:#fff;
@@ -430,7 +439,7 @@ a{color:var(--indigo-fg)}
   transition:transform .12s var(--ease);
 }
 .call-circle:active{transform:scale(.9)}
-.idle-card{display:flex;align-items:flex-start;gap:13px;padding:17px 16px;overflow:visible}
+.idle-card{display:flex;align-items:flex-start;gap:13px;padding:20px 18px 26px;overflow:visible}
 .idle-card-icon{width:46px;height:46px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff}
 .idle-card-icon svg{width:24px;height:24px;display:block}
 .idle-card-text{flex:1;min-width:0}
@@ -444,7 +453,7 @@ a{color:var(--indigo-fg)}
 }
 .keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .keypad button{
-  height:57px;border-radius:14px;border:1px solid var(--keypad-border);
+  height:53px;border-radius:14px;border:1px solid var(--keypad-border);
   background:var(--keypad-btn-bg);color:var(--on-dark);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;
   transition:transform .1s var(--ease),background .15s;
