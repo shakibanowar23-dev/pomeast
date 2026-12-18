@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 53; /* kept in sync with sw.js CACHE_NAME 'pomeast-v53' */
+const WEB_VERSION = 54; /* kept in sync with sw.js CACHE_NAME 'pomeast-v54' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -3378,6 +3378,10 @@ owner_dashboard_title: 'Live Dashboard',
     maintenance_default: 'অ্যাপটি সাময়িকভাবে রক্ষণাবেক্ষণে আছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
     retry_btn: 'আবার চেষ্টা করুন',
     share_title: 'DMP ডিরেক্টরি', share_text: 'DMP ডিরেক্টরি অ্যাপ',
+    share_dialog_title: 'অ্যাপ শেয়ার করুন',
+    share_link_option: 'Link share করুন', share_link_sub: 'অ্যাপের web link পাঠান',
+    share_full_option: 'পুরো app share করুন', share_full_sub: 'পুরো অ্যাপের ডাউনলোড লিংক পাঠান',
+    apk_link_copied: 'অ্যাপ ডাউনলোডের লিংক কপি হয়েছে',
     link_copied: 'অ্যাপের লিংক কপি হয়েছে', copy_failed: 'কপি করা যায়নি', number_copied: 'নম্বর কপি হয়েছে',
     install_hint: 'ব্রাউজারের মেনু থেকে "Add to Home screen" / "Install app" বেছে নিন',
     data_load_failed: 'ডাটা লোড করা যায়নি। ইন্টারনেট সংযোগ দিয়ে আবার খুলুন।',
@@ -3708,6 +3712,10 @@ owner_dashboard_title: 'Live Dashboard',
     maintenance_default: 'The app is temporarily under maintenance. Please try again in a little while.',
     retry_btn: 'Try again',
     share_title: 'DMP Directory', share_text: 'DMP Directory app',
+    share_dialog_title: 'Share the app',
+    share_link_option: 'Share link', share_link_sub: 'Send the app web link',
+    share_full_option: 'Share full app', share_full_sub: 'Send the full app download link',
+    apk_link_copied: 'App download link copied',
     link_copied: 'App link copied', copy_failed: 'Could not copy', number_copied: 'Number copied',
     install_hint: 'Choose "Add to Home screen" / "Install app" from your browser menu',
     data_load_failed: 'Could not load data. Please open again with an internet connection.',
@@ -4238,6 +4246,28 @@ function unreadNotificationCount(list, readIds) {
   const read = new Set(readIds || []);
   return (list || []).filter((n) => !read.has(n.id)).length;
 }
+/* ----- app share options (owner request 2026-12-18) -----
+   Share icon opens exactly two options: link share (web link) and
+   full-app share. Web cannot hand over an APK file from the browser,
+   so full-app share on web sends the APK download link instead. */
+const SHARE_WEB_URL = 'https://shakibanowar23-dev.github.io/pomeast/';
+const SHARE_APK_URL = 'https://github.com/shakibanowar23-dev/pomeast/releases/latest/download/PomEast.apk';
+function buildSharePayload(kind, lang) {
+  const en = normalizeLang(lang) === 'en';
+  if (kind === 'full') {
+    return {
+      title: en ? 'DMP Directory' : 'DMP ডিরেক্টরি',
+      text: en ? 'DMP app — download the full app from this link:'
+               : 'DMP অ্যাপ — পুরো অ্যাপটি এই লিংক থেকে ডাউনলোড করুন:',
+      url: SHARE_APK_URL
+    };
+  }
+  return {
+    title: en ? 'DMP Directory' : 'DMP ডিরেক্টরি',
+    text: en ? 'DMP app:' : 'DMP অ্যাপ:',
+    url: SHARE_WEB_URL
+  };
+}
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
     SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, aiConfig,
@@ -4257,6 +4287,7 @@ if (typeof module !== 'undefined' && module.exports) {
     PROFILE_PHOTOS_KEY, PROFILE_PHOTO_MAX_PX, PROFILE_PHOTO_TARGET_BYTES,
     normalizeProfilePhotos, profilePhotoUrl, memberAvatarHtml,
     photoCropSize, dataUrlBytes, validatePhotoFile,
+    SHARE_WEB_URL, SHARE_APK_URL, buildSharePayload,
     PULL_REFRESH_THRESHOLD, pullRefreshDecision, nameSkeleton, whatsappNumber, headerCompactState, highlightMatch, MANUAL_QA, manualQaFor,
     matchStandbyEntries, analyzeStandbyInput, mergeStandbyPreview, textTokenHit };
 }
@@ -9426,7 +9457,7 @@ if (typeof document !== 'undefined') {
       const entry = dialogHistoryStack[i];
       if (!entry.closed && !entry.closing && !$(entry.id).hidden) { closeDialog(entry.id); return true; }
     }
-    const ids = ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay', 'install-guide-overlay'];
+    const ids = ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay', 'install-guide-overlay', 'share-overlay'];
     for (const id of ids) {
       if (!$(id).hidden) { closeDialog(id); return true; }
     }
@@ -9447,13 +9478,20 @@ if (typeof document !== 'undefined') {
     $('dev-copy').setAttribute('data-copy', phone);
     openDialog('dev-overlay');
   }
-  async function shareApp() {
-    const url = location.origin + location.pathname;
-    const data = { title: L('share_title'), text: L('share_text'), url };
+  async function sharePayload(data, copiedMsg) {
     if (navigator.share) {
       try { await navigator.share(data); return; } catch (e) { if (e && e.name === 'AbortError') return; }
     }
-    copyText(url, L('link_copied'));
+    copyText(data.text + ' ' + data.url, copiedMsg);
+  }
+  function openShareOptions() { openDialog('share-overlay'); }
+  function shareLinkOption() {
+    closeDialog('share-overlay');
+    sharePayload(buildSharePayload('link', state.lang), L('link_copied'));
+  }
+  function shareFullOption() {
+    closeDialog('share-overlay');
+    sharePayload(buildSharePayload('full', state.lang), L('apk_link_copied'));
   }
   /* ----- routing (hash-based, GitHub Pages safe) ----- */
   let pagerTimer = null;
@@ -9624,7 +9662,7 @@ if (typeof document !== 'undefined') {
     return !!t.closest('input, textarea, select, [data-key], .keypad, .dialpad-panel, .filter-row, .chips, .shift-chips, .recent-wrap, [data-no-swipe]');
   }
   function anyOverlayOpen() {
-    return ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog', 'install-guide-overlay'].some((id) => !$(id).hidden)
+    return ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog', 'install-guide-overlay', 'share-overlay'].some((id) => !$(id).hidden)
       || !$('lightbox').hidden || !$('maintenance-overlay').hidden;
   }
   function activeViewEl() { return $('view-' + state.view); }
@@ -9989,7 +10027,7 @@ if (typeof document !== 'undefined') {
     $('abedon-pdf').addEventListener('click', downloadAbedonPdf);
     $('abedon-jpg').addEventListener('click', downloadAbedonJpg);
     $('abedon-print').addEventListener('click', printAbedon);
-    $('share-btn').addEventListener('click', shareApp);
+    $('share-btn').addEventListener('click', openShareOptions);
     $('dev-avatar-btn').addEventListener('click', openDeveloper);
     $('help-btn').addEventListener('click', () => openDialog('faq-overlay'));
     $('home-search-pill').addEventListener('click', () => { goto('search'); setTimeout(() => $('member-search').focus(), 60); });
@@ -10172,6 +10210,8 @@ if (typeof document !== 'undefined') {
     window.addEventListener('popstate', handleDialogPopState);
     $('dev-copy').addEventListener('click', () => copyText($('dev-copy').getAttribute('data-copy') || '', L('number_copied')));
     $('welcome-close').addEventListener('click', () => closeDialog('welcome-overlay'));
+    $('share-link-btn').addEventListener('click', shareLinkOption);
+    $('share-full-btn').addEventListener('click', shareFullOption);
     renderManual();
     const faqSearch = $('faq-search');
     if (faqSearch) faqSearch.addEventListener('input', () => renderManual(faqSearch.value));
@@ -10261,7 +10301,7 @@ if (typeof document !== 'undefined') {
     $('tile-sync').addEventListener('click', () => syncNow(true));
     $('tile-guide').addEventListener('click', () => openDialog('faq-overlay'));
     $('tile-developer').addEventListener('click', openDeveloper);
-    $('tile-share').addEventListener('click', shareApp);
+    $('tile-share').addEventListener('click', openShareOptions);
     $('tile-welcome').addEventListener('click', () => openDialog('welcome-overlay'));
     $('maintenance-retry').addEventListener('click', () => syncNow(true));
     $('notice-dismiss').addEventListener('click', () => {

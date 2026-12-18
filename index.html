@@ -969,6 +969,23 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
   </div>
 </div>
 
+<!-- Share options: link share / full app share -->
+<div id="share-overlay" class="overlay" hidden>
+  <div class="dialog-card share-dialog" role="dialog" aria-modal="true" aria-labelledby="share-dialog-title">
+    <h2 id="share-dialog-title" data-i18n="share_dialog_title">Share the app</h2>
+    <div class="share-options">
+      <button id="share-link-btn" class="share-option" type="button">
+        <span class="share-option-icon grad-cyan"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M3.9 12a5 5 0 0 1 5-5h4v2h-4a3 3 0 1 0 0 6h4v2h-4a5 5 0 0 1-5-5zm7-1h6v2h-6v-2zm4-6h-4V3h4a5 5 0 1 1 0 10h-4v-2h4a3 3 0 1 0 0-6z"/></svg></span>
+        <span class="share-option-text"><span class="share-option-title" data-i18n="share_link_option">Share link</span><span class="share-option-sub" data-i18n="share_link_sub">Send the app web link</span></span>
+      </button>
+      <button id="share-full-btn" class="share-option" type="button">
+        <span class="share-option-icon grad-indigo"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg></span>
+        <span class="share-option-text"><span class="share-option-title" data-i18n="share_full_option">Share full app</span><span class="share-option-sub" data-i18n="share_full_sub">Send the full app download link</span></span>
+      </button>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast" role="status" hidden></div>
 
 <!-- Print area: filled with the rendered A4 letter image just before printing -->
