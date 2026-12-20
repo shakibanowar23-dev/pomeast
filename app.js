@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 57; /* kept in sync with sw.js CACHE_NAME 'pomeast-v57' */
+const WEB_VERSION = 58; /* kept in sync with sw.js CACHE_NAME 'pomeast-v58' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -1241,7 +1241,8 @@ function normalizeProfilePhotos(raw) {
   const put = (brush, url, updatedAt) => {
     const b = digitsOnly(brush || '').replace(/^0+/, '');
     const u = String(url || '').trim();
-    if (b && /^https:\/\//.test(u)) {
+    if (b && (/^https:\/\//.test(u) ||
+        /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(u))) {
       out[b] = { url: u, updatedAt: String(updatedAt || '') };
     }
   };
@@ -1956,13 +1957,55 @@ function extractBrushCodes(text) {
 }
 function standbyCompanyLabel(comp) {
   const c = String(comp || '').trim();
-  if (c.startsWith('এ')) return 'A- Company';
-  if (c.startsWith('বি')) return 'B- Company';
-  if (c.startsWith('সি')) return 'C- Company';
-  if (c.startsWith('ডি')) return 'D- Company';
-  if (c.startsWith('ই')) return 'E- Company';
+  if (!c) return '';
+  const bn = { 'এ': 'A', 'বি': 'B', 'সি': 'C', 'ডি': 'D', 'ই': 'E',
+    'এফ': 'F', 'জি': 'G', 'এইচ': 'H' };
+  for (const k of Object.keys(bn)) {
+    if (c === k || c.startsWith(k + ' ') || c.startsWith(k + 'কোম্পানি') ||
+        c.startsWith('‘' + k + '’') || c.startsWith("'" + k + "'")) {
+      return bn[k] + '- Company';
+    }
+  }
   if (c.startsWith('হেড')) return 'HQ- Company';
+  const en = c.match(/^['‘]?([A-Za-z])['’]?[\s-]*(company|কোম্পানি)/i) ||
+    c.match(/^([A-Za-z])$/);
+  if (en) return en[1].toUpperCase() + '- Company';
+  if (/hq|head\s*quarter/i.test(c)) return 'HQ- Company';
   return c;
+}
+/* Owner's WhatsApp serial format (2026-12-20), used identically
+   for preview, copy and share:
+     1. এসআই(সঃ)/37356 মোঃ সেলিম রেজা -
+     01731505729 ( C- Company )
+   English digits, company letter in English, extra numbers each
+   on their own line, no number -> company line only. */
+function standbyEntryBody(member, brushDigits) {
+  if (!member) return brushDigits + ' — (তালিকায় পাওয়া যায়নি)';
+  const rank = String(member.rank || 'কং').trim() || 'কং';
+  const brush = digitsOnly(member.brush) || digitsOnly(brushDigits);
+  const head = rank + (brush ? '/' + brush : '') + ' ' +
+    String(member.fullName || '').trim();
+  const phones = (member.phones || []).map((ph) => digitsOnly(ph))
+    .filter(Boolean);
+  const label = standbyCompanyLabel(member.comp);
+  const compPart = label ? '( ' + label + ' )' : '';
+  if (!phones.length && !compPart) return head.trim();
+  const lines = [head.trim() + ' -'];
+  if (phones.length) {
+    phones.forEach((ph, i) => {
+      const last = i === phones.length - 1;
+      lines.push(ph + (last
+        ? (compPart ? ' ' + compPart : '')
+        : ','));
+    });
+  } else {
+    lines.push(compPart);
+  }
+  return lines.join('\n');
+}
+function formatStandbyText(title, entries) {
+  const head = String(title || 'স্ট্যান্ডবাই লিস্ট').trim();
+  return head + '\n\n' + (entries || []).join('\n\n');
 }
 function generateStandbyList(codes, members) {
   const byBrush = new Map();
@@ -1972,9 +2015,7 @@ function generateStandbyList(codes, members) {
   }
   return (codes || []).map((brushDigits, index) => {
     const member = byBrush.get(brushDigits) || null;
-    const formattedLineWithoutNumber = member
-      ? `${member.rank || ''}/${brushDigits} ${member.fullName || ''} — ${standbyCompanyLabel(member.comp)} ( ${member.phones.join(', ')})`
-      : `${brushDigits} — (তালিকায় পাওয়া যায়নি)`;
+    const formattedLineWithoutNumber = standbyEntryBody(member, brushDigits);
     return {
       orderOneBased: index + 1, brushDigits, member, formattedLineWithoutNumber,
       fullCopyLine: `${index + 1}. ${formattedLineWithoutNumber}`
@@ -2016,20 +2057,12 @@ function standbyMemberByBrush(members) {
 }
 function formatStandbyListText(list, members) {
   const byBrush = standbyMemberByBrush(members);
-  const lines = [String((list && list.title) || 'স্ট্যান্ডবাই লিস্ট').trim()];
-  if (list && list.date) lines.push('তারিখ: ' + toBnDigits(list.date));
-  ((list && list.brushes) || []).forEach((brush, i) => {
+  const entries = ((list && list.brushes) || []).map((brush, i) => {
     const m = byBrush.get(brushKey(brush));
-    const serial = toBnDigits(i + 1) + '. ';
-    if (m) {
-      const phone = (m.phones || [])[0] || '';
-      lines.push(serial + 'কং/' + toBnDigits(brushKey(brush)) + ' ' + (m.fullName || '') +
-        (phone ? ' — ' + toBnDigits(phone) : ''));
-    } else {
-      lines.push(serial + 'কং/' + toBnDigits(brushKey(brush)));
-    }
+    return (i + 1) + '. ' + standbyEntryBody(m, brushKey(brush));
   });
-  return lines.join('\n');
+  return formatStandbyText(
+    String((list && list.title) || 'স্ট্যান্ডবাই লিস্ট').trim(), entries);
 }
 function standbyWhatsAppLink(list, members) {
   return 'https://wa.me/?text=' + encodeURIComponent(formatStandbyListText(list, members));
@@ -3957,6 +3990,7 @@ owner_dashboard_title: 'Live Dashboard',
     profile_photo_removed: 'প্রোফাইল ছবি মুছে ফেলা হয়েছে।',
     profile_photo_failed: 'ছবি পাঠানো যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।',
     profile_photo_not_live: 'ছবি আপলোড এখনো চালু হয়নি। একটু পরে আবার চেষ্টা করুন।',
+    profile_photo_offline: 'ইন্টারনেট নেই। ইন্টারনেট চালু করে আবার ছবি দিন।',
     photo_wrong_type: 'এটা ছবির ফাইল নয়। একটি ছবি বেছে নিন।',
     photo_too_large: 'ছবিটা অনেক বড়। ছোট একটি ছবি বেছে নিন।',
     profile_info_lock: 'নাম, নম্বরসহ তথ্য নিজে বদলানো যাবে না।',
@@ -4296,6 +4330,7 @@ owner_dashboard_title: 'Live Dashboard',
     profile_photo_removed: 'Profile photo removed.',
     profile_photo_failed: 'Photo could not be sent. Check internet and try again.',
     profile_photo_not_live: 'Photo upload is not live yet. Please try again a little later.',
+    profile_photo_offline: 'No internet. Turn internet on and add the photo again.',
     photo_wrong_type: 'That is not an image file. Please choose a photo.',
     photo_too_large: 'That photo is too large. Please choose a smaller photo.',
     profile_info_lock: 'Name, numbers and other information cannot be changed by yourself.',
@@ -4778,7 +4813,7 @@ function buildSharePayload(kind, lang) {
   };
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
     SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, aiConfig,
     romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
     normalizeBloodValue, normalizeCompanyValue, companyMatches,
@@ -5856,14 +5891,32 @@ if (typeof document !== 'undefined') {
     } catch (e) { return { ok: false, error: 'network' }; }
   }
   function profilePhotoErrorText(data) {
+    if (data && data.error === 'offline') {
+      return L('profile_photo_offline');
+    }
     if (data && (data.error === 'bad_action' ||
         data.error === 'not_connected')) {
       return L('profile_photo_not_live');
+    }
+    if (data && data.error === 'unavailable') {
+      return L('profile_photo_failed');
     }
     if (data && data.message_bn && state.lang === 'bn') {
       return String(data.message_bn);
     }
     return L('profile_photo_failed');
+  }
+  /* Server checks the mobile against the member's recorded
+     phones; the login mobile need not be the member's own, so
+     send a recorded phone when we have one. */
+  function profilePhotoMobile() {
+    const me = ownMember();
+    const phones = (me && me.phones) || [];
+    for (const ph of phones) {
+      const d = digitsOnly(ph);
+      if (d) return d;
+    }
+    return digitsOnly((state.session && state.session.number) || '');
   }
   async function confirmProfilePhoto() {
     const sess = state.session;
@@ -5876,7 +5929,7 @@ if (typeof document !== 'undefined') {
     const data = await profilePhotoRequest({
       action: 'profile_photo_set',
       brush: digitsOnly(sess.brush),
-      mobile: digitsOnly(sess.number || ''),
+      mobile: profilePhotoMobile(),
       image: dataUrl
     });
     state.photoUpload.busy = false;
@@ -5904,7 +5957,7 @@ if (typeof document !== 'undefined') {
           k: OWNER_ADMIN_KEY, n: sess.number }
       : { action: 'profile_photo_remove',
           brush: digitsOnly(sess.brush),
-          mobile: digitsOnly(sess.number || '') };
+          mobile: profilePhotoMobile() };
     const data = await profilePhotoRequest(body);
     if (data && data.ok) {
       const brush = digitsOnly(targetBrush || sess.brush).replace(/^0+/, '');
@@ -7287,8 +7340,8 @@ if (typeof document !== 'undefined') {
   }
   /* ----- standby ----- */
   function standbyHeaderText() {
-    const label = state.standbyShift === 'night' ? 'Night Standby' : 'Day Standby';
-    return label + ' ' + String(state.standbyNumber).padStart(2, '0');
+    const label = state.standbyShift === 'night' ? 'NIGHT STANDBY' : 'DAY STANDBY';
+    return label + ' - ' + String(state.standbyNumber).padStart(2, '0');
   }
   function renderStandby() {
     renderStandbySelected();
@@ -7310,11 +7363,11 @@ if (typeof document !== 'undefined') {
       const pair = pairs[i % pairs.length];
       const missing = !r.member;
       const addBtn = missing ? `<button type="button" class="add-missing-btn" data-missing="${esc(r.brushDigits)}">${L('add_missing')}</button>` : '';
-      return `<div class="standby-row${missing ? ' missing' : ''}"><span class="standby-serial" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(D(r.orderOneBased))}</span><span class="standby-line">${esc(r.formattedLineWithoutNumber)}</span>${addBtn}</div>`;
+      return `<div class="standby-row${missing ? ' missing' : ''}"><span class="standby-serial" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(D(r.orderOneBased))}</span><span class="standby-line">${esc(r.formattedLineWithoutNumber).replace(/\n/g, '<br>')}</span>${addBtn}</div>`;
     }).join('');
     box.innerHTML = `<div class="standby-header-card"><div class="standby-header-text"><h3>${esc(standbyHeaderText())}</h3><p>${L('standby_people', { n: D(state.standbyResults.length) })}</p></div><button type="button" class="copy-all-btn" id="standby-copy-all">${copySvg}${esc(L('copy_list', { h: standbyHeaderText(), n: D(state.standbyResults.length) }))}</button></div>${rows}`;
     $('standby-copy-all').addEventListener('click', () => {
-      const text = standbyHeaderText() + '\n' + state.standbyResults.map((r) => r.fullCopyLine).join('\n');
+      const text = formatStandbyText(standbyHeaderText(), state.standbyResults.map((r) => r.fullCopyLine));
       copyText(text, L('list_copied'));
     });
     box.querySelectorAll('[data-missing]').forEach((b) => {
@@ -7524,9 +7577,8 @@ if (typeof document !== 'undefined') {
         return '<div class="standby-row"><span class="standby-serial">' + esc(D(i + 1)) + '</span>' +
           (m ? memberAvatar(m) : '') +
           '<button type="button" class="standby-member-btn" data-standby-profile="' + esc(brush) + '">' +
-            '<span class="standby-line">' + esc(L('session_rank_brush', { brush: D(brush) })) +
-            (m ? ' ' + esc(m.fullName || '') : '') +
-            (phone ? '<br><span class="info-muted">' + esc(D(phone)) + '</span>' : '') + '</span>' +
+            '<span class="standby-line">' +
+            esc(standbyEntryBody(m, brush)).replace(/\n/g, '<br>') + '</span>' +
           '</button>' +
           (m ? copyInfoChip(formatMemberCopyInfo(m)) : '') +
           (phone ? '<a class="mini-chip call" href="tel:' + esc(phone) + '">' + callSvg + esc(L('call')) + '</a>' : '') +
