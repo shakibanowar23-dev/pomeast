@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 54; /* kept in sync with sw.js CACHE_NAME 'pomeast-v54' */
+const WEB_VERSION = 55; /* kept in sync with sw.js CACHE_NAME 'pomeast-v55' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
@@ -1346,8 +1346,8 @@ const MANUAL_QA = [
     a: ['এক বাক্সে কং নম্বর কমা দিয়ে বা এক লাইনে একজন করে লিখুন। নাম-নম্বর মেশানো এলোমেলো লেখা পেস্ট করলেও অ্যাপ বুঝে সাজিয়ে দেবে। তারপর দিন/রাত বেছে তালিকা তৈরি করুন, Save করুন, WhatsApp-এ শেয়ার করুন।',
         'Write brush numbers with commas or one per line in the one box. Messy pasted name+number text is understood too. Then create, Save, and share on WhatsApp.'] },
   { q: ['আবেদন কিভাবে করবো?', 'How do I make an application?'],
-    a: ['আবেদন অংশে পছন্দের আবেদন বেছে তথ্য পূরণ করুন, তারপর PDF/JPG/প্রিন্ট করুন।',
-        'Pick an application, fill in your details, then PDF/JPG/print.'] },
+    a: ['আবেদন অংশে পছন্দের আবেদন (রেশন, দাড়ি, ছুটি, গরহাজির/অতিবাস হাজির…) বেছে তথ্য পূরণ করুন, তারপর PDF/JPG/প্রিন্ট করুন।',
+        'Pick an application (ration, beard, leave, গরহাজির/অতিবাস হাজির…), fill in your details, then PDF/JPG/print.'] },
   { q: ['AI আবেদন কি?', 'What is AI Application?'],
     a: ['আবেদন অংশে AI আবেদন বেছে সহজ কথায় কারণ লিখুন — AI সুন্দর ভাষায় আবেদন লিখে দেবে। লেখা বদলে নিতে পারবেন, তারপর PDF/JPG/প্রিন্ট।',
         'Choose AI Application, write your reason in simple words, and AI drafts it formally. Edit it, then PDF/JPG/print.'] },
@@ -2246,9 +2246,23 @@ const APPLICATIONS_FALLBACK = [
     body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank}/{brush} {name}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আগামী {fromDate} হইতে {toDate} পর্যন্ত মোট {days} ({daysWord}) দিনের অর্জিত ছুটি আমার একান্ত প্রয়োজন। আমার প্রাপ্য অর্জিত ছুটির পরিমাণ {dueEL} দিন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে উক্ত {days} ({daysWord}) দিনের অর্জিত ছুটি মঞ্জুর করিতে মর্জি হয়।',
     attachments: [],
     extra: 'ছুটিকালীন ঠিকানা: {leaveAddress}\nছুটিকালীন মোবাইল: {leaveMobile}'
+  },
+  {
+    /* Owner photo 2026-12-20: গরহাজির/অতিবাস হতে হাজির — exact paper
+       format incl. মাধ্যম line (only this application), date at the
+       bottom-left and the বিনীত signature block from the photo.
+       Built-in only for now: getApplicationTemplates() appends it
+       when the Sheet list does not carry it yet. */
+    id: 'gorhajir-hazir', title: 'গরহাজির/অতিবাস হতে হাজিরের আবেদন',
+    subject: '{absenceType} হতে হাজির হওয়ার আবেদন প্রসঙ্গে।',
+    body: 'জনাব,\n\nযথাবিহীত সম্মান প্রদর্শন পূর্বক বিনীত নিবেদন এই যে, আমি কনস্টেবল/কং/{brush} {name} (বিপি:- {bp}) আপনার অধিনস্থ একজন পুলিশ কর্মচারী। আমি পিওএম-পূর্ব বিভাগের "{companyShort}" কোম্পানিতে কর্মরত থাকা অবস্থায় {absenceReason}জনিত সমস্যার কারণে গত {fromDate} হতে {toDate} তারিখ পর্যন্ত মোট {days} ({daysWord}) দিন কর্মস্থলে {absenceType} ছিলাম। অদ্য {joinDate}খ্রিঃ তারিখ {dayPart} {joinTime} ঘটিকায় অত্র বিভাগের রিজার্ভ অফিসে আসিয়া আবেদনমূলে {absenceType} হতে হাজির হইলাম।\n\nঅতএব, জনাবের নিকট আমার আকুল আবেদন এই যে, আমি যাহাতে {absenceType} হতে হাজির হইতে পারি তাহার সু-ব্যবস্থা দানে আপনার সদয় মর্জি কামনা করছি।',
+    attachments: [], extra: ''
   }
 ];
-/* AI আবেদন (web v51): a synthetic template living beside the five
+const HAZIR_APP_ID = 'gorhajir-hazir';
+const HAZIR_BORABOR = ['উপ-পুলিশ কমিশনার (পিওএম-পূর্ব)', 'ঢাকা মেট্রোপলিটন পুলিশ, ঢাকা।'];
+const HAZIR_MEDIUM_LINE = 'মাধ্যমঃ- যথাযথ কর্তৃপক্ষ।';
+/* AI আবেদন (web v51): a synthetic template living beside the Sheet
    Sheet applications. It reuses the same form/preview/PDF flow; the
    subject/body come from the ai_application server action and stay
    fully editable. Never written to the Sheet. */
@@ -2261,14 +2275,16 @@ const APPLICATION_SUBTITLES_EN = {
   'strir-ration': 'Family ration including wife',
   'dari-onumoti': 'Permission to keep a beard',
   'noimittik-chuti': 'Casual leave & leaving station',
-  'orjito-chuti': 'Earned leave approval'
+  'orjito-chuti': 'Earned leave approval',
+  'gorhajir-hazir': 'Reporting back after absence/overstay'
 };
 const APPLICATION_SUBTITLES = {
   'ration-uttolon': 'বকেয়া মাসের রেশন তোলার অনুমতি',
   'strir-ration': 'স্ত্রীসহ পারিবারিক রেশন বরাদ্দ',
   'dari-onumoti': 'ধর্মীয় কারণে দাড়ি রাখার অনুমতি',
   'noimittik-chuti': 'নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগ',
-  'orjito-chuti': 'অর্জিত ছুটি মঞ্জুরের আবেদন'
+  'orjito-chuti': 'অর্জিত ছুটি মঞ্জুরের আবেদন',
+  'gorhajir-hazir': 'গরহাজির/অতিবাস শেষে হাজির হওয়া'
 };
 /* Per-application extra form fields (common applicant + বরাবর fields are shared). */
 const APPLICATION_FIELDS = {
@@ -2303,12 +2319,45 @@ const APPLICATION_FIELDS = {
     { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', labelEn: 'Address during leave', type: 'text', def: '', wide: true },
     { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', labelEn: 'Mobile during leave', type: 'tel', def: '' },
     { key: 'dueEL', label: 'প্রাপ্য অর্জিত ছুটির পরিমাণ (দিন)', labelEn: 'Earned leave due (days)', type: 'number', def: '' }
+  ],
+  'gorhajir-hazir': [
+    { key: 'absenceType', label: 'গরহাজির নাকি অতিবাস', labelEn: 'Absence or overstay', type: 'choice', def: 'গরহাজির', wide: true,
+      options: [{ value: 'গরহাজির', label: 'গরহাজির', labelEn: 'Absence (গরহাজির)' }, { value: 'অতিবাস', label: 'অতিবাস', labelEn: 'Overstay (অতিবাস)' }] },
+    { key: 'absenceReasonType', label: 'কারণের ধরন', labelEn: 'Reason type', type: 'choice', def: 'পারিবারিক', wide: true,
+      options: [{ value: 'পারিবারিক', label: 'পারিবারিক', labelEn: 'Family' }, { value: 'শারীরিক', label: 'শারীরিক', labelEn: 'Physical' }, { value: 'চিকিৎসা', label: 'চিকিৎসা', labelEn: 'Medical' }, { value: 'অন্যান্য', label: 'অন্যান্য', labelEn: 'Other' }] },
+    { key: 'absenceReasonOther', label: 'অন্যান্য কারণ লিখুন', labelEn: 'Write the other reason', type: 'text', def: '', wide: true },
+    { key: 'fromDate', label: 'শুরুর তারিখ', labelEn: 'Absence start date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'toDate', label: 'শেষের তারিখ', labelEn: 'Absence end date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'joinDate', label: 'হাজিরের তারিখ', labelEn: 'Reporting date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'dayPart', label: 'সকাল/বিকাল', labelEn: 'Morning/Afternoon', type: 'choice', def: 'সকাল',
+      options: [{ value: 'সকাল', label: 'সকাল', labelEn: 'Morning' }, { value: 'বিকাল', label: 'বিকাল', labelEn: 'Afternoon' }] },
+    { key: 'joinTime', label: 'সময় (ঘটিকা)', labelEn: 'Time', type: 'text', def: '', placeholder: 'যেমন: ৯:০০', placeholderEn: 'e.g. 9:00' }
   ]
 };
 const BN_MONTH_NAMES = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
 function formatDateDMY(d) {
   const p = (n) => String(n).padStart(2, '0');
   return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear();
+}
+function parseDateDMY(text) {
+  const m = String(text == null ? '' : text).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+  if (d.getFullYear() !== Number(m[3]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[1])) return null;
+  return d;
+}
+/* Inclusive day count, matching the leave applications
+   (to = from + days - 1 there, so both end dates count). */
+function absenceDays(fromText, toText) {
+  const from = parseDateDMY(normalizeDigits(fromText || ''));
+  const to = parseDateDMY(normalizeDigits(toText || ''));
+  if (!from || !to) return null;
+  const diff = Math.round((to - from) / 86400000);
+  return diff >= 0 ? diff + 1 : null;
+}
+function companyShortName(company) {
+  const c = String(company == null ? '' : company).trim();
+  return c.replace(/\s*কোম্পানি\s*$/, '').trim();
 }
 function defaultApplicationFields(appId, today) {
   const now = today instanceof Date ? today : new Date();
@@ -2324,6 +2373,15 @@ function defaultApplicationFields(appId, today) {
     const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days - 1);
     out.fromDate = formatDateDMY(from);
     out.toDate = formatDateDMY(to);
+  }
+  if (appId === HAZIR_APP_ID) {
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    out.fromDate = formatDateDMY(yesterday);
+    out.toDate = formatDateDMY(yesterday);
+    out.joinDate = formatDateDMY(now);
+    out.dayPart = now.getHours() >= 12 ? 'বিকাল' : 'সকাল';
+    const h12 = now.getHours() % 12 === 0 ? 12 : now.getHours() % 12;
+    out.joinTime = h12 + ':' + String(now.getMinutes()).padStart(2, '0');
   }
   return out;
 }
@@ -2344,22 +2402,45 @@ function mapApplications(objects) {
   }
   return out;
 }
-const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'mobile', 'date', 'months', 'monthsWord', 'fromMonth', 'arrearsMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL', 'rationId'];
+/* The গরহাজির/অতিবাস হাজির application ships built-in (owner photo
+   2026-12-20) until/unless the Sheet applications tab carries it;
+   a Sheet copy with the same id wins. */
+function mergeApplicationTemplates(list) {
+  const base = Array.isArray(list) && list.length ? list.slice() : APPLICATIONS_FALLBACK.slice();
+  if (!base.some((t) => t.id === HAZIR_APP_ID)) {
+    const hazir = APPLICATIONS_FALLBACK.find((t) => t.id === HAZIR_APP_ID);
+    if (hazir) base.push(hazir);
+  }
+  return base;
+}
+const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'companyShort', 'mobile', 'date', 'months', 'monthsWord', 'fromMonth', 'arrearsMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL', 'rationId', 'absenceType', 'absenceReason', 'joinDate', 'dayPart', 'joinTime'];
 function buildTemplateValues(fields) {
   const f = fields || {};
   const get = (k) => String(f[k] == null ? '' : f[k]).trim();
+  /* গরহাজির/অতিবাস হাজির: total days auto-counted from the two dates
+     (inclusive, like the leave applications); the chosen word and
+     reason flow into subject/body. */
+  const isHazir = get('absenceType') !== '';
+  const hazirDays = isHazir ? absenceDays(get('fromDate'), get('toDate')) : null;
+  const daysValue = isHazir ? (hazirDays == null ? '' : String(hazirDays)) : get('days');
+  const reasonType = get('absenceReasonType');
+  const absenceReason = reasonType === 'অন্যান্য' && get('absenceReasonOther')
+    ? get('absenceReasonOther') : reasonType;
   return {
     name: get('name'), rank: get('rank'), brush: bnNum(get('brush')), bp: bnNum(get('bp')),
-    company: get('company'), mobile: bnNum(get('mobile')), date: bnNum(get('date')),
+    company: get('company'), companyShort: companyShortName(get('company')) || '......',
+    mobile: bnNum(get('mobile')), date: bnNum(get('date')),
     months: bnNum(get('months')), monthsWord: bnNumberWords(get('months')),
     fromMonth: bnNum(get('fromMonth') || get('arrearsMonth')), arrearsMonth: bnNum(get('arrearsMonth')), reason: get('reason'),
     wifeName: get('wifeName'), marriageDate: bnNum(get('marriageDate')),
     members: bnNum(get('members')),
-    days: bnNum(get('days')), daysWord: bnNumberWords(get('days')),
+    days: bnNum(daysValue), daysWord: bnNumberWords(daysValue),
     fromDate: bnNum(get('fromDate')), toDate: bnNum(get('toDate')),
     leaveAddress: get('leaveAddress'), leaveMobile: bnNum(get('leaveMobile')),
     usedCL: bnNum(get('usedCL')), dueCL: bnNum(get('dueCL')),
-    dutyName: get('dutyName'), dueEL: bnNum(get('dueEL')), rationId: bnNum(get('rationId'))
+    dutyName: get('dutyName'), dueEL: bnNum(get('dueEL')), rationId: bnNum(get('rationId')),
+    absenceType: get('absenceType') || 'গরহাজির', absenceReason,
+    joinDate: bnNum(get('joinDate')), dayPart: get('dayPart') || 'সকাল', joinTime: bnNum(get('joinTime'))
   };
 }
 /* Blank BP / company must never leave broken fragments in a letter:
@@ -2370,6 +2451,7 @@ function cleanupLetterText(text, values) {
   if (!String(v.bp == null ? '' : v.bp).trim()) {
     out = out.replace(/বিপি নং-\s*,\s*/g, '');
     out = out.replace(/,?\s*বিপি নং-\s*/g, '');
+    out = out.replace(/\s*\(বিপি:-\s*\)/g, '');
   }
   if (!String(v.rationId == null ? '' : v.rationId).trim()) {
     /* Sheet template may carry a রেশন আইডি line with a blank value:
@@ -2403,6 +2485,7 @@ function buildLetterModel(template, fields, overrides) {
   const subject = ov.subject != null ? String(ov.subject).trim() : substituteTemplate(template.subject, values).trim();
   const bodyText = ov.body != null ? String(ov.body) : substituteTemplate(template.body, values);
   const dateText = bnNum(f.date) || toBnDigits(formatDateDMY(new Date()));
+  const isHazir = template.id === HAZIR_APP_ID;
   const borabor = [f.borabor1, f.borabor2, f.borabor3].map((s) => String(s == null ? '' : s).trim()).filter(Boolean);
   const signatureLines = [];
   const rankBrush = digitsOnly(f.brush)
@@ -2422,11 +2505,29 @@ function buildLetterModel(template, fields, overrides) {
     }
   }
   const company = String(f.company || '').trim();
-  signatureLines.push(company ? company + ', পিওএম (পূর্ব), ডেমরা, ঢাকা।' : 'পিওএম (পূর্ব), ডেমরা, ঢাকা।');
-  if (digitsOnly(f.mobile)) signatureLines.push('মোবাইল: ' + bnNum(f.mobile));
+  if (isHazir) {
+    /* Photo signature block, replacing the standard one:
+       কনস্টেবল/নম্বর, (নাম), বিপি নং, "কোম্পানি" কোম্পানি,
+       পিওএম-পূর্ব বিভাগ, ঢাকা মেট্রোপলিটন পুলিশ, ঢাকা।। */
+    signatureLines.length = 0;
+    signatureLines.push('কনস্টেবল/' + (bnNum(f.brush) || '......'));
+    if (String(f.name || '').trim()) signatureLines.push('(' + String(f.name).trim() + ')');
+    if (digitsOnly(f.bp)) signatureLines.push('বিপি নং ' + bnNum(f.bp));
+    signatureLines.push('"' + (companyShortName(company) || '......') + '" কোম্পানি');
+    signatureLines.push('পিওএম-পূর্ব বিভাগ');
+    signatureLines.push('ঢাকা মেট্রোপলিটন পুলিশ, ঢাকা।।');
+  } else {
+    signatureLines.push(company ? company + ', পিওএম (পূর্ব), ডেমরা, ঢাকা।' : 'পিওএম (পূর্ব), ডেমরা, ঢাকা।');
+    if (digitsOnly(f.mobile)) signatureLines.push('মোবাইল: ' + bnNum(f.mobile));
+  }
   return {
-    dateLine: 'তারিখ: ' + dateText + (dateText.includes('খ্রি') ? '' : ' খ্রিঃ'),
-    boraborLines: borabor.length ? borabor : DEFAULT_BORABOR.slice(),
+    dateLine: isHazir
+      ? 'তারিখঃ ' + dateText + (dateText.includes('খ্রি') ? '।' : 'খ্রিঃ।')
+      : 'তারিখ: ' + dateText + (dateText.includes('খ্রি') ? '' : ' খ্রিঃ'),
+    dateAtBottom: isHazir,
+    mediumLine: isHazir ? HAZIR_MEDIUM_LINE : '',
+    hazirSignature: isHazir,
+    boraborLines: borabor.length ? borabor : (isHazir ? HAZIR_BORABOR.slice() : DEFAULT_BORABOR.slice()),
     subject,
     paragraphs: splitParagraphs(bodyText),
     attachments: (template.attachments || []).map((a) => substituteTemplate(a, values)).filter(Boolean),
@@ -4269,7 +4370,7 @@ function buildSharePayload(kind, lang) {
   };
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, APPLICATION_SUBTITLES, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, defaultApplicationFields, mapApplications, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
     SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, aiConfig,
     romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
     normalizeBloodValue, normalizeCompanyValue, companyMatches,
@@ -7089,8 +7190,7 @@ if (typeof document !== 'undefined') {
   const ABEDON_DOC_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>';
   const ABEDON_ARROW = '<svg class="ab-list-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>';
   function getApplicationTemplates() {
-    const t = state.abedon.templates;
-    return Array.isArray(t) && t.length ? t : APPLICATIONS_FALLBACK;
+    return mergeApplicationTemplates(state.abedon.templates);
   }
   function currentTemplate() {
     if (state.abedon.currentId === AI_APPLICATION_TEMPLATE.id) {
@@ -8619,6 +8719,13 @@ if (typeof document !== 'undefined') {
   function saveApplicant(fields) {
     const keep = {};
     ['name', 'rank', 'brush', 'bp', 'rationId', 'company', 'mobile', 'borabor1', 'borabor2', 'borabor3'].forEach((k) => { keep[k] = fields[k] || ''; });
+    /* The হাজির photo বরাবর block is per-application: never let it
+       overwrite the shared applicant borabor other letters use. */
+    const tpl = currentTemplate();
+    if (tpl && tpl.id === HAZIR_APP_ID) {
+      const prev = readApplicant();
+      ['borabor1', 'borabor2', 'borabor3'].forEach((k) => { keep[k] = prev[k] || ''; });
+    }
     try { localStorage.setItem(APPLICANT_KEY, JSON.stringify(keep)); } catch (e) {}
   }
   function readAppEdits() {
@@ -8640,7 +8747,19 @@ if (typeof document !== 'undefined') {
     const phText = state.lang === 'en' && f.placeholderEn ? f.placeholderEn : f.placeholder;
     const ph = phText ? ` placeholder="${esc(phText)}"` : '';
     const mode = f.type === 'number' || f.type === 'tel' ? ' inputmode="numeric"' : '';
-    return `<div class="ab-field${f.wide ? ' wide' : ''}"><label for="ab-f-${f.key}">${esc(fieldLabel(f))}</label><input id="ab-f-${f.key}" class="ab-input" type="${f.type || 'text'}" data-ab-field="${f.key}" value="${esc(value == null ? '' : value)}"${ph}${mode} autocomplete="off"></div>`;
+    if (f.type === 'choice' && Array.isArray(f.options)) {
+      const opts = f.options.map((o) =>
+        `<option value="${esc(o.value)}"${o.value === value ? ' selected' : ''}>${esc(state.lang === 'en' && o.labelEn ? o.labelEn : o.label)}</option>`).join('');
+      return `<div class="ab-field${f.wide ? ' wide' : ''}" data-ab-wrap="${f.key}"><label for="ab-f-${f.key}">${esc(fieldLabel(f))}</label><select id="ab-f-${f.key}" class="ab-input ab-select" data-ab-field="${f.key}">${opts}</select></div>`;
+    }
+    return `<div class="ab-field${f.wide ? ' wide' : ''}" data-ab-wrap="${f.key}"><label for="ab-f-${f.key}">${esc(fieldLabel(f))}</label><input id="ab-f-${f.key}" class="ab-input" type="${f.type || 'text'}" data-ab-field="${f.key}" value="${esc(value == null ? '' : value)}"${ph}${mode} autocomplete="off"></div>`;
+  }
+  /* অন্যান্য reason free-text box: only while অন্যান্য is chosen. */
+  function syncHazirOtherField() {
+    const typeEl = $('ab-f-absenceReasonType');
+    const wrap = document.querySelector('[data-ab-wrap="absenceReasonOther"]');
+    if (!typeEl || !wrap) return;
+    wrap.style.display = typeEl.value === 'অন্যান্য' ? '' : 'none';
   }
   /* ----- AI আবেদন (web v51) -----
      New option beside the five Sheet applications. The user picks a
@@ -8733,7 +8852,13 @@ if (typeof document !== 'undefined') {
         if (me.comp) commonVals.company = companyDisplay(me.comp);
       }
     }
-    const boraborVals = {
+    const isHazirTpl = tpl.id === HAZIR_APP_ID;
+    const boraborVals = isHazirTpl ? {
+      /* Photo বরাবর block; saved per-application edits still win. */
+      borabor1: saved.borabor1 != null ? saved.borabor1 : HAZIR_BORABOR[0],
+      borabor2: saved.borabor2 != null ? saved.borabor2 : HAZIR_BORABOR[1],
+      borabor3: saved.borabor3 != null ? saved.borabor3 : ''
+    } : {
       borabor1: val('borabor1', t('borabor1') || DEFAULT_BORABOR[0]),
       borabor2: val('borabor2', t('borabor2') || DEFAULT_BORABOR[1]),
       borabor3: val('borabor3', t('borabor3') || DEFAULT_BORABOR[2])
@@ -8785,6 +8910,7 @@ if (typeof document !== 'undefined') {
         state.abedon.aiType = typeEl.value;
       });
     }
+    syncHazirOtherField();
     state.abedon.lastAutoBrush = '';
     const edit = readAppEdits()[tpl.id];
     if (edit && (edit.subject != null || edit.body != null)) {
@@ -8837,6 +8963,7 @@ if (typeof document !== 'undefined') {
     else scheduleLetterRender();
   }
   function onAbedonFieldsInput(e) {
+    syncHazirOtherField();
     const fields = collectAbedonFields();
     const tpl = currentTemplate();
     if (tpl) state.abedon.fieldValues[tpl.id] = fields;
@@ -8977,24 +9104,41 @@ if (typeof document !== 'undefined') {
     ctx.textBaseline = 'alphabetic';
     let y = T + fontPx;
     ctx.font = letterFont(fontPx, false);
-    ctx.textAlign = 'right';
-    ctx.fillText(model.dateLine, L + contentW, y);
-    y += lineH * 1.3;
+    if (!model.dateAtBottom) {
+      ctx.textAlign = 'right';
+      ctx.fillText(model.dateLine, L + contentW, y);
+      y += lineH * 1.3;
+    }
     ctx.textAlign = 'left';
     ctx.font = letterFont(fontPx, true);
     ctx.fillText('বরাবর', L, y);
     y += lineH;
     ctx.font = letterFont(fontPx, false);
-    model.boraborLines.forEach((line) => { y = drawWrapped(ctx, line, L, y, contentW, lineH, {}); });
+    const boraborIndent = model.hazirSignature ? Math.round(18 * mm) : 0;
+    model.boraborLines.forEach((line) => { y = drawWrapped(ctx, line, L + boraborIndent, y, contentW - boraborIndent, lineH, {}); });
     y += lineH * 0.5;
+    if (model.mediumLine) {
+      y = drawWrapped(ctx, model.mediumLine, L, y, contentW, lineH, {});
+      y += lineH * 0.5;
+    }
     ctx.font = letterFont(fontPx, true);
-    const subjLabel = 'বিষয়: ';
+    const subjLabel = model.hazirSignature ? 'বিষয় :- ' : 'বিষয়: ';
     const subjLabelW = ctx.measureText(subjLabel).width;
     ctx.fillText(subjLabel, L, y);
     const subjLines = wrapTextLines(ctx, model.subject, Math.max(60, contentW - subjLabelW));
+    const underlineSubj = (text, x, yy) => {
+      if (!model.hazirSignature || !text) return;
+      ctx.strokeStyle = '#111111';
+      ctx.lineWidth = Math.max(1, fontPx * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(x, yy + fontPx * 0.18);
+      ctx.lineTo(x + ctx.measureText(text).width, yy + fontPx * 0.18);
+      ctx.stroke();
+    };
     ctx.fillText(subjLines[0] || '', L + subjLabelW, y);
+    underlineSubj(subjLines[0] || '', L + subjLabelW, y);
     y += lineH;
-    subjLines.slice(1).forEach((line) => { ctx.fillText(line, L, y); y += lineH; });
+    subjLines.slice(1).forEach((line) => { ctx.fillText(line, L, y); underlineSubj(line, L, y); y += lineH; });
     y += lineH * 0.6;
     ctx.font = letterFont(fontPx, false);
     model.paragraphs.forEach((p, i) => {
@@ -9010,20 +9154,36 @@ if (typeof document !== 'undefined') {
     });
     blockW = Math.min(blockW, contentW);
     const bx = L + contentW - blockW;
-    ctx.fillText('বিনীত নিবেদক,', bx, y);
-    y += lineH * 1.6;
-    ctx.strokeStyle = '#555555';
-    ctx.lineWidth = Math.max(1, fontPx * 0.03);
-    ctx.beginPath();
-    ctx.moveTo(bx, y);
-    ctx.lineTo(bx + blockW * 0.75, y);
-    ctx.stroke();
-    y += fontPx * 1.15;
-    ctx.font = letterFont(fontPx, true);
-    ctx.fillText(model.signerName || '', bx, y);
-    y += lineH;
-    ctx.font = letterFont(fontPx, false);
-    sigLines.forEach((line) => { y = drawWrapped(ctx, line, bx, y, blockW, lineH, {}); });
+    if (model.hazirSignature) {
+      /* Photo block: বিনীত (underlined) + signature lines; the
+         তারিখ sits at the bottom-left, level with the block. */
+      const sigTopY = y;
+      ctx.fillText('বিনীত', bx, y);
+      ctx.strokeStyle = '#111111';
+      ctx.lineWidth = Math.max(1, fontPx * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(bx, y + fontPx * 0.18);
+      ctx.lineTo(bx + ctx.measureText('বিনীত').width, y + fontPx * 0.18);
+      ctx.stroke();
+      if (model.dateAtBottom) ctx.fillText(model.dateLine, L, sigTopY + lineH * 2.2);
+      y += lineH * 1.6;
+      sigLines.forEach((line) => { y = drawWrapped(ctx, line, bx, y, blockW, lineH, {}); });
+    } else {
+      ctx.fillText('বিনীত নিবেদক,', bx, y);
+      y += lineH * 1.6;
+      ctx.strokeStyle = '#555555';
+      ctx.lineWidth = Math.max(1, fontPx * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(bx, y);
+      ctx.lineTo(bx + blockW * 0.75, y);
+      ctx.stroke();
+      y += fontPx * 1.15;
+      ctx.font = letterFont(fontPx, true);
+      ctx.fillText(model.signerName || '', bx, y);
+      y += lineH;
+      ctx.font = letterFont(fontPx, false);
+      sigLines.forEach((line) => { y = drawWrapped(ctx, line, bx, y, blockW, lineH, {}); });
+    }
     if (model.attachments && model.attachments.length) {
       y += lineH * 0.8;
       ctx.font = letterFont(fontPx, true);
@@ -9078,7 +9238,8 @@ if (typeof document !== 'undefined') {
   }
   const ABEDON_REQUIRED = {
     'ration-uttolon': ['arrearsMonth'],
-    'strir-ration': ['wifeName', 'marriageDate']
+    'strir-ration': ['wifeName', 'marriageDate'],
+    'gorhajir-hazir': ['fromDate', 'toDate', 'joinDate', 'joinTime']
   };
   function abedonRequiredMissing() {
     // Returns the first empty required field label, or '' when all filled / body hand-edited.
@@ -9092,6 +9253,10 @@ if (typeof document !== 'undefined') {
         const def = defs.find((f) => f.key === key);
         return { key, label: def ? fieldLabel(def) : key };
       }
+    }
+    if (tpl.id === HAZIR_APP_ID && absenceDays(fields.fromDate, fields.toDate) == null) {
+      const def = defs.find((f) => f.key === 'toDate');
+      return { key: 'toDate', label: def ? fieldLabel(def) : 'toDate' };
     }
     return '';
   }
@@ -9963,6 +10128,7 @@ if (typeof document !== 'undefined') {
       goto(state.view === 'abedon-form' ? 'abedon' : 'home');
     });
     $('abedon-fields').addEventListener('input', onAbedonFieldsInput);
+    $('abedon-fields').addEventListener('change', onAbedonFieldsInput);
     $('abedon-subject').addEventListener('input', onAbedonTextInput);
     $('abedon-body').addEventListener('input', onAbedonTextInput);
     $('abedon-reset').addEventListener('click', () => {
