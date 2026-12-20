@@ -644,6 +644,7 @@ a{color:var(--indigo-fg)}
 .update-info .gradient-btn{margin-top:8px}
 /* ---------- pill nav ---------- */
 .pill-nav{
+  --nav-tab-count:5;
   position:fixed;left:50%;transform:translateX(-50%);
   bottom:calc(10px + env(safe-area-inset-bottom));z-index:45;
   width:min(452px,calc(100vw - 22px));
@@ -653,16 +654,24 @@ a{color:var(--indigo-fg)}
   box-shadow:0 14px 34px rgba(10,11,26,.45);
 }
 .nav-indicator{
-  position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/5);border-radius:999px;
+  position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 10px)/var(--nav-tab-count,5));border-radius:999px;
   background:linear-gradient(135deg,var(--indigo),var(--violet));
-  transition:transform .34s var(--ease),opacity .25s var(--ease);will-change:transform;
+  transition:transform .34s var(--ease),width .34s var(--ease),opacity .25s var(--ease);will-change:transform;
 }
 .nav-indicator.hidden{opacity:0}
 .nav-tab{
-  position:relative;z-index:1;flex:1;border:none;background:none;color:var(--on-dark-muted);
+  position:relative;z-index:1;flex:1;min-width:0;border:none;background:none;color:var(--on-dark-muted);
   display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 2px 4px;
   font-size:11px;font-weight:600;border-radius:999px;transition:color .25s var(--ease);
 }
+.nav-tab[hidden]{display:none!important}
+.nav-tab>span{white-space:nowrap;max-width:100%}
+.nav-tab svg{flex:none}
+/* Six tabs (owner session): slightly smaller icon/label so nothing
+   is squeezed or clipped, even on a small phone. */
+.pill-nav.has-owner-tab{width:min(472px,calc(100vw - 16px))}
+.pill-nav.has-owner-tab .nav-tab{font-size:10px;padding-left:0;padding-right:0;letter-spacing:-.2px}
+.pill-nav.has-owner-tab .nav-tab svg{width:20px;height:20px}
 .nav-tab.active{color:#fff}
 /* ---------- dialogs ---------- */
 .overlay{
@@ -1178,6 +1187,7 @@ html[data-theme="dark"] .login-lang-toggle button{color:var(--on-dark-muted)}
 @keyframes pb-pulse{0%,100%{opacity:.45}50%{opacity:1}}
 @media (max-width:380px){
   .nav-tab{font-size:10.5px}
+  .pill-nav.has-owner-tab .nav-tab{font-size:9.5px}
   .pb-cat-grid{gap:8px}
 }
 
@@ -1337,6 +1347,19 @@ input.dialer-digits::placeholder{font-size:clamp(13.5px,4.3vw,15.5px);font-weigh
 .weather-dismiss{background:none;border:none;color:var(--muted);font-size:15px;padding:4px 6px;flex:none;cursor:pointer}
 .weather-toggle-btn{flex:none;border:1px solid var(--hairline);background:var(--chip-bg);color:var(--chip-fg);border-radius:999px;padding:7px 16px;font-size:13px;font-weight:800;font-family:inherit;cursor:pointer}
 .weather-toggle-btn[aria-pressed="true"]{background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff;border-color:transparent}
+/* First-open weather notification permission banner (Home) */
+.weather-notif-banner{display:flex;align-items:flex-start;gap:12px;margin-bottom:12px;padding:14px;border-radius:20px;background:linear-gradient(180deg,var(--card-top),var(--card-bot));border:1px solid var(--indigo);box-shadow:0 6px 18px var(--shadow);color:var(--ink)}
+.weather-notif-banner[hidden]{display:none!important}
+.weather-notif-icon{flex:none}
+.weather-notif-text{flex:1;min-width:0}
+.weather-notif-text h3{font-size:15px;font-weight:700;line-height:1.45;margin:0}
+.weather-notif-text p{margin:4px 0 0;font-size:13.5px;line-height:1.65;color:var(--body-soft);word-break:break-word}
+.weather-notif-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:11px}
+.weather-notif-enable{border:none;background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff;border-radius:999px;padding:9px 18px;font-size:13.5px;font-weight:800;font-family:inherit;cursor:pointer}
+.weather-notif-later{border:1px solid var(--hairline);background:var(--chip-bg);color:var(--chip-fg);border-radius:999px;padding:9px 16px;font-size:13.5px;font-weight:700;font-family:inherit;cursor:pointer}
+/* Owner view: the Owner Control card is the whole screen */
+#view-owner .owner-control{margin-top:0}
+#owner-control[hidden]{display:none!important}
 
 .police-avatar{overflow:visible}
 .police-avatar .profile-photo-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;z-index:1}

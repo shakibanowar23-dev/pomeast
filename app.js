@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 58; /* kept in sync with sw.js CACHE_NAME 'pomeast-v58' */
+const WEB_VERSION = 59; /* kept in sync with sw.js CACHE_NAME 'pomeast-v59' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -1079,6 +1079,7 @@ const WEATHER_ENABLED_KEY = 'pomeast_weather_enabled_v1';
 const WEATHER_DISMISS_KEY = 'pomeast_weather_dismissed_v1';
 const WEATHER_CACHE_KEY = 'pomeast_weather_cache_v1';
 const WEATHER_NOTIFIED_KEY = 'pomeast_weather_notified_v1';
+const WEATHER_NOTIF_ASKED_KEY = 'pomeast_weather_notif_asked_v1';
 const BN_WEEKDAYS = { Sunday: 'রবিবার', Monday: 'সোমবার', Tuesday: 'মঙ্গলবার',
   Wednesday: 'বুধবার', Thursday: 'বৃহস্পতিবার', Friday: 'শুক্রবার',
   Saturday: 'শনিবার' };
@@ -3668,8 +3669,8 @@ const UI_TEXTS = {
   bn: {
     sub_home: 'হোম', sub_dialer: 'ডায়ালার', sub_standby: 'স্ট্যান্ডবাই লিস্ট', sub_search: 'সার্চ',
     sub_drivers: 'ড্রাইভার', sub_officers: 'সিনিয়র অফিসার', sub_gallery: 'গ্যালারি', sub_manage: 'তথ্য যোগ ও আপডেট',
-    sub_abedon: 'আবেদন', sub_abedon_form: 'আবেদনপত্র', sub_emergency: 'জরুরি নম্বর', sub_phonebook: 'পুলিশ ফোনবুক',
-    nav_home: 'হোম', nav_phonebook: 'ফোনবুক', nav_dialer: 'ডায়ালার', nav_gallery: 'গ্যালারি', nav_manage: 'আপডেট',
+    sub_abedon: 'আবেদন', sub_abedon_form: 'আবেদনপত্র', sub_emergency: 'জরুরি নম্বর', sub_phonebook: 'পুলিশ ফোনবুক', sub_owner: 'Owner Control',
+    nav_home: 'হোম', nav_phonebook: 'ফোনবুক', nav_dialer: 'ডায়ালার', nav_gallery: 'গ্যালারি', nav_manage: 'আপডেট', nav_owner: 'Owner',
     filter_all: 'সব', filter_officers: 'অফিসার', filter_si: 'এসআই', filter_asi: 'এএসআই', filter_nayek: 'নায়েক', filter_constable: 'কং',
     mobile_label: 'মোবাইল', no_number: 'নম্বর নেই', copy: 'কপি', call: 'কল',
     batch_prefix: 'ব্যাচ {b}', no_name: '(নাম নেই)', bp_label: 'বিপি নম্বর', blood_label: 'রক্তের গ্রুপ',
@@ -3975,6 +3976,9 @@ owner_dashboard_title: 'Live Dashboard',
     weather_toggle_sub: 'সকালে আবহাওয়া ও সঙ্গে নেওয়ার মালামাল জানাবে',
     weather_on: 'চালু', weather_off: 'বন্ধ',
     weather_dismiss: 'আজকের জন্য বন্ধ করুন',
+    weather_notif_title: 'প্রতিদিন সকালে আবহাওয়ার খবর পান',
+    weather_notif_sub: 'নোটিফিকেশন চালু করলে প্রতিদিন সকালে আবহাওয়া ও সঙ্গে নেওয়ার মালামালের পরামর্শ (রেইনকোট/ছাতা, শীতের পোশাক) নোটিফিকেশনে পাবেন।',
+    weather_notif_enable: 'নোটিফিকেশন চালু করুন', weather_notif_later: 'পরে',
     kit_raincoat: 'রেইনকোট', kit_umbrella: 'ছাতা',
     kit_extra_socks: 'অতিরিক্ত মোজা', kit_reflective_vest: 'রিফ্লেক্টিভ ভেস্ট',
     kit_warm_clothes: 'গরম কাপড়/জ্যাকেট', kit_water_bottle: 'পানির বোতল',
@@ -4008,8 +4012,8 @@ owner_dashboard_title: 'Live Dashboard',
   en: {
     sub_home: 'Home', sub_dialer: 'Dialer', sub_standby: 'Standby List', sub_search: 'Search',
     sub_drivers: 'Drivers', sub_officers: 'Senior Officers', sub_gallery: 'Gallery', sub_manage: 'Data & Updates',
-    sub_abedon: 'Applications', sub_abedon_form: 'Application Letter', sub_emergency: 'Emergency Numbers', sub_phonebook: 'Police Phonebook',
-    nav_home: 'Home', nav_phonebook: 'Phonebook', nav_dialer: 'Dialer', nav_gallery: 'Gallery', nav_manage: 'Update',
+    sub_abedon: 'Applications', sub_abedon_form: 'Application Letter', sub_emergency: 'Emergency Numbers', sub_phonebook: 'Police Phonebook', sub_owner: 'Owner Control',
+    nav_home: 'Home', nav_phonebook: 'Phonebook', nav_dialer: 'Dialer', nav_gallery: 'Gallery', nav_manage: 'Update', nav_owner: 'Owner',
     filter_all: 'All', filter_officers: 'Officers', filter_si: 'SI', filter_asi: 'ASI', filter_nayek: 'Nayek', filter_constable: 'Constable',
     mobile_label: 'Mobile', no_number: 'No number', copy: 'Copy', call: 'Call',
     batch_prefix: 'Batch {b}', no_name: '(No name)', bp_label: 'BP Number', blood_label: 'Blood Group',
@@ -4315,6 +4319,9 @@ owner_dashboard_title: 'Live Dashboard',
     weather_toggle_sub: 'Morning weather and what kit to take',
     weather_on: 'On', weather_off: 'Off',
     weather_dismiss: 'Dismiss for today',
+    weather_notif_title: 'Get the morning weather',
+    weather_notif_sub: 'Turn on notifications to get the weather and kit advice (raincoat/umbrella, warm clothes) every morning.',
+    weather_notif_enable: 'Turn on notifications', weather_notif_later: 'Later',
     kit_raincoat: 'raincoat', kit_umbrella: 'umbrella',
     kit_extra_socks: 'extra socks', kit_reflective_vest: 'reflective vest',
     kit_warm_clothes: 'warm clothes/jacket', kit_water_bottle: 'water bottle',
@@ -4826,6 +4833,7 @@ if (typeof module !== 'undefined' && module.exports) {
     normalizeFavourites, toggleFavourite, favouriteMembers,
     normalizeAiApplicationDraft, AI_APPLICATION_TEMPLATE,
     WEATHER_LAT, WEATHER_LON, WEATHER_ENABLED_KEY, WEATHER_DISMISS_KEY,
+    WEATHER_NOTIF_ASKED_KEY,
     dhakaParts, dhakaWeekday, weatherConditionLabel, weatherKitKeys,
     parseOpenMeteo, formatWeatherMessage, weatherIconVariant, weatherIconHtml,
     PROFILE_PHOTOS_KEY, PROFILE_PHOTO_MAX_PX, PROFILE_PHOTO_TARGET_BYTES,
@@ -4938,8 +4946,38 @@ if (typeof document !== 'undefined') {
     try { localStorage.setItem(LANG_KEY, state.lang); } catch (e) {}
     applyLanguage();
   }
-  const PRIMARY_TABS = ['home', 'phonebook', 'dialer', 'gallery', 'manage'];
-  const VIEWS = ['home', 'phonebook', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'abedon', 'abedon-form'];
+  /* Bottom pill nav tabs: five for everyone; the Owner tab is added
+     (sixth, after আপডেট) only for the protected owner session, so the
+     swipe pager, nav indicator and tab order all follow the session. */
+  const BASE_PRIMARY_TABS = ['home', 'phonebook', 'dialer', 'gallery', 'manage'];
+  let PRIMARY_TABS = BASE_PRIMARY_TABS.slice();
+  function primaryTabs() {
+    return isOwnerSession(state.session)
+      ? BASE_PRIMARY_TABS.concat('owner') : BASE_PRIMARY_TABS.slice();
+  }
+  function syncPrimaryTabs() {
+    PRIMARY_TABS = primaryTabs();
+    const nav = document.querySelector('.pill-nav');
+    if (nav) {
+      nav.style.setProperty('--nav-tab-count', String(PRIMARY_TABS.length));
+      nav.classList.toggle('has-owner-tab', PRIMARY_TABS.includes('owner'));
+    }
+    return PRIMARY_TABS;
+  }
+  function updateNavIndicator(view) {
+    const tabs = syncPrimaryTabs();
+    const idx = tabs.indexOf(view || state.view);
+    const indicator = $('nav-indicator');
+    if (!indicator) return;
+    indicator.style.width = 'calc((100% - 10px)/' + tabs.length + ')';
+    if (idx >= 0) {
+      indicator.classList.remove('hidden');
+      indicator.style.transform = 'translateX(' + (idx * 100) + '%)';
+    } else {
+      indicator.classList.add('hidden');
+    }
+  }
+  const VIEWS = ['home', 'phonebook', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'owner', 'abedon', 'abedon-form'];
   function memberFilters() {
     return [
       { key: 'ALL', label: L('filter_all') }, { key: 'OFFICERS', label: L('filter_officers') }, { key: 'SI', label: L('filter_si') },
@@ -6023,6 +6061,7 @@ if (typeof document !== 'undefined') {
     btn.textContent = L(on ? 'weather_on' : 'weather_off');
   }
   function renderWeatherCard() {
+    renderWeatherNotifBanner();
     const card = $('weather-card');
     if (!card) return;
     renderWeatherToggle();
@@ -6046,6 +6085,56 @@ if (typeof document !== 'undefined') {
       }
     }
     card.hidden = false;
+  }
+  /* First-open notification permission ask (web v59): a Home banner,
+     shown once after login while permission is still 'default' and we
+     have never asked. The request only fires from the banner button
+     tap (user gesture); allow, deny and পরে all set the asked flag so
+     it never nags again — the আপডেট tab toggle / notif enable button
+     can still turn it on later. Owner and normal members alike. */
+  function weatherNotifAsked() {
+    try { return localStorage.getItem(WEATHER_NOTIF_ASKED_KEY) === '1'; }
+    catch (e) { return false; }
+  }
+  function markWeatherNotifAsked() {
+    try { localStorage.setItem(WEATHER_NOTIF_ASKED_KEY, '1'); } catch (e) {}
+  }
+  function renderWeatherNotifBanner() {
+    const banner = $('weather-notif-banner');
+    if (!banner) return;
+    banner.hidden = !(state.session &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'default' && !weatherNotifAsked());
+  }
+  async function enableWeatherNotifications() {
+    markWeatherNotifAsked();
+    let result = '';
+    try {
+      if (typeof Notification !== 'undefined' &&
+          Notification.permission === 'default') {
+        result = await Notification.requestPermission();
+      }
+    } catch (e) { /* denied/dismissed: banner stays gone, no nag */ }
+    renderWeatherNotifBanner();
+    const granted = result === 'granted' ||
+      (typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted');
+    if (!granted) return;
+    try {
+      localStorage.setItem(WEATHER_ENABLED_KEY, '1');
+      localStorage.removeItem(WEATHER_DISMISS_KEY);
+    } catch (e) {}
+    renderWeatherToggle();
+    if (state.weather.loaded) {
+      renderWeatherCard();
+      maybeWeatherNotification();
+    } else {
+      loadWeatherCard(true);
+    }
+  }
+  function dismissWeatherNotifBanner() {
+    markWeatherNotifAsked();
+    renderWeatherNotifBanner();
   }
   function maybeWeatherNotification() {
     try {
@@ -7973,6 +8062,7 @@ if (typeof document !== 'undefined') {
     const sess = state.session;
     card.hidden = !sess;
     applyOwnerGating();
+    renderWeatherNotifBanner();
     loadFavourites(); renderFavourites(); renderMembers(); renderProfileCard();
     if (!sess) { renderNotifications(); return; }
     $('session-info').innerHTML =
@@ -8067,15 +8157,24 @@ if (typeof document !== 'undefined') {
      controllers only add the attribute + an action with the re-check. */
   function applyOwnerGating() {
     const owner = isOwnerSession(state.session);
+    syncPrimaryTabs();
     document.querySelectorAll('[data-owner-only]').forEach((el) => { el.hidden = !owner; });
     if (!owner && ownerView !== 'closed') showOwnerView('closed');
+    if (!owner && state.view === 'owner') {
+      /* Session changed under the Owner view (logout / normal login):
+         leave at once — Owner Control must not stay on screen. */
+      try { history.replaceState(null, '', '#/home'); } catch (e) {}
+      showView('home');
+    } else {
+      updateNavIndicator(state.view);
+    }
     return owner;
   }
 
   /* Owner Control navigation: entry -> menu of separate controls ->
      one panel at a time, back returns to the menu. */
   let ownerView = 'closed'; /* closed | menu | panel key */
-  function showOwnerView(view) {
+  function showOwnerView(view, opts) {
     if (!isOwnerSession(state.session)) view = 'closed';
     ownerView = view;
     const menu = $('owner-menu');
@@ -8088,7 +8187,7 @@ if (typeof document !== 'undefined') {
     if (view !== 'closed') {
       const target = view === 'menu' ? menu
         : document.querySelector('[data-owner-panel="' + view + '"]');
-      if (target && target.scrollIntoView) {
+      if (target && target.scrollIntoView && !(opts && opts.scroll === false)) {
         try { target.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
       }
     }
@@ -10193,10 +10292,17 @@ if (typeof document !== 'undefined') {
     if (dragResetTimer) { clearTimeout(dragResetTimer); dragResetTimer = 0; }
   }
   function showView(view) {
+    if (view === 'owner' && !isOwnerSession(state.session)) {
+      /* #/owner for a normal member (or logged out) never opens
+         Owner Control — fall back Home and clean the hash. */
+      try { history.replaceState(null, '', '#/home'); } catch (e) {}
+      view = 'home';
+    }
     if (!VIEWS.includes(view)) view = 'home';
+    const tabs = syncPrimaryTabs();
     const prev = state.view;
-    const prevIdx = PRIMARY_TABS.indexOf(prev);
-    const nextIdx = PRIMARY_TABS.indexOf(view);
+    const prevIdx = tabs.indexOf(prev);
+    const nextIdx = tabs.indexOf(view);
     const pager = !!prev && prev !== view && prevIdx >= 0 && nextIdx >= 0;
     const sameView = view === prev;
     if (!sameView) finishPager();
@@ -10250,17 +10356,15 @@ if (typeof document !== 'undefined') {
     }
     $('top-subtitle').textContent = subtitleFor(view);
     $('back-home-btn').hidden = view === 'home';
-    const idx = PRIMARY_TABS.indexOf(view);
-    const indicator = $('nav-indicator');
-    if (idx >= 0) {
-      indicator.classList.remove('hidden');
-      indicator.style.transform = `translateX(${idx * 100}%)`;
-    } else {
-      indicator.classList.add('hidden');
-    }
+    updateNavIndicator(view);
     document.querySelectorAll('.nav-tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === view));
     window.scrollTo(0, 0);
     if (view === 'manage') { renderNotifications(); syncNotifications(); }
+    if (view === 'owner') {
+      /* Owner tab tap lands straight on the Owner Control tile grid. */
+      showOwnerView('menu', { scroll: false });
+      renderOwnerControl();
+    }
     if (view === 'dialer') { renderDialer(); ensurePhonebookData(); }
     if (view === 'abedon') renderAbedonList();
     if (view === 'abedon-form') ensureAbedonForm();
@@ -10359,7 +10463,7 @@ if (typeof document !== 'undefined') {
     if (m && !pagerTimer) { m.classList.remove('pager-animating'); m.style.height = ''; }
   }
   function ensureDragNeighbor(dx) {
-    const idx = PRIMARY_TABS.indexOf(state.view);
+    const idx = syncPrimaryTabs().indexOf(state.view);
     const side = dx < 0 ? 1 : -1;
     const nIdx = idx + side;
     if (nIdx < 0 || nIdx >= PRIMARY_TABS.length) { clearDragNeighbor(); return null; }
@@ -10380,7 +10484,7 @@ if (typeof document !== 'undefined') {
     dragRaf = 0;
     if (dragResetTimer) { clearTimeout(dragResetTimer); dragResetTimer = 0; }
     if (!swipeState || swipeState.lock !== 'h') return;
-    const idx = PRIMARY_TABS.indexOf(state.view);
+    const idx = syncPrimaryTabs().indexOf(state.view);
     const dx = swipeState.dx;
     /* 1:1 finger tracking; resistance only when pulling past the
        first/last tab edge. */
@@ -10420,7 +10524,7 @@ if (typeof document !== 'undefined') {
   }
   function onSwipeStart(e) {
     swipeState = null;
-    if (!PRIMARY_TABS.includes(state.view)) return;
+    if (!syncPrimaryTabs().includes(state.view)) return;
     if (anyOverlayOpen()) return;
     if (!e.touches || e.touches.length !== 1) return;
     if (swipeBlockedTarget(e.target)) return;
@@ -10449,7 +10553,7 @@ if (typeof document !== 'undefined') {
     const eff = (swipeState && swipeState.eff) || 0;
     swipeState = null;
     if (lock !== 'h') { resetDrag(false); return; }
-    const idx = PRIMARY_TABS.indexOf(state.view);
+    const idx = syncPrimaryTabs().indexOf(state.view);
     let target = null;
     if (Math.abs(dx) >= SWIPE_MIN && Math.abs(dx) > Math.abs(dy) * 1.5) {
       if (dx < 0 && idx < PRIMARY_TABS.length - 1) target = PRIMARY_TABS[idx + 1];
@@ -10781,8 +10885,22 @@ if (typeof document !== 'undefined') {
       const next = !weatherEnabled();
       try { localStorage.setItem(WEATHER_ENABLED_KEY, next ? '1' : '0'); } catch (e) {}
       renderWeatherToggle();
-      if (next) loadWeatherCard(); else renderWeatherCard();
+      if (next) {
+        loadWeatherCard();
+        /* Turning weather on here is also a way to grant the
+           notification permission later (this tap is the gesture). */
+        if (typeof Notification !== 'undefined' &&
+            Notification.permission === 'default') {
+          enableWeatherNotifications();
+        }
+      } else renderWeatherCard();
     });
+    const weatherNotifEnable = $('weather-notif-enable');
+    if (weatherNotifEnable) weatherNotifEnable.addEventListener('click',
+      enableWeatherNotifications);
+    const weatherNotifLater = $('weather-notif-later');
+    if (weatherNotifLater) weatherNotifLater.addEventListener('click',
+      dismissWeatherNotifBanner);
     /* voice search mics (same single search boxes) */
     refreshMicSupport();
     const memberMic = $('member-mic');
@@ -10928,8 +11046,12 @@ if (typeof document !== 'undefined') {
     });
     $('notif-enable-btn').addEventListener('click', async () => {
       if ('Notification' in window && Notification.permission === 'default') {
+        markWeatherNotifAsked();
         try { await Notification.requestPermission(); } catch (e) {}
       }
+      renderWeatherNotifBanner();
+      if (typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted') maybeWeatherNotification();
       renderNotifications();
     });
     $('notif-recipient-search').addEventListener('input', renderNotifRecipientResults);
