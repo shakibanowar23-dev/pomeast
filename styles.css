@@ -1527,3 +1527,10 @@ html{overscroll-behavior-y:auto}
 .share-option-text{display:flex;flex-direction:column;gap:2px;min-width:0}
 .share-option-title{font-size:15.5px;font-weight:700}
 .share-option-sub{font-size:12.5px;color:var(--muted)}
+
+/* Add-member + button (everyone; local add only, no edit/delete) */
+.member-add-fab{position:fixed;right:max(18px,calc(50% - 222px));bottom:104px;width:56px;height:56px;border:none;border-radius:50%;background:var(--indigo,#5b5bd6);color:#fff;font-size:30px;line-height:1;box-shadow:0 8px 20px rgba(30,30,90,.35);cursor:pointer;z-index:40}
+.member-add-form{display:flex;flex-direction:column;gap:10px}
+.member-add-form input{width:100%;box-sizing:border-box}
+.member-add-form input{background:var(--inset);border:1px solid var(--hairline);border-radius:12px;padding:11px 13px;color:var(--ink);font-size:14px;outline:none;font-family:inherit}
+.member-add-form input:focus{border-color:var(--indigo)}

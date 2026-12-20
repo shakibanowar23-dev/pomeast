@@ -39,8 +39,9 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 55; /* kept in sync with sw.js CACHE_NAME 'pomeast-v55' */
+const WEB_VERSION = 57; /* kept in sync with sw.js CACHE_NAME 'pomeast-v57' */
 const CACHE_KEY = 'pomeast_cache_v1';
+const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
 const NOTICE_DISMISS_KEY = 'pomeast_notice_dismissed';
 const WELCOME_KEY = 'pomeast_welcome_seen';
@@ -1351,6 +1352,9 @@ const MANUAL_QA = [
   { q: ['AI আবেদন কি?', 'What is AI Application?'],
     a: ['আবেদন অংশে AI আবেদন বেছে সহজ কথায় কারণ লিখুন — AI সুন্দর ভাষায় আবেদন লিখে দেবে। লেখা বদলে নিতে পারবেন, তারপর PDF/JPG/প্রিন্ট।',
         'Choose AI Application, write your reason in simple words, and AI drafts it formally. Edit it, then PDF/JPG/print.'] },
+  { q: ['নতুন আবেদন এলে আপডেট লাগবে?', 'Do new applications need an app update?'],
+    a: ['না। নতুন আবেদন যোগ হলে আপডেট ছাড়াই আবেদনসমূহতে চলে আসবে — অ্যাপ খুললে বা Sync করলে দেখা যাবে। ইন্টারনেট না থাকলে আগের আবেদনগুলোই চলবে।',
+        'No. When a new application is added it appears in Applications without an update — open the app or tap Sync to see it. Without internet, the previous applications keep working.'] },
   { q: ['পছন্দের মানুষ কিভাবে রাখবো (ফেভারিট)?', 'How do I keep favourites?'],
     a: ['কারো কার্ডে তারকা (★) চাপ দিন। পছন্দের তালিকা আপডেট ট্যাবে থাকবে — সেখান থেকে কল/কপি করা যাবে।',
         'Tap the star on a person\'s card. Your favourites live in the Update tab — call or copy from there.'] },
@@ -2278,6 +2282,19 @@ const APPLICATION_SUBTITLES_EN = {
   'orjito-chuti': 'Earned leave approval',
   'gorhajir-hazir': 'Reporting back after absence/overstay'
 };
+const APPLICATION_TITLES_EN = {
+  'ration-uttolon': 'Arrears Ration Application',
+  'strir-ration': "Wife's Ration Inclusion Application",
+  'dari-onumoti': 'Beard Permission Application',
+  'noimittik-chuti': 'Casual Leave Application',
+  'orjito-chuti': 'Earned Leave Application',
+  'gorhajir-hazir': 'Reporting After Absence/Overstay'
+};
+const APPLICATION_REQUIRED = {
+  'ration-uttolon': ['arrearsMonth'],
+  'strir-ration': ['wifeName', 'marriageDate'],
+  'gorhajir-hazir': ['fromDate', 'toDate', 'joinDate', 'joinTime']
+};
 const APPLICATION_SUBTITLES = {
   'ration-uttolon': 'বকেয়া মাসের রেশন তোলার অনুমতি',
   'strir-ration': 'স্ত্রীসহ পারিবারিক রেশন বরাদ্দ',
@@ -2289,12 +2306,12 @@ const APPLICATION_SUBTITLES = {
 /* Per-application extra form fields (common applicant + বরাবর fields are shared). */
 const APPLICATION_FIELDS = {
   'ration-uttolon': [
-    { key: 'arrearsMonth', label: 'বকেয়া মাস', labelEn: 'Arrears month', type: 'text', def: '', placeholder: 'যেমন: সেপ্টেম্বর ২০২৬', placeholderEn: 'e.g. September 2026' },
+    { key: 'arrearsMonth', label: 'বকেয়া মাস', labelEn: 'Arrears month', type: 'text', def: '', defaultRule: 'prevMonth', placeholder: 'যেমন: সেপ্টেম্বর ২০২৬', placeholderEn: 'e.g. September 2026' },
     { key: 'reason', label: 'কারণ (কীসে ব্যস্ত ছিলেন)', labelEn: 'Reason (what kept you busy)', type: 'text', def: 'ডিউটিতে', wide: true }
   ],
   'strir-ration': [
     { key: 'wifeName', label: 'স্ত্রীর নাম', labelEn: "Wife's name", type: 'text', def: '', wide: true },
-    { key: 'marriageDate', label: 'বিয়ের তারিখ', labelEn: 'Date of marriage', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'marriageDate', label: 'বিয়ের তারিখ', labelEn: 'Date of marriage', type: 'date', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
     { key: 'members', label: 'সদস্য সংখ্যা', labelEn: 'Number of members', type: 'number', def: '2' }
   ],
   'dari-onumoti': [
@@ -2302,8 +2319,8 @@ const APPLICATION_FIELDS = {
   ],
   'noimittik-chuti': [
     { key: 'days', label: 'কত দিন', labelEn: 'Number of days', type: 'number', def: '3' },
-    { key: 'fromDate', label: 'তারিখ থেকে', labelEn: 'From date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
-    { key: 'toDate', label: 'তারিখ পর্যন্ত', labelEn: 'To date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'fromDate', label: 'তারিখ থেকে', labelEn: 'From date', type: 'date', def: '', defaultRule: 'plusDays:7', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'toDate', label: 'তারিখ পর্যন্ত', labelEn: 'To date', type: 'date', def: '', defaultRule: 'endFromStart:fromDate:days', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
     { key: 'reason', label: 'কারণ', labelEn: 'Reason', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
     { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', labelEn: 'Address during leave', type: 'text', def: '', wide: true },
     { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', labelEn: 'Mobile during leave', type: 'tel', def: '' },
@@ -2313,8 +2330,8 @@ const APPLICATION_FIELDS = {
   ],
   'orjito-chuti': [
     { key: 'days', label: 'কত দিন', labelEn: 'Number of days', type: 'number', def: '10' },
-    { key: 'fromDate', label: 'তারিখ থেকে', labelEn: 'From date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
-    { key: 'toDate', label: 'তারিখ পর্যন্ত', labelEn: 'To date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'fromDate', label: 'তারিখ থেকে', labelEn: 'From date', type: 'date', def: '', defaultRule: 'plusDays:7', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'toDate', label: 'তারিখ পর্যন্ত', labelEn: 'To date', type: 'date', def: '', defaultRule: 'endFromStart:fromDate:days', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
     { key: 'reason', label: 'কারণ', labelEn: 'Reason', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
     { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', labelEn: 'Address during leave', type: 'text', def: '', wide: true },
     { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', labelEn: 'Mobile during leave', type: 'tel', def: '' },
@@ -2325,15 +2342,196 @@ const APPLICATION_FIELDS = {
       options: [{ value: 'গরহাজির', label: 'গরহাজির', labelEn: 'Absence (গরহাজির)' }, { value: 'অতিবাস', label: 'অতিবাস', labelEn: 'Overstay (অতিবাস)' }] },
     { key: 'absenceReasonType', label: 'কারণের ধরন', labelEn: 'Reason type', type: 'choice', def: 'পারিবারিক', wide: true,
       options: [{ value: 'পারিবারিক', label: 'পারিবারিক', labelEn: 'Family' }, { value: 'শারীরিক', label: 'শারীরিক', labelEn: 'Physical' }, { value: 'চিকিৎসা', label: 'চিকিৎসা', labelEn: 'Medical' }, { value: 'অন্যান্য', label: 'অন্যান্য', labelEn: 'Other' }] },
-    { key: 'absenceReasonOther', label: 'অন্যান্য কারণ লিখুন', labelEn: 'Write the other reason', type: 'text', def: '', wide: true },
-    { key: 'fromDate', label: 'শুরুর তারিখ', labelEn: 'Absence start date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
-    { key: 'toDate', label: 'শেষের তারিখ', labelEn: 'Absence end date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
-    { key: 'joinDate', label: 'হাজিরের তারিখ', labelEn: 'Reporting date', type: 'text', def: '', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
-    { key: 'dayPart', label: 'সকাল/বিকাল', labelEn: 'Morning/Afternoon', type: 'choice', def: 'সকাল',
+    { key: 'absenceReasonOther', label: 'অন্যান্য কারণ লিখুন', labelEn: 'Write the other reason', type: 'text', def: '', wide: true, showWhen: { key: 'absenceReasonType', value: 'অন্যান্য' } },
+    { key: 'fromDate', label: 'শুরুর তারিখ', labelEn: 'Absence start date', type: 'date', def: '', defaultRule: 'yesterday', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'toDate', label: 'শেষের তারিখ', labelEn: 'Absence end date', type: 'date', def: '', defaultRule: 'yesterday', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'joinDate', label: 'হাজিরের তারিখ', labelEn: 'Reporting date', type: 'date', def: '', defaultRule: 'today', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+    { key: 'dayPart', label: 'সকাল/বিকাল', labelEn: 'Morning/Afternoon', type: 'choice', def: 'সকাল', defaultRule: 'dayPartNow',
       options: [{ value: 'সকাল', label: 'সকাল', labelEn: 'Morning' }, { value: 'বিকাল', label: 'বিকাল', labelEn: 'Afternoon' }] },
-    { key: 'joinTime', label: 'সময় (ঘটিকা)', labelEn: 'Time', type: 'text', def: '', placeholder: 'যেমন: ৯:০০', placeholderEn: 'e.g. 9:00' }
+    { key: 'joinTime', label: 'সময় (ঘটিকা)', labelEn: 'Time', type: 'time', def: '', defaultRule: 'nowTime', placeholder: 'যেমন: ৯:০০', placeholderEn: 'e.g. 9:00' }
   ]
 };
+/* ---- Remote (Sheet-driven) application templates (web v56) ----
+   A new application added as a Sheet row only (columns H-Q:
+   title_en,subtitle,subtitle_en,medium,borabor,signature,
+   date_position,fields,required,sort) shows its card, form and
+   letter preview with no app update. Everything below is data
+   only: field definitions and placeholders are text, never code,
+   and malformed data is ignored safely instead of crashing. */
+const APPLICATION_FIELD_TYPES = ['text', 'number', 'tel', 'date', 'time', 'choice'];
+const APPLICATION_COMMON_KEYS = ['brush', 'name', 'rank', 'bp', 'rationId', 'company', 'mobile', 'date', 'borabor1', 'borabor2', 'borabor3'];
+function isApplicationFieldKey(key) {
+  return /^[A-Za-z][A-Za-z0-9_]*$/.test(String(key == null ? '' : key));
+}
+function parseApplicationFields(raw) {
+  let list = raw;
+  if (typeof raw === 'string') {
+    const text = raw.trim();
+    if (!text) return [];
+    try { list = JSON.parse(text); } catch (e) { return []; }
+  }
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const key = String(item.key == null ? '' : item.key).trim();
+    if (!isApplicationFieldKey(key) || APPLICATION_COMMON_KEYS.includes(key) || seen.has(key)) continue;
+    const type = String(item.type == null ? 'text' : item.type).trim().toLowerCase();
+    if (!APPLICATION_FIELD_TYPES.includes(type)) continue;
+    const field = {
+      key,
+      label: String(item.label == null || item.label === '' ? key : item.label),
+      type,
+      def: item.def == null ? '' : String(item.def)
+    };
+    if (item.labelEn) field.labelEn = String(item.labelEn);
+    if (item.placeholder) field.placeholder = String(item.placeholder);
+    if (item.placeholderEn) field.placeholderEn = String(item.placeholderEn);
+    if (item.wide) field.wide = true;
+    if (item.format === 'bn') field.format = 'bn';
+    if (item.defaultRule) field.defaultRule = String(item.defaultRule).trim();
+    if (item.required === true || item.required === 1 ||
+        String(item.required).trim().toLowerCase() === 'true') field.required = true;
+    if (item.showWhen && typeof item.showWhen === 'object' &&
+        isApplicationFieldKey(String(item.showWhen.key || '').trim()) &&
+        item.showWhen.value != null) {
+      field.showWhen = { key: String(item.showWhen.key).trim(), value: String(item.showWhen.value) };
+    }
+    if (type === 'choice') {
+      const options = [];
+      (Array.isArray(item.options) ? item.options : []).forEach((o) => {
+        if (o == null) return;
+        if (typeof o === 'string') {
+          if (o.trim()) options.push({ value: o, label: o });
+          return;
+        }
+        const value = String(o.value == null ? '' : o.value);
+        if (!value) return;
+        const opt = { value, label: String(o.label == null || o.label === '' ? value : o.label) };
+        if (o.labelEn) opt.labelEn = String(o.labelEn);
+        options.push(opt);
+      });
+      if (!options.length) continue; /* bad options: ignore the field safely */
+      field.options = options;
+    }
+    seen.add(key);
+    out.push(field);
+  }
+  return out;
+}
+function parseApplicationRequired(raw) {
+  const list = Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(',');
+  const out = [];
+  list.forEach((k) => {
+    const key = String(k == null ? '' : k).trim();
+    if (isApplicationFieldKey(key) && !out.includes(key)) out.push(key);
+  });
+  return out;
+}
+function splitApplicationLines(raw) {
+  if (Array.isArray(raw)) return raw.map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
+  return String(raw == null ? '' : raw).split('|').map((x) => x.trim()).filter(Boolean);
+}
+/* Fill a template (Sheet row, cached copy or built-in) out to the
+   full shape, falling back to the built-in maps when the new Sheet
+   columns are missing/empty. Hazir keeps its photo format. */
+function enrichApplicationTemplate(t) {
+  if (!t || typeof t !== 'object') return t;
+  const id = String(t.id == null ? '' : t.id).trim();
+  const isHazir = id === HAZIR_APP_ID;
+  const fields = t.fields && t.fields === APPLICATION_FIELDS[id]
+    ? t.fields : parseApplicationFields(t.fields);
+  const required = parseApplicationRequired(t.required);
+  const boraborLines = splitApplicationLines(
+    Array.isArray(t.boraborLines) && t.boraborLines.length ? t.boraborLines : t.borabor);
+  const signatureRaw = String(t.signature == null ? '' : t.signature).trim();
+  const signature = !signatureRaw ? (isHazir ? 'hazir' : 'standard')
+    : signatureRaw.toLowerCase() === 'hazir' ? 'hazir'
+    : signatureRaw.toLowerCase() === 'standard' ? 'standard' : signatureRaw;
+  const dateRaw = String(t.datePosition == null ? '' : t.datePosition).trim().toLowerCase();
+  return Object.assign({}, t, {
+    id,
+    title: String(t.title == null ? '' : t.title).trim(),
+    titleEn: String(t.titleEn == null ? '' : t.titleEn).trim() || APPLICATION_TITLES_EN[id] || '',
+    subtitle: String(t.subtitle == null ? '' : t.subtitle).trim() || APPLICATION_SUBTITLES[id] || '',
+    subtitleEn: String(t.subtitleEn == null ? '' : t.subtitleEn).trim() || APPLICATION_SUBTITLES_EN[id] || '',
+    subject: String(t.subject == null ? '' : t.subject).trim(),
+    body: String(t.body == null ? '' : t.body).trim(),
+    attachments: Array.isArray(t.attachments)
+      ? t.attachments.map((a) => String(a == null ? '' : a).trim()).filter(Boolean)
+      : splitApplicationLines(t.attachments),
+    extra: String(t.extra == null ? '' : t.extra).trim(),
+    medium: String(t.medium == null ? '' : t.medium).trim() || (isHazir ? HAZIR_MEDIUM_LINE : ''),
+    boraborLines: boraborLines.length ? boraborLines : (isHazir ? HAZIR_BORABOR.slice() : []),
+    signature,
+    datePosition: dateRaw === 'bottom' || dateRaw === 'top' ? dateRaw : (isHazir ? 'bottom' : 'top'),
+    fields: fields.length ? fields : (APPLICATION_FIELDS[id] || []),
+    required: required.length ? required : (APPLICATION_REQUIRED[id] || []).slice()
+  });
+}
+function templateFields(tpl) {
+  if (!tpl) return [];
+  const fields = parseApplicationFields(tpl.fields);
+  return fields.length ? fields : (APPLICATION_FIELDS[tpl.id] || []);
+}
+function templateRequired(tpl) {
+  if (!tpl) return [];
+  const out = parseApplicationRequired(tpl.required);
+  templateFields(tpl).forEach((f) => { if (f.required && !out.includes(f.key)) out.push(f.key); });
+  return out.length ? out : (APPLICATION_REQUIRED[tpl.id] || []).slice();
+}
+/* Cache shape: new {templates, inactiveIds}; the old plain-array
+   cache (pre-v56) is still readable. */
+function normalizeApplicationsCache(parsed) {
+  const valid = (arr) => (Array.isArray(arr) ? arr : [])
+    .filter((t) => t && t.id && t.title && t.subject && t.body);
+  if (Array.isArray(parsed)) {
+    const templates = valid(parsed);
+    return templates.length ? { templates, inactiveIds: [] } : null;
+  }
+  if (parsed && typeof parsed === 'object' && Array.isArray(parsed.templates)) {
+    const templates = valid(parsed.templates);
+    const inactiveIds = (Array.isArray(parsed.inactiveIds) ? parsed.inactiveIds : [])
+      .map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
+    return templates.length || inactiveIds.length ? { templates, inactiveIds } : null;
+  }
+  return null;
+}
+/* First missing required field, or a broken daysBetween/hazir date
+   range (guarded on the to-date field). Null when the letter may go. */
+function findApplicationRequiredMissing(template, fields) {
+  if (!template) return null;
+  const f = fields || {};
+  const defs = templateFields(template);
+  const byKey = {};
+  defs.forEach((d) => { byKey[d.key] = d; });
+  for (const key of templateRequired(template)) {
+    if (!String(f[key] == null ? '' : f[key]).trim()) return { key, def: byKey[key] || null };
+  }
+  const text = [template.subject, template.body, template.extra]
+    .concat(template.attachments || []).join('\n');
+  const pairs = [];
+  const re = /\{daysBetween(?:Word)?\(([A-Za-z][A-Za-z0-9_]*)\s*,\s*([A-Za-z][A-Za-z0-9_]*)\)\}/g;
+  let m;
+  while ((m = re.exec(text)) !== null) pairs.push([m[1], m[2]]);
+  if (template.id === HAZIR_APP_ID) pairs.push(['fromDate', 'toDate']);
+  for (const pair of pairs) {
+    if (!byKey[pair[1]] && f[pair[1]] == null) continue;
+    if (absenceDays(f[pair[0]], f[pair[1]]) == null) {
+      return { key: pair[1], def: byKey[pair[1]] || null };
+    }
+  }
+  return null;
+}
+/* Built-in six carry the full metadata too (fields reference the
+   built-in definitions above), so offline letters match the Sheet. */
+APPLICATIONS_FALLBACK.forEach((t, i) => {
+  const enriched = enrichApplicationTemplate(t);
+  if (!enriched.boraborLines.length) enriched.boraborLines = DEFAULT_BORABOR.slice();
+  APPLICATIONS_FALLBACK[i] = enriched;
+});
+Object.assign(AI_APPLICATION_TEMPLATE, enrichApplicationTemplate(AI_APPLICATION_TEMPLATE));
 const BN_MONTH_NAMES = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
 function formatDateDMY(d) {
   const p = (n) => String(n).padStart(2, '0');
@@ -2359,8 +2557,56 @@ function companyShortName(company) {
   const c = String(company == null ? '' : company).trim();
   return c.replace(/\s*কোম্পানি\s*$/, '').trim();
 }
-function defaultApplicationFields(appId, today) {
+/* Defaults from field definitions: def + defaultRule only (the
+   Sheet seed encodes the legacy defaults this way). Rules:
+   today|yesterday|tomorrow|prevMonth|nowTime|dayPartNow|
+   plusDays:N|endFromStart:fromKey:daysKey. Unknown rules keep def. */
+function applicationFieldDefaults(fields, today) {
   const now = today instanceof Date ? today : new Date();
+  const out = {};
+  const deferred = [];
+  const datePlus = (n) => formatDateDMY(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
+  (fields || []).forEach((f) => {
+    out[f.key] = f.def == null ? '' : String(f.def);
+    const rule = String(f.defaultRule || '').trim();
+    if (!rule) return;
+    if (rule === 'today') out[f.key] = datePlus(0);
+    else if (rule === 'yesterday') out[f.key] = datePlus(-1);
+    else if (rule === 'tomorrow') out[f.key] = datePlus(1);
+    else if (rule === 'prevMonth') {
+      const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      out[f.key] = BN_MONTH_NAMES[prev.getMonth()] + ' ' + prev.getFullYear();
+    } else if (rule === 'nowTime') {
+      const h12 = now.getHours() % 12 === 0 ? 12 : now.getHours() % 12;
+      out[f.key] = h12 + ':' + String(now.getMinutes()).padStart(2, '0');
+    } else if (rule === 'dayPartNow') {
+      out[f.key] = now.getHours() >= 12 ? 'বিকাল' : 'সকাল';
+    } else if (rule.startsWith('plusDays:')) {
+      const n = parseInt(rule.slice('plusDays:'.length), 10);
+      if (Number.isFinite(n)) out[f.key] = datePlus(n);
+    } else if (rule.startsWith('endFromStart:')) {
+      deferred.push({ key: f.key, parts: rule.split(':') });
+    }
+  });
+  deferred.forEach(({ key, parts }) => {
+    const from = parseDateDMY(normalizeDigits(out[parts[1]] || ''));
+    const days = parseInt(normalizeDigits(out[parts[2]] || ''), 10);
+    if (from && Number.isFinite(days) && days >= 1) {
+      out[key] = formatDateDMY(new Date(from.getFullYear(), from.getMonth(), from.getDate() + days - 1));
+    }
+  });
+  return out;
+}
+function defaultApplicationFields(appIdOrTemplate, today) {
+  const now = today instanceof Date ? today : new Date();
+  let appId = appIdOrTemplate;
+  if (appIdOrTemplate && typeof appIdOrTemplate === 'object') {
+    /* Remote template with its own fields: def + defaultRule only.
+       Without fields, the legacy per-id defaults below apply. */
+    const ownFields = parseApplicationFields(appIdOrTemplate.fields);
+    if (ownFields.length) return applicationFieldDefaults(ownFields, now);
+    appId = appIdOrTemplate.id;
+  }
   const out = {};
   (APPLICATION_FIELDS[appId] || []).forEach((f) => { out[f.key] = f.def; });
   if (appId === 'ration-uttolon') {
@@ -2385,36 +2631,83 @@ function defaultApplicationFields(appId, today) {
   }
   return out;
 }
+/* Sheet "applications" rows -> templates. Columns A-G as before,
+   H-Q remote metadata. active=FALSE ids ride along as
+   list.inactiveIds (they hide even a built-in with the same id);
+   duplicate ids: first row wins; stable sort by sort, then sheet
+   order (empty sort keeps sheet order, after numbered rows). */
 function mapApplications(objects) {
-  const out = [];
-  for (const o of objects || []) {
-    const id = (o.id || '').trim(), title = (o.title || '').trim();
-    if (!id || !title) continue;
-    if (!parseActive(o.active)) continue;
-    const subject = (o.subject || '').trim();
-    const body = (o.body || '').trim();
-    if (!subject || !body) continue;
-    out.push({
-      id, title, subject, body,
-      attachments: String(o.attachments || '').split('|').map((s) => s.replace(/\s+/g, ' ').trim()).filter(Boolean),
-      extra: String(o.extra || '').trim()
+  const wrapped = [];
+  const inactiveIds = [];
+  const seen = new Set();
+  (objects || []).forEach((o, index) => {
+    if (!o) return;
+    const id = String(o.id == null ? '' : o.id).trim();
+    if (!id || seen.has(id)) return;
+    if (!parseActive(o.active)) {
+      seen.add(id);
+      inactiveIds.push(id);
+      return;
+    }
+    const title = String(o.title == null ? '' : o.title).trim();
+    const subject = String(o.subject == null ? '' : o.subject).trim();
+    const body = String(o.body == null ? '' : o.body).trim();
+    if (!title || !subject || !body) return;
+    seen.add(id);
+    const sortText = String(o.sort == null ? '' : o.sort).trim();
+    const sortNum = sortText === '' ? null : Number(normalizeDigits(sortText));
+    wrapped.push({
+      index,
+      sort: Number.isFinite(sortNum) ? sortNum : null,
+      template: enrichApplicationTemplate({
+        id, title, subject, body,
+        titleEn: o.title_en, subtitle: o.subtitle, subtitleEn: o.subtitle_en,
+        attachments: String(o.attachments || '').split('|')
+          .map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean),
+        extra: o.extra, medium: o.medium, borabor: o.borabor,
+        signature: o.signature, datePosition: o.date_position,
+        fields: o.fields, required: o.required,
+        sort: Number.isFinite(sortNum) ? sortNum : null
+      })
     });
-  }
+  });
+  wrapped.sort((a, b) => {
+    const ka = a.sort == null ? Infinity : a.sort;
+    const kb = b.sort == null ? Infinity : b.sort;
+    return ka !== kb ? ka - kb : a.index - b.index;
+  });
+  const out = wrapped.map((w) => w.template);
+  out.inactiveIds = inactiveIds;
   return out;
 }
-/* The গরহাজির/অতিবাস হাজির application ships built-in (owner photo
-   2026-12-20) until/unless the Sheet applications tab carries it;
-   a Sheet copy with the same id wins. */
-function mergeApplicationTemplates(list) {
-  const base = Array.isArray(list) && list.length ? list.slice() : APPLICATIONS_FALLBACK.slice();
-  if (!base.some((t) => t.id === HAZIR_APP_ID)) {
-    const hazir = APPLICATIONS_FALLBACK.find((t) => t.id === HAZIR_APP_ID);
-    if (hazir) base.push(hazir);
-  }
-  return base;
+/* Sheet templates first (sheet order, sort applied), then built-ins
+   not in the Sheet and not inactive. The Sheet copy wins by id, so
+   a new Sheet row appears with no app update; offline the cache
+   (or the built-ins alone) keeps every letter working. */
+function mergeApplicationTemplates(list, inactiveIds) {
+  const inactive = new Set(
+    (Array.isArray(inactiveIds) ? inactiveIds
+      : (list && Array.isArray(list.inactiveIds) ? list.inactiveIds : []))
+      .map((x) => String(x == null ? '' : x).trim()).filter(Boolean));
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach((t) => {
+    if (!t || !t.id) return;
+    const id = String(t.id).trim();
+    if (!id || seen.has(id) || inactive.has(id)) return;
+    seen.add(id);
+    out.push(enrichApplicationTemplate(t));
+  });
+  APPLICATIONS_FALLBACK.forEach((t) => {
+    if (!seen.has(t.id) && !inactive.has(t.id)) {
+      seen.add(t.id);
+      out.push(t);
+    }
+  });
+  return out;
 }
-const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'companyShort', 'mobile', 'date', 'months', 'monthsWord', 'fromMonth', 'arrearsMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL', 'rationId', 'absenceType', 'absenceReason', 'joinDate', 'dayPart', 'joinTime'];
-function buildTemplateValues(fields) {
+const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'companyShort', 'mobile', 'date', 'today', 'months', 'monthsWord', 'fromMonth', 'arrearsMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL', 'rationId', 'absenceType', 'absenceReason', 'joinDate', 'dayPart', 'joinTime'];
+function buildTemplateValues(fields, template) {
   const f = fields || {};
   const get = (k) => String(f[k] == null ? '' : f[k]).trim();
   /* গরহাজির/অতিবাস হাজির: total days auto-counted from the two dates
@@ -2424,12 +2717,14 @@ function buildTemplateValues(fields) {
   const hazirDays = isHazir ? absenceDays(get('fromDate'), get('toDate')) : null;
   const daysValue = isHazir ? (hazirDays == null ? '' : String(hazirDays)) : get('days');
   const reasonType = get('absenceReasonType');
-  const absenceReason = reasonType === 'অন্যান্য' && get('absenceReasonOther')
-    ? get('absenceReasonOther') : reasonType;
-  return {
+  const absenceReason = reasonType
+    ? (reasonType === 'অন্যান্য' && get('absenceReasonOther') ? get('absenceReasonOther') : reasonType)
+    : get('absenceReason');
+  const values = {
     name: get('name'), rank: get('rank'), brush: bnNum(get('brush')), bp: bnNum(get('bp')),
     company: get('company'), companyShort: companyShortName(get('company')) || '......',
     mobile: bnNum(get('mobile')), date: bnNum(get('date')),
+    today: bnNum(get('today') || formatDateDMY(new Date())),
     months: bnNum(get('months')), monthsWord: bnNumberWords(get('months')),
     fromMonth: bnNum(get('fromMonth') || get('arrearsMonth')), arrearsMonth: bnNum(get('arrearsMonth')), reason: get('reason'),
     wifeName: get('wifeName'), marriageDate: bnNum(get('marriageDate')),
@@ -2442,6 +2737,29 @@ function buildTemplateValues(fields) {
     absenceType: get('absenceType') || 'গরহাজির', absenceReason,
     joinDate: bnNum(get('joinDate')), dayPart: get('dayPart') || 'সকাল', joinTime: bnNum(get('joinTime'))
   };
+  /* Generic remote fields: any field key is a placeholder.
+     number/tel/date/time (or format:"bn") print Bengali digits,
+     text/choice stay raw; {keyWord} is the Bengali number word. */
+  const defs = template ? templateFields(template) : [];
+  const defByKey = {};
+  defs.forEach((d) => { defByKey[d.key] = d; });
+  const keys = new Set(Object.keys(f).concat(defs.map((d) => d.key)));
+  keys.forEach((key) => {
+    const raw = get(key);
+    if (!Object.prototype.hasOwnProperty.call(values, key)) {
+      const def = defByKey[key];
+      values[key] = def && (def.format === 'bn' ||
+        ['number', 'tel', 'date', 'time'].includes(def.type)) ? bnNum(raw) : raw;
+    }
+    const wordKey = key + 'Word';
+    if (!Object.prototype.hasOwnProperty.call(values, wordKey) &&
+        (defByKey[key] || /^-?\d+(\.\d+)?$/.test(normalizeDigits(raw)))) {
+      values[wordKey] = /^-?\d+(\.\d+)?$/.test(normalizeDigits(raw)) ? bnNumberWords(raw) : '';
+    }
+  });
+  /* Raw (unformatted) values for {daysBetween(..)} / {choiceOther(..)}. */
+  Object.defineProperty(values, '__raw', { value: Object.assign({}, f), enumerable: false });
+  return values;
 }
 /* Blank BP / company must never leave broken fragments in a letter:
    "বিপি নং-," and ", -তে কর্মরত" are removed gracefully. */
@@ -2466,8 +2784,25 @@ function cleanupLetterText(text, values) {
 }
 function substituteTemplate(text, values) {
   const v = values || {};
-  const filled = String(text == null ? '' : text).replace(/\{([A-Za-z]+)\}/g, (m, key) => {
-    if (TEMPLATE_KEYS.includes(key)) return v[key] == null ? '' : String(v[key]);
+  const raw = v.__raw || v;
+  const rawGet = (k) => String(raw[k] == null ? '' : raw[k]).trim();
+  /* Function placeholders (text only, no code):
+     {daysBetween(from,to)} inclusive Bengali digits,
+     {daysBetweenWord(from,to)} in words, invalid dates -> blank;
+     {choiceOther(type,other)} other text when অন্যান্য is chosen. */
+  let filled = String(text == null ? '' : text).replace(
+    /\{(daysBetweenWord|daysBetween|choiceOther)\(([A-Za-z][A-Za-z0-9_]*)\s*,\s*([A-Za-z][A-Za-z0-9_]*)\)\}/g,
+    (m, fn, a, b) => {
+      if (fn === 'choiceOther') {
+        return rawGet(a) === 'অন্যান্য' && rawGet(b) ? rawGet(b) : rawGet(a);
+      }
+      const days = absenceDays(rawGet(a), rawGet(b));
+      if (days == null) return '';
+      return fn === 'daysBetweenWord' ? bnNumberWords(days) : bnNum(days);
+    });
+  filled = filled.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g, (m, key) => {
+    if (Object.prototype.hasOwnProperty.call(v, key)) return v[key] == null ? '' : String(v[key]);
+    if (TEMPLATE_KEYS.includes(key)) return '';
     return m; /* unknown placeholder: leave as-is, never crash */
   });
   return cleanupLetterText(filled, v);
@@ -2480,13 +2815,34 @@ function splitParagraphs(text) {
 }
 function buildLetterModel(template, fields, overrides) {
   const f = fields || {};
-  const values = buildTemplateValues(f);
+  const values = buildTemplateValues(f, template);
   const ov = overrides || {};
   const subject = ov.subject != null ? String(ov.subject).trim() : substituteTemplate(template.subject, values).trim();
   const bodyText = ov.body != null ? String(ov.body) : substituteTemplate(template.body, values);
   const dateText = bnNum(f.date) || toBnDigits(formatDateDMY(new Date()));
-  const isHazir = template.id === HAZIR_APP_ID;
-  const borabor = [f.borabor1, f.borabor2, f.borabor3].map((s) => String(s == null ? '' : s).trim()).filter(Boolean);
+  const isHazirId = template.id === HAZIR_APP_ID;
+  /* Remote format metadata, with the hazir photo format as the
+     fallback when a template carries none of it. */
+  const signatureRaw = String(template.signature == null ? '' : template.signature).trim();
+  const signatureType = !signatureRaw ? (isHazirId ? 'hazir' : 'standard')
+    : signatureRaw.toLowerCase() === 'hazir' ? 'hazir'
+    : signatureRaw.toLowerCase() === 'standard' ? 'standard' : 'custom';
+  const dateRaw = String(template.datePosition == null ? '' : template.datePosition).trim().toLowerCase();
+  const datePosition = dateRaw === 'bottom' || dateRaw === 'top'
+    ? dateRaw : (isHazirId ? 'bottom' : 'top');
+  const dateAtBottom = datePosition === 'bottom';
+  const mediumLine = substituteTemplate(
+    String(template.medium == null ? '' : template.medium).trim() ||
+      (isHazirId ? HAZIR_MEDIUM_LINE : ''), values).trim();
+  const formBorabor = [f.borabor1, f.borabor2, f.borabor3]
+    .map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
+  const templateBorabor = splitApplicationLines(
+    Array.isArray(template.boraborLines) && template.boraborLines.length
+      ? template.boraborLines : template.borabor)
+    .map((line) => substituteTemplate(line, values).trim()).filter(Boolean);
+  const boraborLines = formBorabor.length ? formBorabor
+    : templateBorabor.length ? templateBorabor
+    : (isHazirId ? HAZIR_BORABOR.slice() : DEFAULT_BORABOR.slice());
   const signatureLines = [];
   const rankBrush = digitsOnly(f.brush)
     ? [String(f.rank || '').trim(), bnNum(f.brush)].filter(Boolean).join('/')
@@ -2497,7 +2853,7 @@ function buildLetterModel(template, fields, overrides) {
      template wins when it carries the {rationId} token (or the user typed
      the line into a manual edit); otherwise insert the line right after
      the BP line, with a fill-in blank when the field is empty. */
-  if (template.id === 'ration-uttolon') {
+  if (template.id === 'ration-uttolon' && signatureType === 'standard') {
     const tplText = [template.subject, template.body, template.extra].join('\n');
     const ovText = [ov.subject || '', ov.body || ''].join('\n');
     if (!tplText.includes('{rationId}') && !ovText.includes('রেশন আইডি')) {
@@ -2505,7 +2861,7 @@ function buildLetterModel(template, fields, overrides) {
     }
   }
   const company = String(f.company || '').trim();
-  if (isHazir) {
+  if (signatureType === 'hazir') {
     /* Photo signature block, replacing the standard one:
        কনস্টেবল/নম্বর, (নাম), বিপি নং, "কোম্পানি" কোম্পানি,
        পিওএম-পূর্ব বিভাগ, ঢাকা মেট্রোপলিটন পুলিশ, ঢাকা।। */
@@ -2516,22 +2872,32 @@ function buildLetterModel(template, fields, overrides) {
     signatureLines.push('"' + (companyShortName(company) || '......') + '" কোম্পানি');
     signatureLines.push('পিওএম-পূর্ব বিভাগ');
     signatureLines.push('ঢাকা মেট্রোপলিটন পুলিশ, ঢাকা।।');
+  } else if (signatureType === 'custom') {
+    /* Standard বিনীত নিবেদক heading + signer name (renderer), then
+       these custom lines with placeholders filled. */
+    signatureLines.length = 0;
+    splitApplicationLines(signatureRaw).forEach((line) => {
+      const filled = substituteTemplate(line, values).trim();
+      if (filled) signatureLines.push(filled);
+    });
   } else {
     signatureLines.push(company ? company + ', পিওএম (পূর্ব), ডেমরা, ঢাকা।' : 'পিওএম (পূর্ব), ডেমরা, ঢাকা।');
     if (digitsOnly(f.mobile)) signatureLines.push('মোবাইল: ' + bnNum(f.mobile));
   }
   return {
-    dateLine: isHazir
+    dateLine: dateAtBottom
       ? 'তারিখঃ ' + dateText + (dateText.includes('খ্রি') ? '।' : 'খ্রিঃ।')
       : 'তারিখ: ' + dateText + (dateText.includes('খ্রি') ? '' : ' খ্রিঃ'),
-    dateAtBottom: isHazir,
-    mediumLine: isHazir ? HAZIR_MEDIUM_LINE : '',
-    hazirSignature: isHazir,
-    boraborLines: borabor.length ? borabor : (isHazir ? HAZIR_BORABOR.slice() : DEFAULT_BORABOR.slice()),
+    dateAtBottom,
+    datePosition,
+    mediumLine,
+    signature: signatureType === 'custom' ? signatureRaw : signatureType,
+    hazirSignature: signatureType === 'hazir',
+    boraborLines,
     subject,
     paragraphs: splitParagraphs(bodyText),
     attachments: (template.attachments || []).map((a) => substituteTemplate(a, values)).filter(Boolean),
-    extraLines: String(template.extra || '').split('\n').map((s) => substituteTemplate(s, values).trim()).filter(Boolean),
+    extraLines: String(template.extra || '').split('\n').map((x) => substituteTemplate(x, values).trim()).filter(Boolean),
     signerName: String(f.name || '').trim(),
     signatureLines
   };
@@ -3381,6 +3747,11 @@ owner_dashboard_title: 'Live Dashboard',
     owner_member_search_ph: 'সদস্যের নাম বা কং নম্বর খুঁজুন',
     owner_member_new: 'নতুন সদস্য',
     owner_member_save: 'সদস্য সেভ করুন',
+    member_add_title: 'নতুন সদস্য যোগ করুন',
+    member_add_save: 'যোগ করুন',
+    member_add_done: 'সদস্য যোগ হয়েছে।',
+    member_add_exists: 'এই কং নম্বরের সদস্য আগেই আছে। তথ্য বদলাতে হলে ডেভেলপারকে জানান।',
+    aria_add_member: 'নতুন সদস্য যোগ করুন',
     owner_f_brush: 'কং/ব্রাশ নম্বর', owner_f_name: 'পুরো নাম', owner_f_rank: 'পদবি',
     owner_f_phones: 'মোবাইল নম্বর (একাধিক হলে ; দিয়ে আলাদা করুন)',
     owner_f_blood: 'রক্তের গ্রুপ', owner_f_comp: 'কোম্পানি', owner_f_bp: 'BP নম্বর',
@@ -3715,6 +4086,11 @@ owner_dashboard_title: 'Live Dashboard',
     owner_member_search_ph: 'Search member name or constable number',
     owner_member_new: 'New member',
     owner_member_save: 'Save member',
+    member_add_title: 'Add new member',
+    member_add_save: 'Add',
+    member_add_done: 'Member added.',
+    member_add_exists: 'A member with this constable number already exists. To change information, contact the developer.',
+    aria_add_member: 'Add new member',
     owner_f_brush: 'Constable/brush number', owner_f_name: 'Full name', owner_f_rank: 'Rank',
     owner_f_phones: 'Mobile number(s), separated by ;',
     owner_f_blood: 'Blood group', owner_f_comp: 'Company', owner_f_bp: 'BP number',
@@ -4311,6 +4687,38 @@ function validateMemberForm(fields) {
     }
   };
 }
+/* Locally added members (the + button, for everyone): stored only on
+   this device, never sent to the Sheet. Existing information is the
+   owner's true data — nobody can edit or delete a member here; a
+   local row whose brush already exists in the Sheet data is dropped
+   (the Sheet row wins), so adding can never overwrite true data. */
+function normalizeLocalMembers(list) {
+  const out = [];
+  for (const m of list || []) {
+    if (!m || typeof m !== 'object') continue;
+    const brush = brushKey(m.brush);
+    const fullName = String(m.fullName || '').trim();
+    if (!brush || !fullName) continue;
+    out.push({
+      id: String(m.id || ('user_' + brush)).trim(),
+      rank: String(m.rank || '').trim(), brush, fullName,
+      phones: Array.isArray(m.phones) ? m.phones.filter(Boolean)
+        : splitPhones(m.phones),
+      blood: String(m.blood || '').trim(), comp: String(m.comp || '').trim(),
+      bp: digitsOnly(m.bp || ''), joinDate: String(m.joinDate || '').trim(),
+      batchTag: String(m.batchTag || '').trim(), local: true
+    });
+  }
+  return out;
+}
+function mergeLocalMembers(members, local) {
+  const base = (members || []).filter((m) => !m.local);
+  const seenBrush = new Set(base.map((m) => brushKey(m.brush)).filter(Boolean));
+  const seenId = new Set(base.map((m) => m.id));
+  const extra = normalizeLocalMembers(local).filter((m) =>
+    !seenId.has(m.id) && !seenBrush.has(brushKey(m.brush)));
+  return base.concat(extra);
+}
 function mapNotifications(objects) {
   const out = [];
   for (const o of objects || []) {
@@ -4370,7 +4778,7 @@ function buildSharePayload(kind, lang) {
   };
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_FIELDS, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
     SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, aiConfig,
     romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
     normalizeBloodValue, normalizeCompanyValue, companyMatches,
@@ -4405,7 +4813,7 @@ if (typeof document !== 'undefined') {
     standbyShift: 'day', standbyNumber: 1, standbyResults: null,
     standbySaved: { lists: [], selected: [], loaded: false },
     syncing: false, lightboxIndex: 0,
-    abedon: { templates: null, currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
+    abedon: { templates: null, inactiveIds: [], currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
     emergency: { list: null, openUnit: null },
     phonebook: { data: null, loading: false, refreshing: false, error: '', query: '', mainKey: null, trail: [], exact: false, source: '', stale: true, promise: null },
     gallery: { openCategory: null },
@@ -7190,7 +7598,10 @@ if (typeof document !== 'undefined') {
   const ABEDON_DOC_ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>';
   const ABEDON_ARROW = '<svg class="ab-list-arrow" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/></svg>';
   function getApplicationTemplates() {
-    return mergeApplicationTemplates(state.abedon.templates);
+    return mergeApplicationTemplates(state.abedon.templates, state.abedon.inactiveIds);
+  }
+  function applicationCardTitle(t) {
+    return state.lang === 'en' && t.titleEn ? t.titleEn : t.title;
   }
   function currentTemplate() {
     if (state.abedon.currentId === AI_APPLICATION_TEMPLATE.id) {
@@ -7203,14 +7614,14 @@ if (typeof document !== 'undefined') {
     try {
       const raw = localStorage.getItem(APPLICATIONS_CACHE_KEY);
       if (!raw) return null;
-      const arr = JSON.parse(raw);
-      if (!Array.isArray(arr) || !arr.length) return null;
-      const valid = arr.filter((t) => t && t.id && t.title && t.subject && t.body);
-      return valid.length ? valid : null;
+      return normalizeApplicationsCache(JSON.parse(raw));
     } catch (e) { return null; }
   }
-  function saveApplicationsCache(list) {
-    try { localStorage.setItem(APPLICATIONS_CACHE_KEY, JSON.stringify(list)); } catch (e) {}
+  function saveApplicationsCache(list, inactiveIds) {
+    try {
+      localStorage.setItem(APPLICATIONS_CACHE_KEY,
+        JSON.stringify({ templates: list, inactiveIds: inactiveIds || [] }));
+    } catch (e) {}
   }
   async function syncApplications() {
     if (!SheetConfig.APPLICATIONS_CSV_URL) return;
@@ -7219,9 +7630,11 @@ if (typeof document !== 'undefined') {
       const { headers, objects } = rowsToObjects(parseCSV(await fetchText(SheetConfig.APPLICATIONS_CSV_URL)));
       if (!hasHeaders(headers, ['id', 'title', 'subject', 'body'])) return;
       const parsed = mapApplications(objects);
-      if (!parsed.length) return;
+      const inactiveIds = parsed.inactiveIds || [];
+      if (!parsed.length && !inactiveIds.length) return;
       state.abedon.templates = parsed;
-      saveApplicationsCache(parsed);
+      state.abedon.inactiveIds = inactiveIds;
+      saveApplicationsCache(parsed, inactiveIds);
       renderAbedonList();
       if (state.view === 'abedon-form' && state.abedon.currentId) refreshAbedonForm(false);
     } catch (e) { /* keep cache/fallback templates */ }
@@ -7233,8 +7646,10 @@ if (typeof document !== 'undefined') {
       <button type="button" class="ab-list-item" data-abedon="${esc(t.id)}">
         <span class="tile-icon ${ABEDON_GRADS[i % ABEDON_GRADS.length]}">${ABEDON_DOC_ICON}</span>
         <span class="ab-list-text">
-          <span class="ab-list-title">${esc(t.title)}</span>
-          <span class="ab-list-sub">${esc((state.lang === 'en' ? APPLICATION_SUBTITLES_EN[t.id] : APPLICATION_SUBTITLES[t.id]) || L('abedon_default_sub'))}</span>
+          <span class="ab-list-title">${esc(applicationCardTitle(t))}</span>
+          <span class="ab-list-sub">${esc((state.lang === 'en'
+            ? (t.subtitleEn || APPLICATION_SUBTITLES_EN[t.id])
+            : (t.subtitle || APPLICATION_SUBTITLES[t.id])) || L('abedon_default_sub'))}</span>
         </span>
         ${ABEDON_ARROW}
       </button>`).join('');
@@ -7422,12 +7837,14 @@ if (typeof document !== 'undefined') {
     const cache = readCache();
     if (cache && cache.members && cache.members.length) {
       state.data.members = cache.members;
+      applyLocalMembers();
       return;
     }
     try {
       const fb = await loadFallback();
       if (fb && fb.members && fb.members.length) {
         state.data.members = fb.members;
+        applyLocalMembers();
         if (fb.drivers) state.data.drivers = fb.drivers;
         if (fb.officers) state.data.officers = fb.officers;
       }
@@ -7801,6 +8218,47 @@ if (typeof document !== 'undefined') {
         box.innerHTML = ''; box.hidden = true;
       });
     });
+  }
+  /* ----- add member (+ button, everyone; local device only) ----- */
+  function readLocalMembers() {
+    try { return normalizeLocalMembers(JSON.parse(localStorage.getItem(LOCAL_MEMBERS_KEY) || '[]')); }
+    catch (e) { return []; }
+  }
+  function applyLocalMembers() {
+    state.data.members = mergeLocalMembers(state.data.members, readLocalMembers());
+  }
+  function memberAddSave() {
+    const val = (id) => { const el = $(id); return el ? el.value : ''; };
+    const result = validateMemberForm({
+      brush: val('add-m-brush'), fullName: val('add-m-name'),
+      rank: val('add-m-rank'), phones: val('add-m-phones'),
+      blood: val('add-m-blood'), comp: val('add-m-comp'),
+      bp: val('add-m-bp'), joinDate: val('add-m-join'),
+      batchTag: val('add-m-batch')
+    });
+    if (!result.ok) {
+      toast(L(result.error === 'brush' ? 'owner_member_need_brush'
+        : result.error === 'name' ? 'owner_member_need_name' : 'owner_member_bad_phones'));
+      return;
+    }
+    const m = result.member;
+    /* True data wins: an existing brush can never be overwritten or
+       duplicated by adding — changes go through the developer. */
+    if (state.data.members.some((x) => brushKey(x.brush) === brushKey(m.brush))) {
+      toast(L('member_add_exists'));
+      return;
+    }
+    const local = readLocalMembers();
+    local.push({
+      id: 'user_' + Date.now(), rank: m.rank, brush: m.brush,
+      fullName: m.fullName, phones: splitPhones(m.phones), blood: m.blood,
+      comp: m.comp, bp: m.bp, joinDate: m.joinDate, batchTag: m.batchTag
+    });
+    try { localStorage.setItem(LOCAL_MEMBERS_KEY, JSON.stringify(local)); } catch (e) {}
+    applyLocalMembers();
+    closeDialog('member-add-overlay');
+    renderMembers(); renderCounts();
+    toast(L('member_add_done'));
   }
   async function ownerMemberSave() {
     if (!isOwnerSession(state.session)) return;
@@ -8719,10 +9177,13 @@ if (typeof document !== 'undefined') {
   function saveApplicant(fields) {
     const keep = {};
     ['name', 'rank', 'brush', 'bp', 'rationId', 'company', 'mobile', 'borabor1', 'borabor2', 'borabor3'].forEach((k) => { keep[k] = fields[k] || ''; });
-    /* The হাজির photo বরাবর block is per-application: never let it
-       overwrite the shared applicant borabor other letters use. */
+    /* A per-application বরাবর block (হাজির photo block, or a remote
+       template's own borabor) must never overwrite the shared
+       applicant borabor other letters use. */
     const tpl = currentTemplate();
-    if (tpl && tpl.id === HAZIR_APP_ID) {
+    const ownBorabor = tpl && Array.isArray(tpl.boraborLines) && tpl.boraborLines.length &&
+      tpl.boraborLines.join('|') !== DEFAULT_BORABOR.join('|');
+    if (tpl && (tpl.id === HAZIR_APP_ID || ownBorabor)) {
       const prev = readApplicant();
       ['borabor1', 'borabor2', 'borabor3'].forEach((k) => { keep[k] = prev[k] || ''; });
     }
@@ -8744,23 +9205,32 @@ if (typeof document !== 'undefined') {
   }
   function fieldLabel(f) { return state.lang === 'en' && f.labelEn ? f.labelEn : f.label; }
   function abFieldHtml(f, value) {
-    const phText = state.lang === 'en' && f.placeholderEn ? f.placeholderEn : f.placeholder;
+    const phFallback = f.type === 'date' ? (state.lang === 'en' ? 'DD/MM/YYYY' : 'দিন/মাস/বছর')
+      : f.type === 'time' ? (state.lang === 'en' ? 'e.g. 9:00' : 'যেমন: ৯:০০') : '';
+    const phText = (state.lang === 'en' && f.placeholderEn ? f.placeholderEn : f.placeholder) || phFallback;
     const ph = phText ? ` placeholder="${esc(phText)}"` : '';
-    const mode = f.type === 'number' || f.type === 'tel' ? ' inputmode="numeric"' : '';
+    const mode = ['number', 'tel', 'date', 'time'].includes(f.type) ? ' inputmode="numeric"' : '';
+    const inputType = f.type === 'date' || f.type === 'time' ? 'text' : (f.type || 'text');
     if (f.type === 'choice' && Array.isArray(f.options)) {
       const opts = f.options.map((o) =>
         `<option value="${esc(o.value)}"${o.value === value ? ' selected' : ''}>${esc(state.lang === 'en' && o.labelEn ? o.labelEn : o.label)}</option>`).join('');
       return `<div class="ab-field${f.wide ? ' wide' : ''}" data-ab-wrap="${f.key}"><label for="ab-f-${f.key}">${esc(fieldLabel(f))}</label><select id="ab-f-${f.key}" class="ab-input ab-select" data-ab-field="${f.key}">${opts}</select></div>`;
     }
-    return `<div class="ab-field${f.wide ? ' wide' : ''}" data-ab-wrap="${f.key}"><label for="ab-f-${f.key}">${esc(fieldLabel(f))}</label><input id="ab-f-${f.key}" class="ab-input" type="${f.type || 'text'}" data-ab-field="${f.key}" value="${esc(value == null ? '' : value)}"${ph}${mode} autocomplete="off"></div>`;
+    return `<div class="ab-field${f.wide ? ' wide' : ''}" data-ab-wrap="${f.key}"><label for="ab-f-${f.key}">${esc(fieldLabel(f))}</label><input id="ab-f-${f.key}" class="ab-input" type="${inputType}" data-ab-field="${f.key}" value="${esc(value == null ? '' : value)}"${ph}${mode} autocomplete="off"></div>`;
   }
-  /* অন্যান্য reason free-text box: only while অন্যান্য is chosen. */
-  function syncHazirOtherField() {
-    const typeEl = $('ab-f-absenceReasonType');
-    const wrap = document.querySelector('[data-ab-wrap="absenceReasonOther"]');
-    if (!typeEl || !wrap) return;
-    wrap.style.display = typeEl.value === 'অন্যান্য' ? '' : 'none';
+  /* showWhen fields (e.g. the hazir অন্যান্য reason box) show only
+     while their controlling field holds the named value. */
+  function syncShowWhenFields() {
+    const tpl = currentTemplate();
+    templateFields(tpl).forEach((f) => {
+      if (!f.showWhen) return;
+      const wrap = document.querySelector('[data-ab-wrap="' + f.key + '"]');
+      const control = $('ab-f-' + f.showWhen.key);
+      if (!wrap || !control) return;
+      wrap.style.display = control.value === f.showWhen.value ? '' : 'none';
+    });
   }
+  function syncHazirOtherField() { syncShowWhenFields(); }
   /* ----- AI আবেদন (web v51) -----
      New option beside the five Sheet applications. The user picks a
      type (existing types + সাধারণ আবেদন) or just writes the reason
@@ -8822,7 +9292,7 @@ if (typeof document !== 'undefined') {
     const tpl = currentTemplate(); if (!tpl) return;
     const applicant = readApplicant();
     const saved = state.abedon.fieldValues[tpl.id] || {};
-    const defaults = defaultApplicationFields(tpl.id, new Date());
+    const defaults = defaultApplicationFields(tpl, new Date());
     const val = (k, d) => (saved[k] != null ? saved[k] : (applicant[k] != null && applicant[k] !== '' ? applicant[k] : (d == null ? '' : d)));
     const common = [
       { key: 'brush', label: L('field_brush'), type: 'text' },
@@ -8852,18 +9322,27 @@ if (typeof document !== 'undefined') {
         if (me.comp) commonVals.company = companyDisplay(me.comp);
       }
     }
-    const isHazirTpl = tpl.id === HAZIR_APP_ID;
-    const boraborVals = isHazirTpl ? {
-      /* Photo বরাবর block; saved per-application edits still win. */
-      borabor1: saved.borabor1 != null ? saved.borabor1 : HAZIR_BORABOR[0],
-      borabor2: saved.borabor2 != null ? saved.borabor2 : HAZIR_BORABOR[1],
-      borabor3: saved.borabor3 != null ? saved.borabor3 : ''
+    /* বরাবর: template lines when the template carries its own
+       (remote borabor / hazir photo block); saved edits win. A
+       template carrying only the default block still respects a
+       member's own saved applicant borabor. */
+    const tplBorabor = Array.isArray(tpl.boraborLines) ? tpl.boraborLines : [];
+    const applicantBorabor = [applicant.borabor1, applicant.borabor2, applicant.borabor3]
+      .map((x) => String(x == null ? '' : x).trim()).filter(Boolean);
+    const useTplBorabor = tplBorabor.length > 0 &&
+      (tplBorabor.join('|') !== DEFAULT_BORABOR.join('|') ||
+        !applicantBorabor.length ||
+        applicantBorabor.join('|') === DEFAULT_BORABOR.join('|'));
+    const boraborVals = useTplBorabor ? {
+      borabor1: saved.borabor1 != null ? saved.borabor1 : (tplBorabor[0] || ''),
+      borabor2: saved.borabor2 != null ? saved.borabor2 : (tplBorabor[1] || ''),
+      borabor3: saved.borabor3 != null ? saved.borabor3 : (tplBorabor[2] || '')
     } : {
       borabor1: val('borabor1', t('borabor1') || DEFAULT_BORABOR[0]),
       borabor2: val('borabor2', t('borabor2') || DEFAULT_BORABOR[1]),
       borabor3: val('borabor3', t('borabor3') || DEFAULT_BORABOR[2])
     };
-    const extraFields = APPLICATION_FIELDS[tpl.id] || [];
+    const extraFields = templateFields(tpl);
     const extraHtml = extraFields.map((f) => abFieldHtml(f, saved[f.key] != null ? saved[f.key] : defaults[f.key])).join('');
     const isAiAbedon = tpl.id === AI_APPLICATION_TEMPLATE.id;
     const aiTypeOptions = [L('ai_abedon_general')]
@@ -8897,7 +9376,7 @@ if (typeof document !== 'undefined') {
         </div>
       </div>
       ${isAiAbedon ? aiHtml : (extraFields.length ? `<div class="ab-card"><h3 class="ab-card-title">${L('application_info')}</h3><div class="ab-grid">${extraHtml}</div></div>` : '')}`;
-    $('abedon-form-title').textContent = isAiAbedon ? L('ai_abedon_title') : tpl.title;
+    $('abedon-form-title').textContent = isAiAbedon ? L('ai_abedon_title') : applicationCardTitle(tpl);
     if (isAiAbedon) {
       const draftBtn = $('ai-abedon-draft');
       if (draftBtn) draftBtn.addEventListener('click', draftAiApplication);
@@ -8910,7 +9389,7 @@ if (typeof document !== 'undefined') {
         state.abedon.aiType = typeEl.value;
       });
     }
-    syncHazirOtherField();
+    syncShowWhenFields();
     state.abedon.lastAutoBrush = '';
     const edit = readAppEdits()[tpl.id];
     if (edit && (edit.subject != null || edit.body != null)) {
@@ -8931,14 +9410,14 @@ if (typeof document !== 'undefined') {
   }
   function regenerateAbedonText() {
     const tpl = currentTemplate(); if (!tpl) return;
-    const values = buildTemplateValues(collectAbedonFields());
+    const values = buildTemplateValues(collectAbedonFields(), tpl);
     $('abedon-subject').value = substituteTemplate(tpl.subject, values);
     $('abedon-body').value = substituteTemplate(tpl.body, values);
   }
   function refreshAbedonForm(rebuild) {
     if (rebuild) { buildAbedonForm(); return; }
     const tpl = currentTemplate(); if (!tpl) return;
-    $('abedon-form-title').textContent = tpl.title;
+    $('abedon-form-title').textContent = applicationCardTitle(tpl);
     if (!state.abedon.manualEdit) regenerateAbedonText();
     scheduleLetterRender();
   }
@@ -8963,7 +9442,7 @@ if (typeof document !== 'undefined') {
     else scheduleLetterRender();
   }
   function onAbedonFieldsInput(e) {
-    syncHazirOtherField();
+    syncShowWhenFields();
     const fields = collectAbedonFields();
     const tpl = currentTemplate();
     if (tpl) state.abedon.fieldValues[tpl.id] = fields;
@@ -9236,29 +9715,13 @@ if (typeof document !== 'undefined') {
       cb(blob, canvas);
     }, 'image/jpeg', 0.92);
   }
-  const ABEDON_REQUIRED = {
-    'ration-uttolon': ['arrearsMonth'],
-    'strir-ration': ['wifeName', 'marriageDate'],
-    'gorhajir-hazir': ['fromDate', 'toDate', 'joinDate', 'joinTime']
-  };
   function abedonRequiredMissing() {
-    // Returns the first empty required field label, or '' when all filled / body hand-edited.
+    // Returns the first empty required field, or '' when all filled / body hand-edited.
     const tpl = currentTemplate(); if (!tpl) return '';
     if (state.abedon.manualEdit) return '';
-    const required = ABEDON_REQUIRED[tpl.id] || [];
-    const fields = collectAbedonFields();
-    const defs = APPLICATION_FIELDS[tpl.id] || [];
-    for (const key of required) {
-      if (!String(fields[key] || '').trim()) {
-        const def = defs.find((f) => f.key === key);
-        return { key, label: def ? fieldLabel(def) : key };
-      }
-    }
-    if (tpl.id === HAZIR_APP_ID && absenceDays(fields.fromDate, fields.toDate) == null) {
-      const def = defs.find((f) => f.key === 'toDate');
-      return { key: 'toDate', label: def ? fieldLabel(def) : 'toDate' };
-    }
-    return '';
+    const missing = findApplicationRequiredMissing(tpl, collectAbedonFields());
+    if (!missing) return '';
+    return { key: missing.key, label: missing.def ? fieldLabel(missing.def) : missing.key };
   }
   function abedonGuard() {
     const missing = abedonRequiredMissing();
@@ -9445,7 +9908,7 @@ if (typeof document !== 'undefined') {
       state.control = newControl;
       state.lastSyncAt = Date.now();
       if (!unchanged) {
-        if (newMembers) state.data.members = newMembers;
+        if (newMembers) { state.data.members = newMembers; applyLocalMembers(); }
         if (newDrivers) state.data.drivers = newDrivers;
         if (newOfficers) state.data.officers = newOfficers;
         state.hash = newHash;
@@ -10447,6 +10910,9 @@ if (typeof document !== 'undefined') {
     $('owner-member-search').addEventListener('input', renderOwnerMemberResults);
     $('owner-member-new').addEventListener('click', () => fillOwnerMemberForm(null));
     $('owner-member-save').addEventListener('click', ownerMemberSave);
+    $('member-add-fab').addEventListener('click', () => openDialog('member-add-overlay'));
+    $('member-add-save').addEventListener('click', memberAddSave);
+    $('member-add-cancel').addEventListener('click', () => closeDialog('member-add-overlay'));
     
     $('owner-notice-save').addEventListener('click', ownerNoticeSave);
     $('owner-homeloop-add').addEventListener('click', ownerHomeLoopAdd);
@@ -10523,7 +10989,11 @@ if (typeof document !== 'undefined') {
     applyLoginGate();
     refreshLoginLockUi();
     renderFilters();
-    state.abedon.templates = readApplicationsCache();
+    const appsCache = readApplicationsCache();
+    if (appsCache) {
+      state.abedon.templates = appsCache.templates;
+      state.abedon.inactiveIds = appsCache.inactiveIds;
+    }
     renderAbedonList();
     state.emergency.list = readEmergencyCache();
     renderPhonebook();
@@ -10531,6 +11001,7 @@ if (typeof document !== 'undefined') {
     const cache = readCache();
     if (cache) {
       state.data = { members: cache.members, drivers: cache.drivers || [], officers: cache.officers || [] };
+      applyLocalMembers();
       state.control = cache.control || state.control;
       state.hash = cache.hash || ''; state.lastSyncAt = cache.lastSyncAt || 0; state.source = 'cache';
       renderAll(); applyControl();
@@ -10538,6 +11009,7 @@ if (typeof document !== 'undefined') {
       try {
         const fb = await loadFallback();
         state.data = { members: fb.members || [], drivers: fb.drivers || [], officers: fb.officers || [] };
+        applyLocalMembers();
         if (fb.control) state.control = fb.control;
         state.source = 'fallback';
         renderAll(); applyControl(); saveCache();
