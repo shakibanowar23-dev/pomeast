@@ -658,7 +658,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
       <div class="info-card">
         <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৬১</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
+        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৬২</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>
@@ -712,6 +712,10 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
           <button class="manage-tile owner-tile" type="button" data-owner-menu="applications">
             <span class="tile-icon grad-gold"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg></span>
             <span class="tile-title" data-i18n="owner_applications_title">Applications</span><span class="tile-sub" data-i18n="owner_applications_sub">See submitted applications</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="forms">
+            <span class="tile-icon grad-gold"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-9 14H7v-2h3v2zm0-4H7v-2h3v2zm7 4h-5v-2h5v2zm0-4h-5v-2h5v2zm0-4H7V7h10v2z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_forms_title">Application forms</span><span class="tile-sub" data-i18n="owner_forms_sub">Add / edit / hide forms — no update needed</span>
           </button>
           <button class="manage-tile owner-tile" type="button" data-owner-menu="stats">
             <span class="tile-icon grad-emerald"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z"/></svg></span>
@@ -792,6 +796,42 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
           <h4 data-i18n="owner_applications_title">Applications</h4>
           <div id="owner-applications"></div>
           <button id="owner-applications-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
+        </div>
+        <div class="owner-section" data-owner-panel="forms" hidden>
+          <h4 data-i18n="owner_forms_title">Application forms</h4>
+          <div id="owner-forms-list-wrap">
+            <div id="owner-forms-list"></div>
+            <button id="owner-forms-new" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_forms_new">Add new form</button>
+          </div>
+          <div id="owner-form-editor" hidden>
+            <label class="owner-form-label" data-i18n="owner_form_name">Form name</label>
+            <input id="owner-form-title" type="text" autocomplete="off">
+            <label class="owner-form-label" data-i18n="owner_form_subtitle">Short description</label>
+            <input id="owner-form-subtitle" type="text" autocomplete="off">
+            <label class="owner-form-label" data-i18n="owner_form_subject">Subject</label>
+            <input id="owner-form-subject" type="text" autocomplete="off">
+            <label class="owner-form-label" data-i18n="owner_form_body">Main text</label>
+            <textarea id="owner-form-body" rows="9"></textarea>
+            <p class="info-muted" data-i18n="owner_form_chips">Tap a button to insert it</p>
+            <div id="owner-form-chips" class="owner-form-chips"></div>
+            <label class="owner-form-label" data-i18n="owner_form_extra">Extra lines (optional)</label>
+            <textarea id="owner-form-extra" rows="3"></textarea>
+            <h4 data-i18n="owner_form_custom">Add your own field</h4>
+            <div id="owner-form-custom-list"></div>
+            <input id="owner-form-custom-label" type="text" data-i18n-ph="owner_form_custom_label" placeholder="Field label" autocomplete="off">
+            <select id="owner-form-custom-type" class="ab-input ab-select">
+              <option value="text" data-i18n="owner_form_type_text">Text</option>
+              <option value="date" data-i18n="owner_form_type_date">Date</option>
+              <option value="number" data-i18n="owner_form_type_number">Number</option>
+              <option value="choice" data-i18n="owner_form_type_choice">Choice</option>
+            </select>
+            <input id="owner-form-custom-options" type="text" data-i18n-ph="owner_form_choice_options" placeholder="Choices, comma separated" autocomplete="off">
+            <button id="owner-form-custom-add" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_form_custom_add">Add field</button>
+            <p class="info-muted" data-i18n="owner_form_preview">Preview</p>
+            <div class="ab-preview"><canvas id="owner-form-canvas" width="1654" height="2339"></canvas></div>
+            <button id="owner-form-save" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="owner_form_save">Save — goes to everyone</button>
+            <button id="owner-form-back" class="gradient-btn grad-amber logout-btn" type="button" data-i18n="owner_form_back">Back to form list</button>
+          </div>
         </div>
         <div class="owner-section" data-owner-panel="photos" hidden>
           <h4 data-i18n="owner_photos_title">Profile photos</h4>

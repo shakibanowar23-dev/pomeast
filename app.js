@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 61; /* kept in sync with sw.js CACHE_NAME 'pomeast-v61' */
+const WEB_VERSION = 62; /* kept in sync with sw.js CACHE_NAME 'pomeast-v62' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -1349,8 +1349,8 @@ const MANUAL_QA = [
     a: ['এক বাক্সে কং নম্বর কমা দিয়ে বা এক লাইনে একজন করে লিখুন। নাম-নম্বর মেশানো এলোমেলো লেখা পেস্ট করলেও অ্যাপ বুঝে সাজিয়ে দেবে। তারপর দিন/রাত বেছে তালিকা তৈরি করুন, Save করুন, WhatsApp-এ শেয়ার করুন।',
         'Write brush numbers with commas or one per line in the one box. Messy pasted name+number text is understood too. Then create, Save, and share on WhatsApp.'] },
   { q: ['আবেদন কিভাবে করবো?', 'How do I make an application?'],
-    a: ['আবেদন অংশে পছন্দের আবেদন (রেশন, দাড়ি, ছুটি, গরহাজির/অতিবাস হাজির…) বেছে তথ্য পূরণ করুন, তারপর PDF/JPG/প্রিন্ট করুন।',
-        'Pick an application (ration, beard, leave, গরহাজির/অতিবাস হাজির…), fill in your details, then PDF/JPG/print.'] },
+    a: ['আবেদন অংশে পছন্দের আবেদন (রেশন, দাড়ি, গরহাজির/অতিবাস হাজির…) বেছে তথ্য পূরণ করুন, তারপর PDF/JPG/প্রিন্ট করুন।',
+        'Pick an application (ration, beard, গরহাজির/অতিবাস হাজির…), fill in your details, then PDF/JPG/print.'] },
   { q: ['AI আবেদন কি?', 'What is AI Application?'],
     a: ['আবেদন অংশে AI আবেদন বেছে সহজ কথায় কারণ লিখুন — AI সুন্দর ভাষায় আবেদন লিখে দেবে। লেখা বদলে নিতে পারবেন, তারপর PDF/JPG/প্রিন্ট।',
         'Choose AI Application, write your reason in simple words, and AI drafts it formally. Edit it, then PDF/JPG/print.'] },
@@ -2272,20 +2272,6 @@ const APPLICATIONS_FALLBACK = [
     attachments: [], extra: ''
   },
   {
-    id: 'noimittik-chuti', title: 'নৈমিত্তিক ছুটির আবেদন',
-    subject: '{days} ({daysWord}) দিনের নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগের আবেদন।',
-    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank}/{brush} {name}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আগামী {fromDate} হইতে {toDate} পর্যন্ত মোট {days} ({daysWord}) দিনের নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগের অনুমতি আমার একান্ত প্রয়োজন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে উক্ত {days} ({daysWord}) দিনের নৈমিত্তিক ছুটি মঞ্জুর ও কর্মস্থল ত্যাগের অনুমতি প্রদান করিতে মর্জি হয়।',
-    attachments: [],
-    extra: 'ছুটিকালীন ঠিকানা: {leaveAddress}\nছুটিকালীন মোবাইল: {leaveMobile}\nইতোপূর্বে ভোগকৃত নৈমিত্তিক ছুটি: {usedCL} দিন\nপ্রাপ্য নৈমিত্তিক ছুটি: {dueCL} দিন\nছুটিকালীন দায়িত্ব পালনকারী: {dutyName}'
-  },
-  {
-    id: 'orjito-chuti', title: 'অর্জিত ছুটির আবেদন',
-    subject: '{days} ({daysWord}) দিনের অর্জিত ছুটির আবেদন।',
-    body: 'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank}/{brush} {name}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason} আগামী {fromDate} হইতে {toDate} পর্যন্ত মোট {days} ({daysWord}) দিনের অর্জিত ছুটি আমার একান্ত প্রয়োজন। আমার প্রাপ্য অর্জিত ছুটির পরিমাণ {dueEL} দিন।\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমাকে উক্ত {days} ({daysWord}) দিনের অর্জিত ছুটি মঞ্জুর করিতে মর্জি হয়।',
-    attachments: [],
-    extra: 'ছুটিকালীন ঠিকানা: {leaveAddress}\nছুটিকালীন মোবাইল: {leaveMobile}'
-  },
-  {
     /* Owner photo 2026-12-20: গরহাজির/অতিবাস হতে হাজির — exact paper
        format incl. মাধ্যম line (only this application), date at the
        bottom-left and the বিনীত signature block from the photo.
@@ -2312,16 +2298,12 @@ const APPLICATION_SUBTITLES_EN = {
   'ration-uttolon': 'Permission to draw arrears ration',
   'strir-ration': 'Family ration including wife',
   'dari-onumoti': 'Permission to keep a beard',
-  'noimittik-chuti': 'Casual leave & leaving station',
-  'orjito-chuti': 'Earned leave approval',
   'gorhajir-hazir': 'Reporting back after absence/overstay'
 };
 const APPLICATION_TITLES_EN = {
   'ration-uttolon': 'Arrears Ration Application',
   'strir-ration': "Wife's Ration Inclusion Application",
   'dari-onumoti': 'Beard Permission Application',
-  'noimittik-chuti': 'Casual Leave Application',
-  'orjito-chuti': 'Earned Leave Application',
   'gorhajir-hazir': 'Reporting After Absence/Overstay'
 };
 const APPLICATION_REQUIRED = {
@@ -2333,8 +2315,6 @@ const APPLICATION_SUBTITLES = {
   'ration-uttolon': 'বকেয়া মাসের রেশন তোলার অনুমতি',
   'strir-ration': 'স্ত্রীসহ পারিবারিক রেশন বরাদ্দ',
   'dari-onumoti': 'ধর্মীয় কারণে দাড়ি রাখার অনুমতি',
-  'noimittik-chuti': 'নৈমিত্তিক ছুটি ও কর্মস্থল ত্যাগ',
-  'orjito-chuti': 'অর্জিত ছুটি মঞ্জুরের আবেদন',
   'gorhajir-hazir': 'গরহাজির/অতিবাস শেষে হাজির হওয়া'
 };
 /* Per-application extra form fields (common applicant + বরাবর fields are shared). */
@@ -2350,26 +2330,6 @@ const APPLICATION_FIELDS = {
   ],
   'dari-onumoti': [
     { key: 'reason', label: 'কারণ', labelEn: 'Reason', type: 'text', def: 'ধর্মীয় অনুশাসন পালনের নিমিত্তে', wide: true }
-  ],
-  'noimittik-chuti': [
-    { key: 'days', label: 'কত দিন', labelEn: 'Number of days', type: 'number', def: '3' },
-    { key: 'fromDate', label: 'তারিখ থেকে', labelEn: 'From date', type: 'date', def: '', defaultRule: 'plusDays:7', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
-    { key: 'toDate', label: 'তারিখ পর্যন্ত', labelEn: 'To date', type: 'date', def: '', defaultRule: 'endFromStart:fromDate:days', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
-    { key: 'reason', label: 'কারণ', labelEn: 'Reason', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
-    { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', labelEn: 'Address during leave', type: 'text', def: '', wide: true },
-    { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', labelEn: 'Mobile during leave', type: 'tel', def: '' },
-    { key: 'usedCL', label: 'ইতোপূর্বে ভোগকৃত নৈমিত্তিক ছুটি (দিন)', labelEn: 'Casual leave already taken (days)', type: 'number', def: '' },
-    { key: 'dueCL', label: 'প্রাপ্য ছুটি (দিন)', labelEn: 'Leave due (days)', type: 'number', def: '' },
-    { key: 'dutyName', label: 'দায়িত্ব পালনকারীর নাম ও পদবী', labelEn: 'Name & designation of duty substitute', type: 'text', def: '', wide: true }
-  ],
-  'orjito-chuti': [
-    { key: 'days', label: 'কত দিন', labelEn: 'Number of days', type: 'number', def: '10' },
-    { key: 'fromDate', label: 'তারিখ থেকে', labelEn: 'From date', type: 'date', def: '', defaultRule: 'plusDays:7', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
-    { key: 'toDate', label: 'তারিখ পর্যন্ত', labelEn: 'To date', type: 'date', def: '', defaultRule: 'endFromStart:fromDate:days', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
-    { key: 'reason', label: 'কারণ', labelEn: 'Reason', type: 'text', def: 'পারিবারিক প্রয়োজনে', wide: true },
-    { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', labelEn: 'Address during leave', type: 'text', def: '', wide: true },
-    { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', labelEn: 'Mobile during leave', type: 'tel', def: '' },
-    { key: 'dueEL', label: 'প্রাপ্য অর্জিত ছুটির পরিমাণ (দিন)', labelEn: 'Earned leave due (days)', type: 'number', def: '' }
   ],
   'gorhajir-hazir': [
     { key: 'absenceType', label: 'গরহাজির নাকি অতিবাস', labelEn: 'Absence or overstay', type: 'choice', def: 'গরহাজির', wide: true,
@@ -2647,13 +2607,6 @@ function defaultApplicationFields(appIdOrTemplate, today) {
     const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     out.arrearsMonth = BN_MONTH_NAMES[prev.getMonth()] + ' ' + prev.getFullYear();
   }
-  if (appId === 'noimittik-chuti' || appId === 'orjito-chuti') {
-    const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7);
-    const days = parseInt(out.days, 10) || 1;
-    const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + days - 1);
-    out.fromDate = formatDateDMY(from);
-    out.toDate = formatDateDMY(to);
-  }
   if (appId === HAZIR_APP_ID) {
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     out.fromDate = formatDateDMY(yesterday);
@@ -2737,6 +2690,167 @@ function mergeApplicationTemplates(list, inactiveIds) {
       seen.add(t.id);
       out.push(t);
     }
+  });
+  return out;
+}
+/* ---- Owner আবেদন ফর্ম manager core (2026-12-22) ----
+   Owner adds/edits/hides forms from inside the app; saving writes
+   the Sheet applications tab via the Apps Script backend, and the
+   existing remote fetch shows/hides them for everyone with no app
+   update. Fields are auto-derived from the placeholders used in
+   subject/body/extra; common placeholders fill themselves from the
+   logged-in member. Pure functions, unit-tested. */
+const PLACEHOLDER_CATALOG = [
+  { key: 'name', label: 'নাম', labelEn: 'Name', auto: true },
+  { key: 'rank', label: 'পদবী', labelEn: 'Rank', auto: true },
+  { key: 'brush', label: 'কং/নম্বর', labelEn: 'Constable no.', auto: true },
+  { key: 'bp', label: 'বিপি নম্বর', labelEn: 'BP number', auto: true },
+  { key: 'company', label: 'কোম্পানি', labelEn: 'Company', auto: true },
+  { key: 'mobile', label: 'মোবাইল', labelEn: 'Mobile', auto: true },
+  { key: 'date', label: 'তারিখ', labelEn: 'Date', auto: true },
+  { key: 'reason', label: 'কারণ', labelEn: 'Reason', type: 'text', wide: true },
+  { key: 'fromDate', label: 'তারিখ থেকে', labelEn: 'From date', type: 'date', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+  { key: 'toDate', label: 'তারিখ পর্যন্ত', labelEn: 'To date', type: 'date', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+  { key: 'days', label: 'কত দিন', labelEn: 'How many days', type: 'number' },
+  { key: 'daysWord', label: 'দিন (কথায়)', labelEn: 'Days in words', auto: true },
+  { key: 'leaveAddress', label: 'ছুটিকালীন ঠিকানা', labelEn: 'Address during leave', type: 'text', wide: true },
+  { key: 'leaveMobile', label: 'ছুটিকালীন মোবাইল', labelEn: 'Mobile during leave', type: 'tel' },
+  { key: 'arrearsMonth', label: 'বকেয়া মাস', labelEn: 'Arrears month', type: 'text', placeholder: 'যেমন: সেপ্টেম্বর ২০২৬', placeholderEn: 'e.g. September 2026' },
+  { key: 'wifeName', label: 'স্ত্রীর নাম', labelEn: "Wife's name", type: 'text', wide: true },
+  { key: 'marriageDate', label: 'বিয়ের তারিখ', labelEn: 'Marriage date', type: 'date', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+  { key: 'members', label: 'সদস্য সংখ্যা', labelEn: 'Number of members', type: 'number' },
+  { key: 'joinDate', label: 'যোগদানের তারিখ', labelEn: 'Joining date', type: 'date', placeholder: 'দিন/মাস/বছর', placeholderEn: 'DD/MM/YYYY' },
+  { key: 'joinTime', label: 'যোগদানের সময়', labelEn: 'Joining time', type: 'time' }
+];
+const PLACEHOLDER_BY_KEY = {};
+PLACEHOLDER_CATALOG.forEach((p) => { PLACEHOLDER_BY_KEY[p.key] = p; });
+const AUTO_PLACEHOLDER_KEYS = new Set(
+  PLACEHOLDER_CATALOG.filter((p) => p.auto).map((p) => p.key)
+    .concat(['companyShort', 'today', 'monthsWord', 'rationId', 'absenceReason', 'dayPart']));
+function placeholdersInText(text) {
+  const out = [];
+  const seen = new Set();
+  const re = /\{([A-Za-z][A-Za-z0-9_]*)(?:\([^)]*\))?\}/g;
+  let m;
+  while ((m = re.exec(String(text == null ? '' : text))) !== null) {
+    if (!seen.has(m[1])) { seen.add(m[1]); out.push(m[1]); }
+  }
+  return out;
+}
+/* Fields for a form being saved: every non-auto placeholder used in
+   subject/body/extra becomes an input (known keys get their proper
+   label/type; unknown keys become a plain text input), plus the
+   owner's custom fields. Existing field defs (labels/options/rules
+   from the Sheet) are preserved for keys that stay. */
+function deriveApplicationFields(form, existingFields) {
+  const f = form || {};
+  const existing = {};
+  (Array.isArray(existingFields) ? existingFields : []).forEach((d) => {
+    if (d && d.key) existing[d.key] = d;
+  });
+  const custom = {};
+  (Array.isArray(f.customFields) ? f.customFields : []).forEach((d) => {
+    if (d && d.key) custom[d.key] = d;
+  });
+  const keys = placeholdersInText([f.subject, f.body, f.extra].join('\n'))
+    .filter((k) => !AUTO_PLACEHOLDER_KEYS.has(k));
+  Object.keys(custom).forEach((k) => { if (!keys.includes(k)) keys.push(k); });
+  return keys.map((key) => {
+    if (custom[key]) {
+      const c = custom[key];
+      const def = { key, label: String(c.label || key), type: c.type || 'text' };
+      if (c.labelEn) def.labelEn = String(c.labelEn);
+      if (Array.isArray(c.options) && c.options.length) {
+        def.options = c.options.map((o) => (typeof o === 'string'
+          ? { value: o, label: o } : o));
+      }
+      if (c.wide) def.wide = true;
+      return def;
+    }
+    if (existing[key]) return existing[key];
+    const cat = PLACEHOLDER_BY_KEY[key];
+    if (cat) {
+      const def = { key, label: cat.label, type: cat.type || 'text', labelEn: cat.labelEn };
+      if (cat.wide) def.wide = true;
+      if (cat.placeholder) def.placeholder = cat.placeholder;
+      if (cat.placeholderEn) def.placeholderEn = cat.placeholderEn;
+      return def;
+    }
+    return { key, label: key, type: 'text' };
+  });
+}
+/* Sheet-row payload for application_template_upsert. Returns
+   {ok:true, template} or {ok:false, error}. New forms get an
+   owner- id (hard-deletable later); built-ins keep their id. */
+function buildTemplateUpsertPayload(form, existingFields, nowMs) {
+  const f = form || {};
+  const title = String(f.title == null ? '' : f.title).trim();
+  const subject = String(f.subject == null ? '' : f.subject).trim();
+  const body = String(f.body == null ? '' : f.body).trim();
+  if (!title) return { ok: false, error: 'title' };
+  if (!subject) return { ok: false, error: 'subject' };
+  if (!body) return { ok: false, error: 'body' };
+  let id = String(f.id == null ? '' : f.id).trim();
+  if (id && !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id)) return { ok: false, error: 'id' };
+  if (!id) id = 'owner-' + (nowMs || Date.now()).toString(36);
+  const fields = deriveApplicationFields(f, existingFields);
+  const sortNum = Number(f.sort);
+  return {
+    ok: true,
+    template: {
+      id, title, subject, body,
+      attachments: String(f.attachments == null ? '' : f.attachments),
+      extra: String(f.extra == null ? '' : f.extra),
+      active: f.active === false ? 'FALSE' : 'TRUE',
+      title_en: String(f.title_en == null ? '' : f.title_en),
+      subtitle: String(f.subtitle == null ? '' : f.subtitle).trim(),
+      subtitle_en: String(f.subtitle_en == null ? '' : f.subtitle_en),
+      medium: String(f.medium == null ? '' : f.medium),
+      borabor: String(f.borabor == null ? '' : f.borabor),
+      signature: String(f.signature || 'standard'),
+      date_position: String(f.date_position || 'top'),
+      fields: JSON.stringify(fields),
+      required: String(f.required == null ? '' : f.required),
+      sort: Number.isFinite(sortNum) && String(f.sort).trim() !== '' ? String(sortNum) : ''
+    }
+  };
+}
+/* Every form the Owner manager lists: Sheet rows (active + hidden)
+   first, then built-ins not in the Sheet (active unless hidden).
+   Each entry: {template(row shape), active, source, deletable}. */
+function ownerFormList(sheetRows, inactiveIds) {
+  const inactive = new Set((inactiveIds || []).map((x) => String(x).trim()).filter(Boolean));
+  const seen = new Set();
+  const out = [];
+  (Array.isArray(sheetRows) ? sheetRows : []).forEach((row) => {
+    if (!row || !String(row.id || '').trim()) return;
+    const id = String(row.id).trim();
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push({
+      row, active: parseActive(row.active), source: 'sheet',
+      deletable: id.startsWith('owner-')
+    });
+  });
+  APPLICATIONS_FALLBACK.forEach((t) => {
+    if (seen.has(t.id)) return;
+    seen.add(t.id);
+    out.push({
+      row: {
+        id: t.id, title: t.title, subject: t.subject, body: t.body,
+        attachments: (t.attachments || []).join(' | '), extra: t.extra || '',
+        active: inactive.has(t.id) ? 'FALSE' : 'TRUE',
+        title_en: t.titleEn || '', subtitle: t.subtitle || '',
+        subtitle_en: t.subtitleEn || '', medium: t.medium || '',
+        borabor: (t.boraborLines || []).join(' | '),
+        signature: t.signature || 'standard',
+        date_position: t.datePosition || 'top',
+        fields: JSON.stringify(templateFields(t)),
+        required: templateRequired(t).join(','),
+        sort: t.sort == null ? '' : String(t.sort)
+      },
+      active: !inactive.has(t.id), source: 'builtin', deletable: false
+    });
   });
   return out;
 }
@@ -3824,6 +3938,25 @@ owner_dashboard_title: 'Live Dashboard',
     owner_duty_ph: 'ডিউটি লিস্ট এখানে লিখুন বা পেস্ট করুন',
     owner_duty_send: 'ডিউটি লিস্ট পাঠান',
     owner_duty_need_text: 'আগে ডিউটি লিস্ট লিখুন।',
+    owner_forms_title: 'আবেদন ফর্ম', owner_forms_sub: 'ফর্ম যোগ / বদল / লুকান — আপডেট ছাড়াই',
+    owner_forms_new: 'নতুন ফর্ম যোগ করুন', owner_forms_edit: 'সম্পাদনা',
+    owner_forms_hide: 'লুকান', owner_forms_show: 'আবার দেখান',
+    owner_forms_delete: 'মুছে ফেলুন', owner_forms_hidden: 'লুকানো আছে',
+    owner_forms_visible: 'সবাই দেখতে পাচ্ছে',
+    owner_forms_delete_confirm: 'এই ফর্মটি একেবারে মুছে যাবে। নিশ্চিত?',
+    owner_form_name: 'ফর্মের নাম', owner_form_subtitle: 'ছোট বর্ণনা',
+    owner_form_subject: 'বিষয়', owner_form_body: 'মূল লেখা',
+    owner_form_extra: 'নিচের অতিরিক্ত লাইন (ঐচ্ছিক)',
+    owner_form_chips: 'নিচের বোতাম চাপলে লেখায় বসবে — সদস্যের তথ্য নিজে নিজে আসবে',
+    owner_form_custom: 'নিজের ঘর যোগ করুন', owner_form_custom_label: 'ঘরের নাম',
+    owner_form_custom_type: 'ধরন', owner_form_custom_add: 'ঘর যোগ করুন',
+    owner_form_preview: 'প্রিভিউ — সদস্যরা এমন দেখবে',
+    owner_form_save: 'সেভ করুন — সবার কাছে যাবে', owner_form_back: 'ফর্মের তালিকায় ফিরুন',
+    owner_form_need: 'ফর্মের নাম, বিষয় আর মূল লেখা — তিনটাই লাগবে।',
+    owner_form_loading: 'ফর্মের তালিকা আসছে…',
+    owner_form_type_text: 'লেখা', owner_form_type_date: 'তারিখ',
+    owner_form_type_number: 'সংখ্যা', owner_form_type_choice: 'পছন্দ',
+    owner_form_choice_options: 'পছন্দগুলো কমা দিয়ে লিখুন',
     owner_applications_title: 'আবেদনসমূহ',
     owner_applications_empty: 'এখনো কোনো আবেদনের রেকর্ড আসেনি।',
     owner_saved: 'সেভ হয়েছে',
@@ -3958,7 +4091,7 @@ owner_dashboard_title: 'Live Dashboard',
     ai_abedon_sub: 'সহজ কথায় কারণ লিখুন, AI আনুষ্ঠানিক আবেদন সাজিয়ে দেবে',
     ai_abedon_type: 'আবেদনের ধরন', ai_abedon_general: 'সাধারণ আবেদন',
     ai_abedon_reason: 'কারণটা সহজ কথায় লিখুন',
-    ai_abedon_reason_ph: 'যেমন: বাবা অসুস্থ, বাড়ি যেতে ৩ দিনের ছুটি লাগবে',
+    ai_abedon_reason_ph: 'যেমন: গত মাসে ডিউটিতে ব্যস্ত থাকায় রেশন তুলতে পারিনি',
     ai_abedon_draft_btn: 'AI দিয়ে আবেদন সাজান',
     ai_abedon_working: 'AI আবেদন সাজাচ্ছে…',
     ai_abedon_retry: 'আবার চেষ্টা করুন',
@@ -4167,6 +4300,25 @@ owner_dashboard_title: 'Live Dashboard',
     owner_duty_ph: 'Write or paste the duty list here',
     owner_duty_send: 'Send duty list',
     owner_duty_need_text: 'Write the duty list first.',
+    owner_forms_title: 'Application forms', owner_forms_sub: 'Add / edit / hide forms — no update needed',
+    owner_forms_new: 'Add new form', owner_forms_edit: 'Edit',
+    owner_forms_hide: 'Hide', owner_forms_show: 'Show again',
+    owner_forms_delete: 'Delete', owner_forms_hidden: 'Hidden',
+    owner_forms_visible: 'Visible to everyone',
+    owner_forms_delete_confirm: 'This form will be deleted permanently. Sure?',
+    owner_form_name: 'Form name', owner_form_subtitle: 'Short description',
+    owner_form_subject: 'Subject', owner_form_body: 'Main text',
+    owner_form_extra: 'Extra lines at the bottom (optional)',
+    owner_form_chips: 'Tap a button to insert it — member info fills in automatically',
+    owner_form_custom: 'Add your own field', owner_form_custom_label: 'Field label',
+    owner_form_custom_type: 'Type', owner_form_custom_add: 'Add field',
+    owner_form_preview: 'Preview — how members will see it',
+    owner_form_save: 'Save — goes to everyone', owner_form_back: 'Back to form list',
+    owner_form_need: 'Form name, subject and main text are all needed.',
+    owner_form_loading: 'Loading forms…',
+    owner_form_type_text: 'Text', owner_form_type_date: 'Date',
+    owner_form_type_number: 'Number', owner_form_type_choice: 'Choice',
+    owner_form_choice_options: 'Write the choices separated by commas',
     owner_applications_title: 'Applications',
     owner_applications_empty: 'No application records yet.',
     owner_saved: 'Saved',
@@ -4301,7 +4453,7 @@ owner_dashboard_title: 'Live Dashboard',
     ai_abedon_sub: 'Write the reason in simple words; AI drafts the formal application',
     ai_abedon_type: 'Application type', ai_abedon_general: 'General application',
     ai_abedon_reason: 'Write the reason in simple words',
-    ai_abedon_reason_ph: 'e.g. My father is ill; I need 3 days of leave to go home',
+    ai_abedon_reason_ph: 'e.g. I could not draw ration last month due to duty',
     ai_abedon_draft_btn: 'Draft with AI',
     ai_abedon_working: 'AI is drafting the application…',
     ai_abedon_retry: 'Try again',
@@ -4820,7 +4972,7 @@ function buildSharePayload(kind, lang) {
   };
 }
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
     SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, aiConfig,
     romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
     normalizeBloodValue, normalizeCompanyValue, companyMatches,
@@ -8209,6 +8361,8 @@ if (typeof document !== 'undefined') {
       loadAdminLogins(); renderOwnerControl();
     } else if (view === 'applications') {
       syncNotifications(); renderOwnerApplications();
+    } else if (view === 'forms') {
+      loadOwnerForms();
     } else if (view !== 'closed' && view !== 'menu') {
       renderOwnerControl();
     }
@@ -8344,6 +8498,255 @@ if (typeof document !== 'undefined') {
         '</span>' +
         '<span class="admin-login-meta">' + esc(fmtLoginTime(n.createdAt)) + '</span>' +
       '</div>').join('');
+  }
+  /* ----- Owner আবেদন ফর্ম manager (owner session only) -----
+     List/add/edit/hide/show/delete application forms. Saves go to
+     the Apps Script backend (application_template_*); the Sheet
+     applications tab is the store, and the normal remote fetch
+     shows/hides forms for everyone with no app update. Until the
+     server v7 redeploy, saves reply bad_action and the owner sees
+     the plain "server update needed" message — nothing crashes. */
+  let ownerFormRows = null;      /* raw Sheet rows (active + hidden) */
+  let ownerFormEditing = null;   /* row being edited, or null = new */
+  let ownerFormCustom = [];      /* custom fields of the open editor */
+  async function ownerTemplateRequest(action, payload) {
+    if (!isOwnerSession(state.session)) return { ok: false, error: 'not_owner' };
+    const url = ownerBackendUrl();
+    if (!url) return { ok: false, error: 'not_connected' };
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign(
+          { action, k: OWNER_ADMIN_KEY, n: state.session.number }, payload || {}))
+      });
+      const data = await res.json();
+      return data && typeof data === 'object' ? data : { ok: false, error: 'bad_response' };
+    } catch (e) { return { ok: false, error: 'network' }; }
+  }
+  async function loadOwnerForms() {
+    if (!isOwnerSession(state.session)) return;
+    const box = $('owner-forms-list');
+    if (box && !ownerFormRows) box.innerHTML = '<p class="info-muted">' + esc(L('owner_form_loading')) + '</p>';
+    const data = await ownerTemplateRequest('application_template_list', {});
+    if (data && data.ok && Array.isArray(data.templates)) {
+      ownerFormRows = data.templates;
+    } else {
+      /* Server not updated yet / offline: read the Sheet tab CSV
+         directly so the list still shows (saves will ask for the
+         server update). */
+      try {
+        const { objects } = rowsToObjects(parseCSV(await fetchText(SheetConfig.APPLICATIONS_CSV_URL)));
+        ownerFormRows = objects.filter((o) => o && String(o.id || '').trim());
+      } catch (e) { ownerFormRows = ownerFormRows || []; }
+    }
+    renderOwnerForms();
+  }
+  function renderOwnerForms() {
+    const box = $('owner-forms-list');
+    if (!box || !isOwnerSession(state.session)) return;
+    const entries = ownerFormList(ownerFormRows || [], state.abedon.inactiveIds);
+    box.innerHTML = entries.map((e, i) =>
+      '<div class="admin-login-row owner-form-row">' +
+        '<span class="admin-login-main">' +
+          '<span class="admin-login-name">' + esc(e.row.title || e.row.id) + '</span>' +
+          '<span class="admin-login-sub">' +
+            esc(L(e.active ? 'owner_forms_visible' : 'owner_forms_hidden')) +
+          '</span>' +
+        '</span>' +
+        '<span class="owner-form-actions">' +
+          '<button type="button" class="ab-reset-btn" data-form-edit="' + i + '">' + esc(L('owner_forms_edit')) + '</button>' +
+          (e.active
+            ? '<button type="button" class="ab-reset-btn" data-form-hide="' + i + '">' + esc(L('owner_forms_hide')) + '</button>'
+            : '<button type="button" class="ab-reset-btn" data-form-show="' + i + '">' + esc(L('owner_forms_show')) + '</button>') +
+          (e.deletable
+            ? '<button type="button" class="ab-reset-btn" data-form-delete="' + i + '">' + esc(L('owner_forms_delete')) + '</button>'
+            : '') +
+        '</span>' +
+      '</div>').join('');
+    const bind = (attr, fn) => box.querySelectorAll('[' + attr + ']').forEach((el) => {
+      el.addEventListener('click', () => fn(entries[Number(el.getAttribute(attr))]));
+    });
+    bind('data-form-edit', (e) => openOwnerFormEditor(e.row));
+    bind('data-form-hide', (e) => setOwnerFormActive(e, false));
+    bind('data-form-show', (e) => setOwnerFormActive(e, true));
+    bind('data-form-delete', (e) => deleteOwnerForm(e));
+  }
+  async function afterOwnerFormSave(data) {
+    if (!ownerSaveToast(data)) return false;
+    ownerFormRows = null;
+    await loadOwnerForms();
+    syncApplications();
+    return true;
+  }
+  async function setOwnerFormActive(entry, active) {
+    if (!entry) return;
+    let data = await ownerTemplateRequest('application_template_set_active',
+      { id: entry.row.id, active });
+    if (data && data.error === 'not_found') {
+      /* Built-in with no Sheet row yet: write the full row hidden/shown. */
+      const built = buildTemplateUpsertPayload(
+        Object.assign({}, entry.row, { active }), parseApplicationFields(entry.row.fields));
+      if (built.ok) {
+        data = await ownerTemplateRequest('application_template_upsert', { template: built.template });
+      }
+    }
+    await afterOwnerFormSave(data);
+  }
+  async function deleteOwnerForm(entry) {
+    if (!entry || !entry.deletable) return;
+    if (typeof confirm === 'function' && !confirm(L('owner_forms_delete_confirm'))) return;
+    const data = await ownerTemplateRequest('application_template_delete', { id: entry.row.id });
+    await afterOwnerFormSave(data);
+  }
+  function ownerFormField(id) { const el = $(id); return el ? el.value : ''; }
+  function openOwnerFormEditor(row) {
+    if (!isOwnerSession(state.session)) return;
+    ownerFormEditing = row || null;
+    ownerFormCustom = [];
+    if (row) {
+      const known = new Set(PLACEHOLDER_CATALOG.map((p) => p.key));
+      parseApplicationFields(row.fields).forEach((d) => {
+        if (!known.has(d.key)) ownerFormCustom.push(d);
+      });
+    }
+    const set = (id, v) => { const el = $(id); if (el) el.value = v == null ? '' : v; };
+    set('owner-form-title', row ? row.title : '');
+    set('owner-form-subtitle', row ? row.subtitle : '');
+    set('owner-form-subject', row ? row.subject : '');
+    set('owner-form-body', row ? row.body :
+      'জনাব,\n\nবিনীত নিবেদন এই যে, আমি {rank}/{brush} {name}, বিপি নং-{bp}, {company}-তে কর্মরত আছি। {reason}\n\nঅতএব, মহোদয়ের নিকট বিনীত প্রার্থনা এই যে, আমার আবেদনটি মঞ্জুর করিতে মর্জি হয়।');
+    set('owner-form-extra', row ? row.extra : '');
+    const list = $('owner-forms-list-wrap'); if (list) list.hidden = true;
+    const ed = $('owner-form-editor'); if (ed) ed.hidden = false;
+    renderOwnerFormChips();
+    renderOwnerFormCustom();
+    renderOwnerFormPreview();
+  }
+  function closeOwnerFormEditor() {
+    ownerFormEditing = null;
+    const list = $('owner-forms-list-wrap'); if (list) list.hidden = false;
+    const ed = $('owner-form-editor'); if (ed) ed.hidden = true;
+  }
+  function insertOwnerFormPlaceholder(key) {
+    const body = $('owner-form-body');
+    if (!body) return;
+    const text = '{' + key + '}';
+    const start = body.selectionStart == null ? body.value.length : body.selectionStart;
+    const end = body.selectionEnd == null ? start : body.selectionEnd;
+    body.value = body.value.slice(0, start) + text + body.value.slice(end);
+    body.focus();
+    try { body.setSelectionRange(start + text.length, start + text.length); } catch (e) {}
+    renderOwnerFormPreview();
+  }
+  function renderOwnerFormChips() {
+    const box = $('owner-form-chips');
+    if (!box) return;
+    box.innerHTML = PLACEHOLDER_CATALOG.map((p) =>
+      '<button type="button" class="ab-reset-btn owner-form-chip" data-form-chip="' +
+        esc(p.key) + '">' + esc(state.lang === 'en' ? p.labelEn : p.label) + '</button>').join('');
+    box.querySelectorAll('[data-form-chip]').forEach((el) => {
+      el.addEventListener('click', () => insertOwnerFormPlaceholder(el.getAttribute('data-form-chip')));
+    });
+  }
+  function renderOwnerFormCustom() {
+    const box = $('owner-form-custom-list');
+    if (!box) return;
+    box.innerHTML = ownerFormCustom.map((d, i) =>
+      '<span class="owner-form-custom-item">' + esc(d.label || d.key) +
+      ' <button type="button" class="ab-reset-btn" data-form-custom-del="' + i + '">×</button></span>').join('');
+    box.querySelectorAll('[data-form-custom-del]').forEach((el) => {
+      el.addEventListener('click', () => {
+        ownerFormCustom.splice(Number(el.getAttribute('data-form-custom-del')), 1);
+        renderOwnerFormCustom();
+        renderOwnerFormPreview();
+      });
+    });
+  }
+  function addOwnerFormCustom() {
+    const label = ownerFormField('owner-form-custom-label').trim();
+    if (!label) return;
+    const type = ownerFormField('owner-form-custom-type') || 'text';
+    let n = ownerFormCustom.length + 1;
+    let key = 'custom' + n;
+    const used = new Set(ownerFormCustom.map((d) => d.key));
+    while (used.has(key)) { n += 1; key = 'custom' + n; }
+    const def = { key, label, type, wide: type === 'text' };
+    if (type === 'choice') {
+      def.options = ownerFormField('owner-form-custom-options')
+        .split(',').map((x) => x.trim()).filter(Boolean)
+        .map((x) => ({ value: x, label: x }));
+    }
+    ownerFormCustom.push(def);
+    const labelEl = $('owner-form-custom-label'); if (labelEl) labelEl.value = '';
+    const optEl = $('owner-form-custom-options'); if (optEl) optEl.value = '';
+    renderOwnerFormCustom();
+    insertOwnerFormPlaceholder(key);
+  }
+  function ownerFormDraft() {
+    const row = ownerFormEditing || {};
+    return Object.assign({}, row, {
+      id: row.id || '',
+      title: ownerFormField('owner-form-title'),
+      subtitle: ownerFormField('owner-form-subtitle'),
+      subject: ownerFormField('owner-form-subject'),
+      body: ownerFormField('owner-form-body'),
+      extra: ownerFormField('owner-form-extra'),
+      customFields: ownerFormCustom
+    });
+  }
+  function renderOwnerFormPreview() {
+    const canvas = $('owner-form-canvas');
+    if (!canvas || !isOwnerSession(state.session)) return;
+    const draft = ownerFormDraft();
+    const built = buildTemplateUpsertPayload(draft,
+      ownerFormEditing ? parseApplicationFields(ownerFormEditing.fields) : []);
+    if (!built.ok) return;
+    const t = built.template;
+    const tpl = enrichApplicationTemplate({
+      id: t.id, title: t.title, subject: t.subject, body: t.body,
+      extra: t.extra, medium: t.medium, borabor: t.borabor,
+      signature: t.signature, datePosition: t.date_position,
+      fields: t.fields, required: t.required,
+      attachments: String(t.attachments || '').split('|').map((x) => x.trim()).filter(Boolean)
+    });
+    const sess = state.session || {};
+    const me = findMemberByBrush(state.data.members, sess.brush || '');
+    const applicant = readApplicant();
+    const fields = Object.assign({}, defaultApplicationFields(tpl, new Date()), {
+      name: sess.name || (me && me.fullName) || applicant.name || '',
+      rank: (me && me.rank) || applicant.rank || 'কং',
+      brush: sess.brush || applicant.brush || '',
+      bp: applicant.bp || '', mobile: sess.number || applicant.mobile || '',
+      company: (me && me.comp ? companyDisplay(me.comp) : '') ||
+        applicant.company || 'সি কোম্পানি',
+      date: formatDateDMY(new Date())
+    });
+    templateFields(tpl).forEach((d) => {
+      if (!String(fields[d.key] || '').trim()) {
+        fields[d.key] = d.type === 'date' ? formatDateDMY(new Date())
+          : d.type === 'number' ? '3' : (d.label || d.key);
+      }
+    });
+    let ctx = null;
+    try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+    if (!ctx) return;
+    const draw = () => drawLetterPage(ctx, buildLetterModel(tpl, fields), canvas.width, canvas.height);
+    if (document.fonts && document.fonts.load) {
+      Promise.all([
+        document.fonts.load('400 34px "Noto Serif Bengali"'),
+        document.fonts.load('700 34px "Noto Serif Bengali"')
+      ]).then(draw).catch(draw);
+    } else draw();
+  }
+  async function saveOwnerForm() {
+    const draft = ownerFormDraft();
+    const built = buildTemplateUpsertPayload(draft,
+      ownerFormEditing ? parseApplicationFields(ownerFormEditing.fields) : []);
+    if (!built.ok) { toast(L('owner_form_need')); return; }
+    const data = await ownerTemplateRequest('application_template_upsert',
+      { template: built.template });
+    if (await afterOwnerFormSave(data)) closeOwnerFormEditor();
   }
   function ownerMemberField(id) { const el = $(id); return el ? el.value : ''; }
   function fillOwnerMemberForm(m) {
@@ -9664,8 +10067,8 @@ if (typeof document !== 'undefined') {
       let done = false;
       const finish = () => { if (done) return; done = true; state.abedon.fontsReady = true; draw(); };
       Promise.all([
-        document.fonts.load('400 34px "Noto Sans Bengali"'),
-        document.fonts.load('700 34px "Noto Sans Bengali"')
+        document.fonts.load('400 34px "Noto Serif Bengali"'),
+        document.fonts.load('700 34px "Noto Serif Bengali"')
       ]).then(finish).catch(finish);
       if (document.fonts.ready && typeof document.fonts.ready.then === 'function') document.fonts.ready.then(finish).catch(() => {});
       setTimeout(finish, 1500);
@@ -9675,7 +10078,10 @@ if (typeof document !== 'undefined') {
     }
   }
   /* A4 canvas renderer (~200dpi). One renderer for preview + JPG/PDF/print. */
-  function letterFont(px, bold) { return (bold ? '700 ' : '400 ') + px + 'px "Noto Sans Bengali", sans-serif'; }
+  /* Traditional Bangladeshi আবেদন look: serif Bengali (Noto Serif
+     Bengali, OFL) on the letter page only — app UI font unchanged.
+     Preview, JPG, PDF and print all share this one renderer. */
+  function letterFont(px, bold) { return (bold ? '700 ' : '400 ') + px + 'px "Noto Serif Bengali", "Noto Sans Bengali", serif'; }
   function wrapTextLines(ctx, text, maxW) {
     const words = String(text || '').split(/\s+/).filter(Boolean);
     const lines = [];
@@ -9700,22 +10106,40 @@ if (typeof document !== 'undefined') {
   }
   function drawWrapped(ctx, text, x, y, w, lineH, opts) {
     const o = opts || {};
-    const lines = wrapTextLines(ctx, text, w);
+    const indent = o.firstLineIndent || 0;
+    let lines;
+    if (indent > 0) {
+      const words = String(text || '').split(/\s+/).filter(Boolean);
+      lines = [];
+      let cur = '';
+      let limit = w - indent;
+      for (const word of words) {
+        const test = cur ? cur + ' ' + word : word;
+        if (ctx.measureText(test).width <= limit || !cur) { cur = test; continue; }
+        lines.push(cur); cur = word; limit = w;
+      }
+      if (cur) lines.push(cur);
+      if (!lines.length) lines = [''];
+    } else {
+      lines = wrapTextLines(ctx, text, w);
+    }
     ctx.textAlign = 'left';
     lines.forEach((line, idx) => {
+      const lineX = idx === 0 ? x + indent : x;
+      const lineW2 = idx === 0 ? w - indent : w;
       const isLast = idx === lines.length - 1;
       const words = line.split(' ').filter(Boolean);
       if (o.justify && !isLast && words.length > 1) {
         const lineW = ctx.measureText(line).width;
-        const extra = (w - lineW) / (words.length - 1);
-        let cx = x;
+        const extra = (lineW2 - lineW) / (words.length - 1);
+        let cx = lineX;
         words.forEach((word, wi) => {
           ctx.fillText(word, cx, y);
           cx += ctx.measureText(word).width + ctx.measureText(' ').width + extra;
           if (wi === words.length - 1) return;
         });
       } else {
-        ctx.fillText(line, x, y);
+        ctx.fillText(line, lineX, y);
       }
       y += lineH;
     });
@@ -9738,7 +10162,7 @@ if (typeof document !== 'undefined') {
     const mm = W / 210;
     const L = Math.round(25 * mm), R = Math.round(20 * mm), T = Math.round(20 * mm);
     const contentW = W - L - R;
-    const lineH = fontPx * 1.9;
+    const lineH = fontPx * 1.65;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#111111';
@@ -9768,7 +10192,7 @@ if (typeof document !== 'undefined') {
     ctx.fillText(subjLabel, L, y);
     const subjLines = wrapTextLines(ctx, model.subject, Math.max(60, contentW - subjLabelW));
     const underlineSubj = (text, x, yy) => {
-      if (!model.hazirSignature || !text) return;
+      if (!text) return;
       ctx.strokeStyle = '#111111';
       ctx.lineWidth = Math.max(1, fontPx * 0.03);
       ctx.beginPath();
@@ -9783,7 +10207,8 @@ if (typeof document !== 'undefined') {
     y += lineH * 0.6;
     ctx.font = letterFont(fontPx, false);
     model.paragraphs.forEach((p, i) => {
-      y = drawWrapped(ctx, p, L, y, contentW, lineH, { justify: true });
+      y = drawWrapped(ctx, p, L, y, contentW, lineH,
+        { justify: true, firstLineIndent: i === 0 ? 0 : Math.round(12 * mm) });
       if (i < model.paragraphs.length - 1) y += lineH * 0.55;
     });
     y += lineH * 1.1;
@@ -11108,6 +11533,15 @@ if (typeof document !== 'undefined') {
     $('owner-maintenance-btn').addEventListener('click', ownerMaintenanceToggle);
     $('owner-duty-send').addEventListener('click', ownerDutySend);
     $('owner-applications-refresh').addEventListener('click', () => { syncNotifications(); renderOwnerApplications(); });
+    $('owner-forms-new').addEventListener('click', () => openOwnerFormEditor(null));
+    $('owner-form-save').addEventListener('click', saveOwnerForm);
+    $('owner-form-back').addEventListener('click', closeOwnerFormEditor);
+    $('owner-form-custom-add').addEventListener('click', addOwnerFormCustom);
+    ['owner-form-title', 'owner-form-subtitle', 'owner-form-subject',
+     'owner-form-body', 'owner-form-extra'].forEach((id) => {
+      const el = $(id);
+      if (el) el.addEventListener('input', renderOwnerFormPreview);
+    });
     $('login-eye').addEventListener('click', () => {
       const f = $('login-brush');
       f.type = f.type === 'password' ? 'text' : 'password';

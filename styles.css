@@ -1,4 +1,6 @@
 @font-face{font-family:"Noto Sans Bengali";src:url("fonts/noto_sans_bengali.ttf") format("truetype");font-display:swap}
+@font-face{font-family:"Noto Serif Bengali";src:url("fonts/noto_serif_bengali_regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"Noto Serif Bengali";src:url("fonts/noto_serif_bengali_bold.ttf") format("truetype");font-weight:700;font-display:swap}
 @font-face{font-family:"Plus Jakarta Sans";src:url("fonts/plus_jakarta_sans.ttf") format("truetype");font-display:swap}
 @font-face{font-family:"Space Grotesk";src:url("fonts/space_grotesk.ttf") format("truetype");font-display:swap}
 :root{
@@ -1563,3 +1565,13 @@ html{overscroll-behavior-y:auto}
 [data-owner-only][hidden]{display:none!important}
 .notif-compose[hidden]{display:none!important}
 [hidden]{display:none!important}
+
+/* Owner আবেদন ফর্ম manager */
+.owner-form-row{align-items:flex-start}
+.owner-form-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.owner-form-label{display:block;font-size:13px;font-weight:700;margin:12px 0 5px;color:var(--ink)}
+.owner-form-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
+.owner-form-chip{margin-top:0}
+.owner-form-custom-item{display:inline-flex;align-items:center;gap:4px;background:var(--chip-bg);border:1px solid var(--hairline);border-radius:999px;padding:4px 8px 4px 12px;font-size:13px;margin:0 6px 6px 0}
+#owner-form-editor input,#owner-form-editor textarea,#owner-form-editor select{width:100%;box-sizing:border-box;background:var(--input-bg);border:1px solid var(--hairline);border-radius:12px;padding:10px 12px;font-size:14.5px;color:var(--ink);outline:none;font-family:inherit;margin-bottom:4px}
+#owner-form-body{line-height:1.75}
