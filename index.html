@@ -501,18 +501,13 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
-      <div id="session-card" class="info-card session-card" hidden>
-        <h3 data-i18n="login_info_title">Login information</h3>
-        <p id="session-info" class="session-info"></p>
-        <button id="logout-btn" class="gradient-btn grad-indigo logout-btn" type="button" data-text-key="logout_button">Logout</button>
-      </div>
       <div id="profile-card" class="info-card profile-card" hidden>
-        <h3 data-i18n="profile_title">My profile</h3>
         <div class="profile-head">
           <span id="profile-avatar"></span>
           <span class="profile-head-text">
             <span id="profile-name" class="profile-name"></span>
             <span id="profile-sub" class="profile-sub"></span>
+            <span id="profile-info" class="profile-sub"></span>
           </span>
         </div>
         <input id="profile-photo-input" type="file" accept="image/*" hidden>
@@ -525,6 +520,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
         </div>
         <div class="profile-actions">
           <button id="profile-photo-upload" class="gradient-btn grad-indigo" type="button" data-i18n="profile_photo_upload">Add profile photo</button>
+          <button id="logout-btn" class="dark-outline-btn profile-logout-btn" type="button" data-text-key="logout_button">Logout</button>
           <button id="profile-photo-remove" class="dark-outline-btn" type="button" data-i18n="profile_photo_remove" hidden>Remove photo</button>
         </div>
         <p id="profile-photo-status" class="ai-abedon-status" role="status"></p>
@@ -662,7 +658,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
       <div class="info-card">
         <h3 data-i18n="data_info_title">Data information</h3>
         <p id="data-counts"></p>
-        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৬০</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
+        <p class="info-muted"><span id="app-version">ওয়েব সংস্করণ ৬১</span> · <span data-i18n="offline_saved_line">Saved data also works offline</span></p>
       </div>
     </div>
   </section>

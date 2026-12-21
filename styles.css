@@ -1035,9 +1035,6 @@ html[data-theme="light"] .em-number{color:#000}
 .login-btn:disabled{opacity:.65;cursor:default}
 .login-footer{margin:20px 0 0;font-size:12.5px;color:#8494B0}
 /* ---------- session + admin login list ---------- */
-.session-card .session-info{display:flex;flex-direction:column;gap:1px}
-.session-name{font-weight:700;font-size:14.5px}
-.session-sub{font-size:12.5px;color:var(--muted)}
 .logout-btn{margin-top:9px;border:none;padding:8px 18px;border-radius:11px;color:#fff;font-size:13.5px}
 .admin-login-row{
   display:flex;flex-direction:column;gap:1px;padding:9px 0;
@@ -1365,7 +1362,7 @@ input.dialer-digits::placeholder{font-size:clamp(13.5px,4.3vw,15.5px);font-weigh
 .police-avatar .profile-photo-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;z-index:1}
 .police-avatar.has-photo>svg{visibility:hidden}
 .police-avatar .rank-insignia{z-index:2}
-.profile-head{display:flex;align-items:center;gap:13px;margin-top:10px}
+.profile-head{display:flex;align-items:center;gap:13px}
 .profile-head .police-avatar{width:58px;height:58px}
 .profile-head-text{display:flex;flex-direction:column;gap:2px;min-width:0}
 .profile-name{font-size:16px;font-weight:800}
@@ -1557,3 +1554,12 @@ html{overscroll-behavior-y:auto}
 .member-add-form input{width:100%;box-sizing:border-box}
 .member-add-form input{background:var(--inset);border:1px solid var(--hairline);border-radius:12px;padding:11px 13px;color:var(--ink);font-size:14px;outline:none;font-family:inherit}
 .member-add-form input:focus{border-color:var(--indigo)}
+
+.profile-logout-btn{color:#e11d48;font-weight:800}
+
+.whatsapp-chip{color:#25D366!important;display:inline-flex;align-items:center;justify-content:center;min-width:40px;min-height:40px;text-decoration:none}
+
+/* Owner-only + hidden must never render (compose leak fix) */
+[data-owner-only][hidden]{display:none!important}
+.notif-compose[hidden]{display:none!important}
+[hidden]{display:none!important}

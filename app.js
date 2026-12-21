@@ -39,7 +39,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 60; /* kept in sync with sw.js CACHE_NAME 'pomeast-v60' */
+const WEB_VERSION = 61; /* kept in sync with sw.js CACHE_NAME 'pomeast-v61' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -5658,6 +5658,7 @@ if (typeof document !== 'undefined') {
   ];
   const callSvg = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>';
   const copySvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg>';
+  const whatsappSvg = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.4-1.47-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.5 0 1.47 1.07 2.9 1.22 3.1.15.2 2.11 3.22 5.1 4.51.71.31 1.27.49 1.7.63.72.23 1.37.2 1.88.12.58-.09 1.76-.72 2.01-1.42.25-.7.25-1.29.17-1.42-.07-.13-.27-.2-.57-.35zM12.05 21.79h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.82 9.82 0 0 1-1.51-5.26c0-5.45 4.44-9.88 9.9-9.88a9.82 9.82 0 0 1 6.99 2.9 9.82 9.82 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87zm8.42-18.3A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.14 1.59 5.95L.06 24l6.3-1.65a11.9 11.9 0 0 0 5.68 1.45h.01c6.55 0 11.89-5.34 11.89-11.9 0-3.18-1.24-6.16-3.47-8.41z"/></svg>';
   const starSvg = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>';
   const zoomSvg = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14zm1-2h2v2h2v-2h2V8h-2V6H9v2H7v2h2z" transform="translate(-1.5 -1) scale(.92)"/></svg>';
 
@@ -5848,9 +5849,15 @@ if (typeof document !== 'undefined') {
     const me = ownMember();
     $('profile-avatar').innerHTML = memberAvatar(me, 'avatar-lg');
     $('profile-name').textContent = me.fullName || sess.name || '';
+    const mobile = (me.phones && me.phones[0]) || sess.number || '';
     $('profile-sub').textContent = [
       L('session_rank_brush', { brush: D(sess.brush) }),
-      me.comp ? companyDisplay(me.comp) : ''
+      mobile
+    ].filter(Boolean).join(' · ');
+    $('profile-info').textContent = [
+      me.comp ? companyDisplay(me.comp) : '',
+      me.blood ? (state.lang === 'en' ? 'Blood ' : 'রক্ত ') + me.blood : '',
+      me.bp ? (state.lang === 'en' ? 'BP ' : 'বিপি ') + D(me.bp) : ''
     ].filter(Boolean).join(' · ');
     const hasPhoto = Boolean(profilePhotoUrl(
       state.profilePhotos.map, sess.brush));
@@ -6951,12 +6958,21 @@ if (typeof document !== 'undefined') {
   function copyInfoCircle(infoText) {
     return `<button type="button" class="copy-circle" data-copy-info="${esc(infoText)}" aria-label="${esc(L('copy_info'))}" title="${esc(L('copy_info'))}">${copySvg}</button>`;
   }
+  /* Green WhatsApp icon beside the copy chip on a phone row;
+     opens the WhatsApp chat for that exact number (BD mobiles only). */
+  function whatsappChip(phone) {
+    const d = digitsOnly(phone);
+    const local = d.startsWith('880') ? '0' + d.slice(3) : d;
+    if (!/^01\d{9}$/.test(local)) return '';
+    return `<a class="mini-chip whatsapp-chip" href="https://wa.me/${whatsappNumber(phone)}" target="_blank" rel="noopener" aria-label="WhatsApp" title="WhatsApp">${whatsappSvg}</a>`;
+  }
   function phoneBox(phones, infoText) {
     if (!phones || phones.length === 0) {
       return '<div class="phone-box"><div class="phone-box-label">' + L('mobile_label') + '</div><span class="no-phone">' + L('no_number') + '</span></div>';
     }
     const rows = phones.map((p) =>
       `<div class="phone-row"><span class="phone-num">${esc(p)}</span>` +
+      whatsappChip(p) +
       (infoText ? copyInfoChip(infoText)
         : `<button type="button" class="mini-chip" data-copy="${esc(p)}">${copySvg}${L('copy')}</button>`) +
       `<a class="mini-chip call" href="tel:${esc(p)}">${callSvg}${L('call')}</a></div>`
@@ -8057,17 +8073,11 @@ if (typeof document !== 'undefined') {
     toast(L('logged_out'));
   }
   function renderSessionArea() {
-    const card = $('session-card');
-    if (!card) return;
     const sess = state.session;
-    card.hidden = !sess;
     applyOwnerGating();
     renderWeatherNotifBanner();
     loadFavourites(); renderFavourites(); renderMembers(); renderProfileCard();
     if (!sess) { renderNotifications(); return; }
-    $('session-info').innerHTML =
-      '<span class="session-name">' + esc(sess.name) + '</span>' +
-      '<span class="session-sub">' + esc(L('session_rank_brush', { brush: D(sess.brush) })) + ' · ' + esc(sess.number) + '</span>';
     if (isOwnerSession(sess)) { loadAdminLogins(); renderOwnerControl(); }
     renderNotifications();
   }
@@ -9152,6 +9162,7 @@ if (typeof document !== 'undefined') {
         <span class="em-number pb-number">${esc(D(ph))}</span>
         <span class="pb-row-actions">
           <a class="em-call-btn pb-call-btn" href="tel:${esc(tel)}" aria-label="${esc(L('em_call_aria', { title: e.titleBn }))}">${callSvg}${L('call')}</a>
+          ${whatsappChip(ph)}
           ${copyInfoChip(info)}
         </span>
       </div>`;
