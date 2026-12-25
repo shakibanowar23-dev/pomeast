@@ -3,7 +3,7 @@
    cached, except the phonebook tab CSV: network-first with a runtime-cache
    fallback so the Sheet phonebook also opens offline (app reads/writes the
    same entry; bundled phonebook.json.gz remains the first-run fallback). */
-const CACHE_NAME = 'pomeast-v62';
+const CACHE_NAME = 'pomeast-v64';
 const PRECACHE = [
   './',
   'index.html',
@@ -90,6 +90,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (url.origin === self.location.origin) {
+    /* Stage 14 (data/battery): images/fonts/icons are
+       cache-first — they only change with a release, which
+       bumps CACHE_NAME. Before, stale-while-revalidate
+       re-downloaded every cached asset (app shell, fonts,
+       gallery photos) on every open. Code/data (html/js/css/
+       json) keeps stale-while-revalidate so updates and the
+       update banner behave exactly as before. */
+    if (/\.(?:jpg|jpeg|png|webp|svg|ico|ttf|woff2?)$/i.test(url.pathname)) {
+      event.respondWith(
+        caches.match(req).then((cached) => cached || fetch(req).then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        }))
+      );
+      return;
+    }
     event.respondWith(
       caches.match(req).then((cached) => {
         const network = fetch(req).then((res) => {

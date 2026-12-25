@@ -10,6 +10,12 @@ const SheetConfig = {
   SENIOR_OFFICERS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=758346368',
   CONTROL_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=401381128',
   APPLICATIONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=991012862',
+  /* Law শিখুন (web v64): owner-editable law_categories /
+     law_lessons / law_mcq tabs — headings, lessons and MCQs all
+     live in the Sheet, so edits need no app update. */
+  LAW_CATEGORIES_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=1695681658',
+  LAW_LESSONS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=647202364',
+  LAW_MCQ_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=431289070',
   EMERGENCY_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=509984878',
   TEXTS_CSV_URL: 'https://docs.google.com/spreadsheets/d/1KZR-Xhe2F2MBMdIaENg2B0BQIpC21LfYVNgJegAiLKw/export?format=csv&gid=599147652',
   /* Owner notifications tab (read-only CSV; sending goes through the
@@ -39,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 62; /* kept in sync with sw.js CACHE_NAME 'pomeast-v62' */
+const WEB_VERSION = 64; /* kept in sync with sw.js CACHE_NAME 'pomeast-v64' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -64,6 +70,9 @@ const SEARCH_HISTORY_KEY = 'pomeast_search_history_v1';
 const AI_INTENT_CACHE_KEY = 'pomeast_ai_intent_cache_v1';
 const AI_CHAT_KEY = 'pomeast_ai_chat_v1';
 const THEME_KEY = 'pomeast_theme_v1';
+/* Stage 10 motion settings (আপডেট tab), on-device only. */
+const REDUCED_MOTION_KEY = 'pomeast_reduced_motion_v1';
+const HAPTIC_KEY = 'pomeast_haptic_v1';
 /* Sync safety: a fresh Sheet list must clear an absolute floor AND keep at
    least 80% of the on-device count, so an accidental mass deletion in the
    Sheet can never wipe the app's cache. */
@@ -90,7 +99,13 @@ function toBnDigits(s) {
   return String(s == null ? '' : s).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]);
 }
 function normalizeLang(v) { return v === 'en' ? 'en' : 'bn'; } /* Bengali is the default; English only when explicitly chosen */
-function normalizeTheme(v) { return v === 'dark' ? 'dark' : 'light'; } /* Light is the default; Dark only when explicitly chosen */
+function normalizeTheme(v) { return (v === 'dark' || v === 'system') ? v : 'light'; } /* Light is the default; Dark/System only when explicitly chosen */
+/* Resolve the stored choice to the palette actually shown: 'system'
+   follows the device/browser dark-mode preference live. */
+function resolveTheme(choice, prefersDark) {
+  const c = normalizeTheme(choice);
+  return c === 'system' ? (prefersDark ? 'dark' : 'light') : c;
+}
 function fmtDigits(v, lang) {
   return normalizeLang(lang) === 'bn' ? toBnDigits(v) : normalizeDigits(v);
 }
@@ -360,6 +375,245 @@ async function sha256Hex(str) {
 function shouldSkipSync(storedVersion, storedHash, newVersion, newHash) {
   return newVersion <= storedVersion && newHash === storedHash && storedHash !== '';
 }
+/* ============================================================
+   Offline-first sync strategy (stage 6) — pure decisions.
+   Mirrors Android domain/OfflineSync.kt; keep both in step.
+   1. Cache first: localStorage renders instantly; the Sheet
+      refresh runs behind it and a failed/offline refresh NEVER
+      blanks or wipes cached data.
+   2. The Sheet wins for directory data (members/drivers/
+      officers, control, templates, emergency, texts,
+      phonebook): a validated remote dataset replaces the
+      previous remote copy, guarded by hash-skip + size floors.
+   3. Local-only data is never touched by a sync: locally added
+      members, favourites, standby drafts/lists, আবেদন
+      applicant + hand edits, search/AI history.
+   4. Triggers: launch (auto), manual Sync / pull (forced),
+      and reconnect (below). Reconnect syncs are debounced and
+      de-duplicated so a flapping connection cannot fire a
+      burst; the in-flight guard makes a reconnect during a
+      manual sync a no-op. Re-applying the same Sheet data is
+      idempotent (hash skip + replace), so no duplicates.
+   5. Cached vs fresh is visible: last-sync time, an offline
+      banner while there is no internet, and a stale marker
+      when the cache is old or never synced.
+   6. Permissions survive the cache: owner-only in-memory data
+      (login rows, form rows, feedback reports) is dropped the
+      moment the session stops being the owner session.
+   ============================================================ */
+const OFFLINE_SYNC = {
+  RECONNECT_DEBOUNCE_MS: 2000,
+  RECONNECT_MIN_INTERVAL_MS: 60000,
+  FRESH_SYNC_WINDOW_MS: 60000,
+  STALE_AFTER_MS: 24 * 60 * 60 * 1000
+};
+function offlineFreshness(lastSyncAt, now) {
+  if (!lastSyncAt || lastSyncAt <= 0) return 'never';
+  return now - lastSyncAt > OFFLINE_SYNC.STALE_AFTER_MS ? 'stale' : 'fresh';
+}
+function offlineIsStale(lastSyncAt, now) {
+  return offlineFreshness(lastSyncAt, now) !== 'fresh';
+}
+function offlineShowBanner(online) { return !online; }
+function offlineReconnectDecision(opts) {
+  const o = opts || {};
+  if (!o.online) return 'skip-offline';
+  if (o.isSyncing) return 'skip-in-flight';
+  if (o.lastReconnectSyncAt > 0 &&
+      o.now - o.lastReconnectSyncAt < OFFLINE_SYNC.RECONNECT_MIN_INTERVAL_MS) {
+    return 'skip-throttled';
+  }
+  if (o.lastSyncAt > 0 &&
+      o.now - o.lastSyncAt < OFFLINE_SYNC.FRESH_SYNC_WINDOW_MS) {
+    return 'skip-throttled';
+  }
+  return 'sync';
+}
+/* Debounce gate: each offline->online edge returns a token;
+   going offline (or a newer edge) invalidates older tokens, so
+   only the last stable reconnect can fire. Repeated "online"
+   reports without an offline gap return null. */
+function createReconnectDebouncer() {
+  let generation = 0;
+  let wasOnline = null;
+  return {
+    onConnectivity(online) {
+      const previous = wasOnline;
+      wasOnline = online;
+      if (!online) { generation++; return null; }
+      if (previous !== false) return null;
+      return ++generation;
+    },
+    shouldFire(token, online) {
+      return Boolean(online) && token === generation && wasOnline === true;
+    }
+  };
+}
+/* Stage 7 (optimized state management): in-flight de-duplication.
+   run(key, fn) starts fn once per key; concurrent callers for the
+   same key share the SAME promise (one network request, every
+   caller still gets the result). The key frees when the promise
+   settles — success or failure — so a later call retries normally.
+   Different keys never block each other. Android mirror:
+   domain/StateGuards.kt InFlightGate. */
+function createInFlightDedupe() {
+  const active = new Map();
+  return {
+    run(key, fn) {
+      const existing = active.get(key);
+      if (existing) return existing;
+      let promise;
+      try {
+        promise = Promise.resolve(fn());
+      } catch (e) {
+        promise = Promise.reject(e);
+      }
+      active.set(key, promise);
+      const clear = () => {
+        if (active.get(key) === promise) active.delete(key);
+      };
+      promise.then(clear, clear);
+      return promise;
+    },
+    isInFlight(key) { return active.has(key); }
+  };
+}
+function offlineShouldClearOwnerData(wasOwner, isOwnerNow, sameBrush) {
+  return Boolean(wasOwner) && (!isOwnerNow || !sameBrush);
+}
+/* Stage 8 (saved UI state & restoration): pure sanitize/decision
+   for the sessionStorage snapshot that restores the previous
+   screen after reload/return — view (hash route), search queries
+   + member filter + shown count, drill-down ids (gallery
+   category, আবেদন form), standby input/shift/number/codes,
+   expanded panels and per-route scroll positions. Results are
+   never stored; they recompute from cached data. Credentials,
+   login fields, compose/editor drafts and owner-only lists are
+   never saved. The snapshot is bound to the brush that saved it.
+   Session rule: restore only behind a session passing
+   savedUiSessionRestorable — the stage-13 expiry hook; today
+   that is isValidSession, and an expired/invalid session (or a
+   different member) restores nothing. The owner view additionally
+   requires the protected owner session. Android mirror:
+   domain/SavedUiState.kt. */
+const SAVED_UI_KEY = 'pomeast_saved_ui_v1';
+const SAVED_UI_VIEWS = ['home', 'phonebook', 'dialer', 'standby',
+  'search', 'drivers', 'officers', 'gallery', 'manage', 'owner',
+  'abedon', 'abedon-form', 'law'];
+const SAVED_UI_FILTERS = ['ALL', 'OFFICERS', 'SI', 'ASI', 'NAYEK',
+  'CONSTABLE'];
+function savedUiSessionRestorable(sess, nowMs, knownRole) {
+  if (nowMs != null && !(Number(nowMs) >= 0)) return false;
+  /* Stage 13: revalidate expiry (member 30d, admin/owner 7d,
+     legacy migration) — an expired session restores nothing. */
+  return sessionUsable(sess, knownRole, nowMs);
+}
+function sanitizeSavedUiState(raw, sess, nowMs, knownRole) {
+  if (!raw || typeof raw !== 'object' || raw.v !== 1) return null;
+  if (!savedUiSessionRestorable(sess, nowMs, knownRole)) return null;
+  if (!raw.brush || raw.brush !== brushKey(sess.brush)) return null;
+  const str = (v, max) => String(v == null ? '' : v).slice(0, max || 300);
+  const opt = (v) => { const s = str(v).trim(); return s ? s : null; };
+  let view = SAVED_UI_VIEWS.includes(raw.view) ? raw.view : 'home';
+  if (view === 'owner' && !isOwnerSession(sess)) view = 'home';
+  const scroll = {};
+  if (raw.scroll && typeof raw.scroll === 'object') {
+    for (const k of Object.keys(raw.scroll).slice(0, 40)) {
+      const y = Number(raw.scroll[k]);
+      if (k.length <= 200 && Number.isFinite(y) && y > 0) {
+        scroll[k] = Math.min(Math.round(y), 1000000);
+      }
+    }
+  }
+  return {
+    v: 1,
+    brush: raw.brush,
+    view,
+    memberQuery: str(raw.memberQuery),
+    memberFilter: SAVED_UI_FILTERS.includes(raw.memberFilter)
+      ? raw.memberFilter : 'ALL',
+    memberShown: Math.min(5000, Math.max(60,
+      Number(raw.memberShown) || 60)),
+    driverQuery: str(raw.driverQuery),
+    officerQuery: str(raw.officerQuery),
+    dialerQuery: str(raw.dialerQuery),
+    phonebookQuery: str(raw.phonebookQuery),
+    galleryCategory: opt(raw.galleryCategory),
+    abedonId: opt(raw.abedonId),
+    standbyInput: str(raw.standbyInput, 2000),
+    standbyShift: raw.standbyShift === 'night' ? 'night' : 'day',
+    standbyNumber: Math.min(99, Math.max(1,
+      Number(raw.standbyNumber) || 1)),
+    standbyCodes: (Array.isArray(raw.standbyCodes)
+      ? raw.standbyCodes : [])
+      .map((c) => digitsOnly(c)).filter(Boolean).slice(0, 200),
+    favouritesOpen: raw.favouritesOpen === true,
+    favouritesQuery: str(raw.favouritesQuery),
+    aiQaOpen: raw.aiQaOpen === true,
+    notificationsOpen: raw.notificationsOpen === true,
+    scroll
+  };
+}
+/* Hash route a restored view opens on when the URL carries no
+   hash of its own (an existing hash/deep link always wins). */
+function savedUiHashFor(snap) {
+  if (!snap) return '#/home';
+  if (snap.view === 'gallery' && snap.galleryCategory) {
+    return galleryCategoryHash(snap.galleryCategory);
+  }
+  return '#/' + snap.view;
+}
+/* ----- navigation helpers (stage 9) -----
+   Bottom-nav state on deep screens, gallery-category hash
+   round-trip, and drill-down back safety. Pure + unit-tested;
+   the DOM router below is the only caller. */
+/* The primary tab the bottom pill should highlight: the view
+   itself on a primary tab, otherwise the primary tab the member
+   came from (deep screens: search/standby/drivers/officers/
+   abedon/abedon-form) — never a wrong snap to Home, never hidden.
+   A stale origin (Owner tab after the session ended) falls back
+   to the first tab. */
+function navTabForView(view, tabs, lastPrimary) {
+  const list = Array.isArray(tabs) ? tabs : [];
+  if (list.includes(view)) return view;
+  if (list.includes(lastPrimary)) return lastPrimary;
+  return list[0] || null;
+}
+/* Gallery category in the hash (encoded), so Back/Forward and
+   deep links restore the exact category — the old bare
+   '#/gallery/category' lost it on Forward. Legacy hashes still
+   parse (category null = keep current state). */
+function galleryCategoryHash(category) {
+  return '#/gallery/category/' + encodeURIComponent(category);
+}
+function parseGalleryCategoryHash(hash) {
+  const h = String(hash || '').replace(/^#\/?/, '');
+  if (h === 'gallery/category') return { category: null, legacy: true };
+  if (!h.startsWith('gallery/category/')) return null;
+  try {
+    const category = decodeURIComponent(
+      h.slice('gallery/category/'.length));
+    return category ? { category, legacy: false } : null;
+  } catch (e) { return null; }
+}
+/* A drill-down back chip may use history.back() only when the
+   previous routed hash is inside the same drill (the member
+   really came from the parent level). On a deep link / reload
+   straight into a drill hash there is no in-app parent entry —
+   history.back() would leave the app — so the chip steps up
+   manually instead. */
+function drillBackIsSafe(prevHash, currentHash) {
+  const prev = String(prevHash || '');
+  const cur = String(currentHash || '');
+  if (!prev || prev === cur) return false;
+  if (cur.startsWith('#/gallery/category')) {
+    return prev.startsWith('#/gallery');
+  }
+  if (cur.startsWith('#/phonebook/')) {
+    return prev.startsWith('#/phonebook') || prev === '#/emergency';
+  }
+  return false;
+}
 function memberMatchesDialer(member, digits) {
   if (!digits) return false;
   if (digitsOnly(member.brush).includes(digits)) return true;
@@ -502,27 +756,65 @@ function nameTokensOf(name) {
    Hasn/হাসন all reduce to hsn; আনোয়ার/Anowar/Anwar to anwr.
    Vowels and common letter variants (ch/sh/s, y/w, v/b, z/j) are
    folded, doubles collapsed. */
-function nameSkeleton(tok) {
+function nameSkeletonRaw(tok) {
   return String(tok || '').toLowerCase()
     .replace(/ch/g, 's').replace(/sh/g, 's').replace(/ph/g, 'f')
     .replace(/y/g, 'w').replace(/v/g, 'b').replace(/z/g, 'j')
     .replace(/[aeiou]/g, '')
     .replace(/(.)\1+/g, '$1');
 }
+/* Stage 14: skeleton of a name token is pure; cache it (the
+   fuzzy branch recomputed it per member per keystroke). */
+const _nameSkeletonCache = {};
+function nameSkeleton(t) {
+  const key = String(t || '');
+  let v = _nameSkeletonCache[key];
+  if (v != null) return v;
+  v = nameSkeletonRaw(key);
+  if (Object.keys(_nameSkeletonCache).length > 6000) {
+    for (const k of Object.keys(_nameSkeletonCache)) {
+      delete _nameSkeletonCache[k];
+    }
+  }
+  _nameSkeletonCache[key] = v;
+  return v;
+}
 /* 3 exact, 2 prefix/canonical/skeleton, 1 fuzzy, 0 no match. */
+/* Stage 14: the query-side prep (normalise, romanise, skeleton,
+   vowels) is a pure function of the token but was recomputed
+   for every member (1,315x per keystroke). Cache it per token,
+   bounded like _nameTokenCache. */
+const _nameQueryCache = {};
+function nameQueryPrep(q) {
+  let prep = _nameQueryCache[q];
+  if (prep) return prep;
+  const cq = canonicalLatinToken(/[\u0980-\u09ff]/.test(q) ? romanizeBn(q) : q);
+  prep = {
+    nq: normalizeSearchText(q),
+    cq,
+    skel: cq ? nameSkeleton(cq) : '',
+    qVowels: cq ? cq.replace(/[^aeiou]/g, '') : ''
+  };
+  if (Object.keys(_nameQueryCache).length > 500) {
+    for (const k of Object.keys(_nameQueryCache)) delete _nameQueryCache[k];
+  }
+  _nameQueryCache[q] = prep;
+  return prep;
+}
 function nameTokenScore(queryTok, name) {
   const q = String(queryTok || '').trim().toLowerCase();
   if (!q) return 0;
   const toks = nameTokensOf(name);
-  const nq = normalizeSearchText(q);
+  const prep = nameQueryPrep(q);
+  const nq = prep.nq;
   if (toks.raw.includes(nq)) return 3;
   if (nq.length >= 2 && toks.raw.some((t) => t.startsWith(nq))) return 2;
-  const cq = canonicalLatinToken(/[\u0980-\u09ff]/.test(q) ? romanizeBn(q) : q);
+  const cq = prep.cq;
   if (!cq) return 0;
   if (toks.roman.includes(cq)) return 3;
   if (cq.length >= 3 && toks.roman.some((t) => t.startsWith(cq) || cq.startsWith(t))) return 2;
-  const skel = nameSkeleton(cq);
-  const qVowels = cq.replace(/[^aeiou]/g, '');
+  const skel = prep.skel;
+  const qVowels = prep.qVowels;
   if (skel.length >= 3 && toks.roman.some((t) => {
     if (nameSkeleton(t) !== skel || t[0] !== cq[0]) return false;
     /* হাসান (a-a) must not skeleton-match হোসেন (o-e): when the query
@@ -710,12 +1002,14 @@ function parseLocalSearchIntent(rawQuery) {
   else if (out.phoneDigits) out.intent = 'find_number';
   return out;
 }
-function scoreMemberIntent(m, parsed) {
+function scoreMemberIntent(m, parsed, ix) {
   if (!m || !parsed) return -1;
-  const brushExact = parsed.brush && digitsOnly(m.brush) === parsed.brush;
-  const brushPrefix = parsed.brush && digitsOnly(m.brush).startsWith(parsed.brush);
+  const brushDigits = ix ? ix.brush : digitsOnly(m.brush);
+  const brushExact = parsed.brush && brushDigits === parsed.brush;
+  const brushPrefix = parsed.brush && brushDigits.startsWith(parsed.brush);
   if (!brushExact) {
-    if (parsed.blood && normalizeBloodValue(m.blood) !== parsed.blood) return -1;
+    if (parsed.blood &&
+        (ix ? ix.bloodNorm : normalizeBloodValue(m.blood)) !== parsed.blood) return -1;
     if (parsed.company && !companyMatches(m.comp, parsed.company)) return -1;
     if (parsed.rank && !rankMatches(m.rank, parsed.rank)) return -1;
   }
@@ -724,7 +1018,7 @@ function scoreMemberIntent(m, parsed) {
   for (const tok of parsed.nameTokens || []) {
     let s = nameTokenScore(tok, m.fullName || '');
     if (!s && m.batchTag && normalizeDigits(m.batchTag).toLowerCase() === tok) s = 2;
-    if (!s && /^\d{2}$/.test(tok) && digitsOnly(m.brush).includes(tok)) s = 1;
+    if (!s && /^\d{2}$/.test(tok) && brushDigits.includes(tok)) s = 1;
     if (s) { nameMatched++; score += s * 12; }
   }
   const nameCount = (parsed.nameTokens || []).length;
@@ -740,7 +1034,7 @@ function scoreMemberIntent(m, parsed) {
   if (parsed.blood) score += 25;
   if (parsed.company) score += 20;
   if (parsed.rank) score += 15;
-  if (parsed.phoneDigits && (m.phones || []).some((p) => digitsOnly(p).includes(parsed.phoneDigits))) score += 70;
+  if (parsed.phoneDigits && (ix ? ix.phones : (m.phones || []).map((p) => digitsOnly(p))).some((d) => d.includes(parsed.phoneDigits))) score += 70;
   else if (parsed.phoneDigits && !nameMatched && !brushExact) return -1;
   if (!nameCount && !parsed.brush && !parsed.blood && !parsed.company &&
       !parsed.rank && !parsed.phoneDigits) return -1;
@@ -1274,18 +1568,113 @@ function escapeAttrText(s) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 }
+/* ---- Smart Profile Card (master upgrade stage 1) ----
+   Pure presentation logic mirroring Android SmartProfileCard: only
+   already-shown fields, blank fields omitted, batch labelled once.
+   Rank/brush stays in the card header, never repeated in the grid. */
+const PROFILE_HONORIFICS = new Set(['মোঃ', 'মো.', 'মো', 'মোহাম্মদ', 'মুহাম্মদ',
+  'জনাব', 'মিস', 'মিসেস', 'ডা.', 'ডাঃ', 'md', 'md.', 'mohammad', 'muhammad',
+  'mr', 'mr.', 'mrs', 'mrs.', 'ms', 'ms.', 'dr', 'dr.']);
+function profileInitials(name) {
+  const words = String(name || '').trim().split(/[\s\-]+/)
+    .map((w) => w.replace(/^[.,()]+|[.,()]+$/g, ''))
+    .filter((w) => w && !PROFILE_HONORIFICS.has(w.toLowerCase()));
+  return words.slice(0, 2).map((w) => {
+    const m = w.match(/^[^\p{L}]*\p{L}\p{M}*/u);
+    return m ? m[0].replace(/^[^\p{L}]+/u, '') : '';
+  }).join('').toUpperCase();
+}
+function batchCoreText(tag) {
+  let t = String(tag || '').trim();
+  if (t.length >= 2 && t[0] === '(' && t[t.length - 1] === ')') {
+    t = t.slice(1, -1).trim();
+  }
+  t = t.replace(/^(ব্যাচ|batch)\s*[:：-]?\s*/i, '');
+  if (t.length >= 2 && t[0] === '(' && t[t.length - 1] === ')') {
+    t = t.slice(1, -1).trim();
+  }
+  return t.replace(/^[()]+|[()]+$/g, '').trim();
+}
+function batchDisplayText(tag, lang) {
+  const core = batchCoreText(tag);
+  if (!core) return '';
+  return (normalizeLang(lang) === 'en' ? 'Batch ' : 'ব্যাচ ') +
+    fmtDigits(core, lang);
+}
+function profileCardFields(m) {
+  const member = m || {};
+  const out = [];
+  const company = companyDisplay(member.comp);
+  if (company) out.push({ key: 'company', value: company });
+  const batch = batchCoreText(member.batchTag);
+  if (batch) out.push({ key: 'batch', value: batch });
+  const blood = String(member.blood || '').trim();
+  if (blood) out.push({ key: 'blood', value: blood });
+  const bp = digitsOnly(member.bp || '');
+  if (bp) out.push({ key: 'bp', value: bp });
+  const joined = String(member.joinDate || '').trim();
+  if (joined) out.push({ key: 'joined', value: joined });
+  return out;
+}
+/* Stage 1b subtitle (owner-approved demo): "কং/৯৫৬১ (২৬) ·
+   ‘সি’ কোম্পানি" — rank/brush label passed in (it lives in the
+   browser scope), batch in parentheses, company. Blank parts
+   omitted, never a dangling separator. */
+function batchChipText(tag, lang) {
+  const core = batchCoreText(tag);
+  if (!core) return '';
+  return (normalizeLang(lang) === 'en' ? 'Batch (' : 'ব্যাচ (') +
+    fmtDigits(core, lang) + ')';
+}
+function smartCompanyText(comp) {
+  /* Mirror Android BengaliUtils.qcCompany: ‘সি’ কোম্পানি. */
+  const c = companyDisplay(comp).replace(/কোম্পানী/g, 'কোম্পানি');
+  const match = c.match(/^(বি|সি|ডি|এ|ই)\s/);
+  return match ? '‘' + match[1] + '’' + c.slice(match[1].length) : c;
+}
+function smartCardSubtitle(rankBrush, m, lang) {
+  const member = m || {};
+  const rb = String(rankBrush || '').trim();
+  const head0 = rb === '—' ? '' : rb;
+  const batch = batchCoreText(member.batchTag);
+  const head = head0 && batch
+    ? head0 + ' (' + fmtDigits(batch, lang) + ')'
+    : head0 || (batch ? '(' + fmtDigits(batch, lang) + ')' : '');
+  return [head, smartCompanyText(member.comp)].filter(Boolean).join(' - ');
+}
+/* Stage 1c doctor-style badge pill: "কং/৯৫৬১ (২৬)" — rank/brush
+   plus batch in parentheses, above the name; company becomes the
+   subtitle line under the name. Blank parts omitted. */
+function smartBadgeText(rankBrush, m, lang) {
+  const member = m || {};
+  const rb = String(rankBrush || '').trim();
+  const head0 = rb === '—' ? '' : rb;
+  const batch = batchCoreText(member.batchTag);
+  if (head0 && batch) return head0 + ' (' + fmtDigits(batch, lang) + ')';
+  return head0 || (batch ? '(' + fmtDigits(batch, lang) + ')' : '');
+}
 /* Member avatar: uploaded photo when present (rank insignia chip
-   kept), otherwise the default police cartoon. Never blank. */
-function memberAvatarHtml(member, sizeClass, photos) {
+   kept), otherwise the default police cartoon — or, on the Smart
+   Profile Card (opts.initials), a graceful initials disc. */
+function memberAvatarHtml(member, sizeClass, photos, opts) {
   const m = member || {};
   const url = profilePhotoUrl(photos, m.brush);
+  if (!url && opts && opts.initials) {
+    const kind = rankBadgeKind(m.rank);
+    const chip = kind
+      ? `<span class="rank-insignia" data-rank-badge="${kind}">${insigniaSvg(kind)}</span>`
+      : '';
+    const initials = profileInitials(m.fullName) || '?';
+    return `<span class="police-avatar initials-avatar${sizeClass ? ' ' + sizeClass : ''}" aria-hidden="true">` +
+      `<span class="initials-text">${escapeAttrText(initials)}</span>${chip}</span>`;
+  }
   if (!url) return policeAvatarHtml(m.rank, sizeClass);
   const kind = rankBadgeKind(m.rank);
   const chip = kind
     ? `<span class="rank-insignia" data-rank-badge="${kind}">${insigniaSvg(kind)}</span>`
     : '';
   return `<span class="police-avatar has-photo${sizeClass ? ' ' + sizeClass : ''}" aria-hidden="true">` +
-    `<img class="profile-photo-img" src="${escapeAttrText(url)}" alt="" loading="lazy" ` +
+    `<img class="profile-photo-img" src="${escapeAttrText(url)}" alt="" loading="lazy" decoding="async" ` +
     `onerror="this.parentNode.classList.remove('has-photo');this.remove()">` +
     `${POLICE_CARTOON_SVG}${chip}</span>`;
 }
@@ -1540,12 +1929,29 @@ function bindLongPress() {
     });
   }
 }
+/* Stage 14: scroll handlers run at most once per frame
+   (rAF-coalesced). Before, every scroll event read
+   scrollHeight (forced layout) + toggled classes, several
+   times per frame on a low-end phone. Thresholds unchanged. */
+function rafScrollHandler(fn) {
+  let queued = false;
+  return () => {
+    if (queued) return;
+    queued = true;
+    const run = () => { queued = false; fn(); };
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(run);
+    } else {
+      run();
+    }
+  };
+}
 function bindListEndBounce() {
   if (document.body.dataset.endBounceBound) return;
   document.body.dataset.endBounceBound = '1';
   let lastY = window.scrollY || 0;
   let cooling = false;
-  window.addEventListener('scroll', () => {
+  window.addEventListener('scroll', rafScrollHandler(() => {
     const y = window.scrollY || document.documentElement.scrollTop || 0;
     const max = document.documentElement.scrollHeight - window.innerHeight;
     const down = y > lastY;
@@ -1560,7 +1966,7 @@ function bindListEndBounce() {
       setTimeout(() => main.classList.remove('list-end-bounce'), 500);
     }
     setTimeout(() => { cooling = false; }, 900);
-  }, { passive: true });
+  }), { passive: true });
 }
 function bindBackToTop() {
   const btn = document.getElementById('back-to-top');
@@ -1570,7 +1976,8 @@ function bindBackToTop() {
     const y = window.scrollY || document.documentElement.scrollTop || 0;
     btn.classList.toggle('show', y > 600);
   };
-  window.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('scroll', rafScrollHandler(update),
+    { passive: true });
   update();
   btn.addEventListener('click', () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1592,12 +1999,12 @@ function bindHeaderShrink() {
   bar.dataset.shrinkBound = '1';
   let lastY = window.scrollY || 0;
   let compact = false;
-  window.addEventListener('scroll', () => {
+  window.addEventListener('scroll', rafScrollHandler(() => {
     const y = window.scrollY || document.documentElement.scrollTop || 0;
     compact = headerCompactState(y, lastY, compact);
     lastY = y;
     bar.classList.toggle('compact', compact);
-  }, { passive: true });
+  }), { passive: true });
 }
 /* Pull-to-refresh decision (web v51): only a clearly vertical pull
    at the very top of a main screen arms a refresh; everything else
@@ -1807,6 +2214,35 @@ function mergeStandbyPreview(localMatched, aiMatched) {
   return result;
 }
 
+/* Stage 14 (performance): per-member search fields (lowercase /
+   normalised name+haystack, brush/BP/phone digits, blood) were
+   rebuilt for all ~1,315 members on every debounced keystroke
+   (~20-27ms/call measured on desktop; several frames on a
+   low-end phone). Cache them per member object in a WeakMap:
+   a sync replaces member objects, so stale entries vanish with
+   them and results are byte-identical. */
+const _memberIndexCache =
+  typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+function memberSearchIndex(m) {
+  if (!m || typeof m !== 'object') return null;
+  let ix = _memberIndexCache ? _memberIndexCache.get(m) : null;
+  if (ix) return ix;
+  const hay = [m.fullName, m.rank, m.comp, m.batchTag, m.joinDate, m.blood]
+    .join(' ').toLowerCase();
+  ix = {
+    name: String(m.fullName || '').toLowerCase(),
+    hay,
+    nName: normalizeSearchText(m.fullName || ''),
+    nHay: normalizeSearchText(hay),
+    brush: digitsOnly(m.brush),
+    bp: digitsOnly(m.bp),
+    phones: (m.phones || []).map((ph) => digitsOnly(ph)),
+    bloodUpper: m.blood ? String(m.blood).toUpperCase() : '',
+    bloodNorm: normalizeBloodValue(m.blood)
+  };
+  if (_memberIndexCache) _memberIndexCache.set(m, ix);
+  return ix;
+}
 function searchMembers(members, rawQuery) {
   const q = String(rawQuery || '').trim().toLowerCase();
   if (!q) return members.slice();
@@ -1817,25 +2253,26 @@ function searchMembers(members, rawQuery) {
     parsed.brush || parsed.driver || parsed.tokens.length > 1);
   const scored = [];
   members.forEach((m, idx) => {
-    const name = m.fullName.toLowerCase();
-    const hay = [m.fullName, m.rank, m.comp, m.batchTag, m.joinDate, m.blood].join(' ').toLowerCase();
-    const nName = normalizeSearchText(m.fullName);
-    const nHay = normalizeSearchText(hay);
+    const ix = memberSearchIndex(m);
+    const name = ix.name;
+    const hay = ix.hay;
+    const nName = ix.nName;
+    const nHay = ix.nHay;
     let score = -1;
     if (name.startsWith(q)) score = 100;
-    else if (qDigits && digitsOnly(m.brush) === qDigits) score = 90;
+    else if (qDigits && ix.brush === qDigits) score = 90;
     else if (nq && nName.startsWith(nq)) score = 85;
     else if (name.includes(q)) score = 80;
-    else if (qDigits && digitsOnly(m.brush).includes(qDigits)) score = 70;
+    else if (qDigits && ix.brush.includes(qDigits)) score = 70;
     else if (nq && nName.includes(nq)) score = 65;
-    else if (qDigits.length >= 3 && m.phones.some((p) => digitsOnly(p).includes(qDigits))) score = 60;
-    else if (qDigits.length >= 5 && digitsOnly(m.bp).includes(qDigits)) score = 55;
-    else if (m.blood && m.blood.toUpperCase() === q.toUpperCase()) score = 50;
+    else if (qDigits.length >= 3 && ix.phones.some((d) => d.includes(qDigits))) score = 60;
+    else if (qDigits.length >= 5 && ix.bp.includes(qDigits)) score = 55;
+    else if (ix.bloodUpper && ix.bloodUpper === q.toUpperCase()) score = 50;
     else if (hay.includes(q)) score = 40;
     else if (nq && nHay.includes(nq)) score = 35;
     /* Smart local layer: Banglish/Bengali normalisation, fuzzy name
        tokens and blood/company/rank/brush intent (offline). */
-    const intentScore = scoreMemberIntent(m, parsed);
+    const intentScore = scoreMemberIntent(m, parsed, ix);
     if (structured) {
       if (intentScore < 0) {
         /* A structured filter (blood/company/...) that this member
@@ -1867,11 +2304,11 @@ function searchDialerAll(data, book, rawQuery, cap) {
   const nq = normalizeSearchText(q);
   const parsed = parseLocalSearchIntent(q);
   const scored = [];
-  const phoneScore = (phones) => {
+  const phoneScore = (phones, preDigited) => {
     if (qDigits.length < 3) return -1;
     let best = -1;
     for (const ph of phones || []) {
-      const d = digitsOnly(ph);
+      const d = preDigited ? ph : digitsOnly(ph);
       if (d === qDigits) best = Math.max(best, 95);
       else if (d.startsWith(qDigits)) best = Math.max(best, 75);
       else if (d.includes(qDigits)) best = Math.max(best, 55);
@@ -1879,16 +2316,17 @@ function searchDialerAll(data, book, rawQuery, cap) {
     return best;
   };
   for (const m of (data && data.members) || []) {
-    const name = (m.fullName || '').toLowerCase();
-    const brush = digitsOnly(m.brush);
-    let score = phoneScore(m.phones);
+    const ix = memberSearchIndex(m);
+    const name = ix.name;
+    const brush = ix.brush;
+    let score = phoneScore(ix.phones, true);
     if (qDigits && brush === qDigits) score = Math.max(score, 100);
     else if (qDigits && brush.startsWith(qDigits)) score = Math.max(score, 80);
     else if (qDigits && brush.includes(qDigits)) score = Math.max(score, 60);
-    if (name.startsWith(q) || (nq && normalizeSearchText(name).startsWith(nq))) score = Math.max(score, 85);
-    else if (name.includes(q) || (nq && normalizeSearchText(name).includes(nq))) score = Math.max(score, 65);
-    if (qDigits.length >= 5 && digitsOnly(m.bp).includes(qDigits)) score = Math.max(score, 50);
-    const intentScore = scoreMemberIntent(m, parsed);
+    if (name.startsWith(q) || (nq && ix.nName.startsWith(nq))) score = Math.max(score, 85);
+    else if (name.includes(q) || (nq && ix.nName.includes(nq))) score = Math.max(score, 65);
+    if (qDigits.length >= 5 && ix.bp.includes(qDigits)) score = Math.max(score, 50);
+    const intentScore = scoreMemberIntent(m, parsed, ix);
     if (parsed.blood || parsed.company || parsed.rank) {
       score = intentScore >= 0 ? Math.max(score, 30 + intentScore) : -1;
       if (parsed.brush && brush === parsed.brush) score = Math.max(score, 100);
@@ -1929,11 +2367,16 @@ function searchDialerAll(data, book, rawQuery, cap) {
     }
     if (book && Array.isArray(book.entries)) {
       for (const e of book.entries) {
-        let score = phoneScore(e.phones);
-        const tBn = e.titleBn.toLowerCase(), tEn = e.titleEn.toLowerCase();
+        let score = e.phoneDigits
+          ? phoneScore(e.phoneDigits, true) : phoneScore(e.phones);
+        const tBn = e.titleBnLower != null
+          ? e.titleBnLower : e.titleBn.toLowerCase();
+        const tEn = e.titleEnLower != null
+          ? e.titleEnLower : e.titleEn.toLowerCase();
         if (tBn.startsWith(q) || tEn.startsWith(q)) score = Math.max(score, 85);
         else if (tBn.includes(q) || tEn.includes(q) ||
-                 (nq && normalizeSearchText(tBn).includes(nq))) score = Math.max(score, 65);
+                 (nq && (e.titleBnNorm != null
+                   ? e.titleBnNorm : normalizeSearchText(tBn)).includes(nq))) score = Math.max(score, 65);
         else if (e.search.includes(q) || (nq && e.searchNorm.includes(nq))) score = Math.max(score, 45);
         if (kwTokens.length && kwTokens.length !== parsed.tokens.length || parsed.emergency) {
           if (kwTokens.length && kwTokens.every((t) => textTokenHit(e.search, t))) {
@@ -2854,6 +3297,134 @@ function ownerFormList(sheetRows, inactiveIds) {
   });
   return out;
 }
+/* ============================================================
+   Feedback & bug reports (stage 2, 2026-12-22) — pure core,
+   mirrored from Android domain/Feedback.kt and the Apps Script
+   backend (dmp-server-v8.txt feedback_* actions).
+   NOT the developer message box: that stays for personal
+   information changes / general messages. A feedback report is a
+   tracked app problem or idea — category + description + optional
+   screenshot — with a unique report ID the member keeps, and a
+   status only the owner sees/changes. Members never see reports.
+   One reportId per draft, reused on retry; the server stores it
+   idempotently, so retries never duplicate a row.
+   ============================================================ */
+const FEEDBACK_CATEGORIES = ['Bug', 'UI Issue', 'Feature Request',
+  'Performance', 'Other'];
+const FEEDBACK_STATUSES = ['Pending', 'Reviewing', 'Resolved', 'Rejected'];
+const FEEDBACK_DESC_MIN = 5;
+const FEEDBACK_DESC_MAX = 2000;
+const FEEDBACK_SCREENSHOT_MAX_BYTES = 90 * 1024;
+const FEEDBACK_SCREENSHOT_MAX_PX = 1080;
+const FEEDBACK_CATEGORY_BN = {
+  'Bug': 'অ্যাপের সমস্যা (Bug)', 'UI Issue': 'দেখতে সমস্যা (UI)',
+  'Feature Request': 'নতুন সুবিধা চাই',
+  'Performance': 'ধীরগতি / আটকে যায়', 'Other': 'অন্যান্য'
+};
+const FEEDBACK_STATUS_BN = {
+  'Pending': 'অপেক্ষমাণ', 'Reviewing': 'দেখা হচ্ছে',
+  'Resolved': 'সমাধান হয়েছে', 'Rejected': 'গ্রহণ করা হয়নি'
+};
+function feedbackCategoryLabel(category, lang) {
+  return normalizeLang(lang) === 'en'
+    ? category : (FEEDBACK_CATEGORY_BN[category] || category);
+}
+function feedbackStatusLabel(status, lang) {
+  return normalizeLang(lang) === 'en'
+    ? status : (FEEDBACK_STATUS_BN[status] || status);
+}
+function isValidFeedbackReportId(reportId) {
+  return /^FB-[A-Z0-9]{6,24}$/.test(String(reportId || '').trim());
+}
+/* Unique, human-copyable ID; random part injected for tests. */
+function newFeedbackReportId(nowMs, random) {
+  const timePart = Math.max(0, Number(nowMs) || 0).toString(36).toUpperCase();
+  const randPart = (Math.abs(Math.floor(Number(random) || 0)) % 2176782336)
+    .toString(36).toUpperCase().padStart(4, '0').slice(-6);
+  return 'FB-' + (timePart + randPart).slice(-14);
+}
+/* Allowed status moves; same -> same is an idempotent no-op.
+   Resolved/Rejected reopen to Reviewing only. */
+function feedbackCanTransition(from, to) {
+  if (!FEEDBACK_STATUSES.includes(from) ||
+      !FEEDBACK_STATUSES.includes(to)) return false;
+  if (from === to) return true;
+  if (from === 'Pending') {
+    return ['Reviewing', 'Resolved', 'Rejected'].includes(to);
+  }
+  if (from === 'Reviewing') {
+    return ['Pending', 'Resolved', 'Rejected'].includes(to);
+  }
+  return to === 'Reviewing';
+}
+function feedbackNextStatuses(from) {
+  return FEEDBACK_STATUSES.filter(
+    (s) => s !== from && feedbackCanTransition(from, s));
+}
+/* Decoded byte size of a base64 string (data: prefix tolerated). */
+function feedbackBase64Bytes(base64) {
+  const clean = String(base64 || '').replace(/^data:[^,]*,/, '')
+    .replace(/\s/g, '');
+  if (!clean) return 0;
+  const padding = (clean.match(/=+$/) || [''])[0].length;
+  return Math.max(0, Math.floor(clean.length * 3 / 4) - padding);
+}
+/* Aspect-preserving downscale target for a screenshot. */
+function feedbackScaledSize(width, height, maxPx) {
+  const w = Number(width) || 0;
+  const h = Number(height) || 0;
+  const max = Number(maxPx) || FEEDBACK_SCREENSHOT_MAX_PX;
+  if (w <= 0 || h <= 0) return { width: 0, height: 0 };
+  const longest = Math.max(w, h);
+  if (longest <= max) return { width: w, height: h };
+  const scale = max / longest;
+  return {
+    width: Math.max(1, Math.floor(w * scale)),
+    height: Math.max(1, Math.floor(h * scale))
+  };
+}
+/* Client validation mirroring the server; '' or an error code. */
+function validateFeedbackDraft(draft) {
+  const d = draft || {};
+  if (!isValidFeedbackReportId(d.reportId)) return 'report_id';
+  if (!FEEDBACK_CATEGORIES.includes(d.category)) return 'category';
+  const desc = String(d.description || '').trim();
+  if (desc.length < FEEDBACK_DESC_MIN) return 'description_short';
+  if (desc.length > FEEDBACK_DESC_MAX) return 'description_long';
+  const brush = digitsOnly(d.brush || '');
+  if (!brush || brush.length > 7) return 'brush';
+  if (!String(d.name || '').trim()) return 'name';
+  if (d.screenshotBase64 &&
+      feedbackBase64Bytes(d.screenshotBase64) >
+        FEEDBACK_SCREENSHOT_MAX_BYTES) return 'screenshot_large';
+  return '';
+}
+/* Double-submit guard: not while sending, not after confirmation;
+   retrying the same reportId after a failure stays allowed. */
+function feedbackCanSubmit(sending, confirmedReportId, draftReportId) {
+  return !sending && confirmedReportId !== draftReportId;
+}
+/* feedback_submit payload (contract fields only — no admin key,
+   no mobile). Returns {ok:true,payload} or {ok:false,error}. */
+function buildFeedbackSubmitPayload(draft) {
+  const error = validateFeedbackDraft(draft);
+  if (error) return { ok: false, error };
+  const payload = {
+    action: 'feedback_submit',
+    reportId: String(draft.reportId).trim(),
+    category: draft.category,
+    description: String(draft.description).trim(),
+    brush: digitsOnly(draft.brush || ''),
+    name: String(draft.name).trim().slice(0, 80),
+    appVersion: String(draft.appVersion || '').trim().slice(0, 40),
+    createdAt: String(draft.createdAt || '')
+  };
+  if (draft.screenshotBase64) {
+    payload.screenshotBase64 = String(draft.screenshotBase64)
+      .replace(/^data:[^,]*,/, '');
+  }
+  return { ok: true, payload };
+}
 const TEMPLATE_KEYS = ['name', 'rank', 'brush', 'bp', 'company', 'companyShort', 'mobile', 'date', 'today', 'months', 'monthsWord', 'fromMonth', 'arrearsMonth', 'reason', 'wifeName', 'marriageDate', 'members', 'days', 'daysWord', 'fromDate', 'toDate', 'leaveAddress', 'leaveMobile', 'usedCL', 'dueCL', 'dutyName', 'dueEL', 'rationId', 'absenceType', 'absenceReason', 'joinDate', 'dayPart', 'joinTime'];
 function buildTemplateValues(fields, template) {
   const f = fields || {};
@@ -3403,6 +3974,13 @@ function preparePhonebook(raw) {
     entry.search = hay;
     entry.searchNorm = normalizeSearchText(hay);
     entry.digits = phones.map((ph) => digitsOnly(ph)).join(' ');
+    /* Stage 14: dialer/phonebook search lowercased + normalised
+       every title (14,127 entries) on each keystroke; compute
+       once here, beside the existing search/searchNorm. */
+    entry.titleBnLower = entry.titleBn.toLowerCase();
+    entry.titleEnLower = entry.titleEn.toLowerCase();
+    entry.titleBnNorm = normalizeSearchText(entry.titleBnLower);
+    entry.phoneDigits = phones.map((ph) => digitsOnly(ph));
     if (paths[pathIdx]) {
       paths[pathIdx].count++;
       paths[pathIdx].entryIdxs.push(idx);
@@ -3471,8 +4049,10 @@ function searchPhonebook(book, rawQuery, cap) {
       if (!textHit && !digitHit) { okAll = false; break; }
     }
     if (!okAll) continue;
-    const titleBn = e.titleBn.toLowerCase();
-    const titleEn = e.titleEn.toLowerCase();
+    const titleBn = e.titleBnLower != null
+      ? e.titleBnLower : e.titleBn.toLowerCase();
+    const titleEn = e.titleEnLower != null
+      ? e.titleEnLower : e.titleEn.toLowerCase();
     let score = 10;
     if (titleBn.startsWith(q) || titleEn.startsWith(q)) score = 100;
     else if (titleBn.includes(q) || titleEn.includes(q)) score = 80;
@@ -3783,11 +4363,23 @@ const UI_TEXTS = {
   bn: {
     sub_home: 'হোম', sub_dialer: 'ডায়ালার', sub_standby: 'স্ট্যান্ডবাই লিস্ট', sub_search: 'সার্চ',
     sub_drivers: 'ড্রাইভার', sub_officers: 'সিনিয়র অফিসার', sub_gallery: 'গ্যালারি', sub_manage: 'তথ্য যোগ ও আপডেট',
-    sub_abedon: 'আবেদন', sub_abedon_form: 'আবেদনপত্র', sub_emergency: 'জরুরি নম্বর', sub_phonebook: 'পুলিশ ফোনবুক', sub_owner: 'Owner Control',
+    sub_abedon: 'আবেদন', sub_abedon_form: 'আবেদনপত্র', sub_law: 'Law শিখুন',
+    law_search_placeholder: 'আইন, ধারা বা প্রশ্ন খুঁজুন', law_back: '← ফিরে যান', law_all_categories: '← সব বিভাগ',
+    law_simple: 'সহজ মানে', law_main: 'মূল কথা', law_example: 'উদাহরণ', law_remember: 'মনে রাখুন',
+    law_reference: 'রেফারেন্স', law_source: 'সরকারি source দেখুন', law_lessons_count: '{n}টি পাঠ',
+    law_questions_count: '{n}টি প্রশ্ন', law_show_answer: 'উত্তর দেখুন', law_hide_answer: 'উত্তর লুকান',
+    law_correct_answer: 'সঠিক উত্তর', law_explanation: 'ব্যাখ্যা', law_unknown_mark: 'অজানা হিসেবে রাখুন',
+    law_unknown_marked: 'অজানা হিসেবে রাখা হয়েছে', law_submit: 'জমা দিন', law_result: 'ফলাফল',
+    law_score: '{c}/{t} সঠিক ({p}%)', law_retry: 'আবার পরীক্ষা দিন', law_not_answered: 'উত্তর দেওয়া হয়নি',
+    law_empty: 'এখানে এখনো কিছু যোগ হয়নি। Sheet-এ যোগ করলেই এখানে দেখা যাবে।',
+    law_empty_wrong: 'এখনো কোনো ভুল উত্তর নেই। পরীক্ষা দিলে ভুলগুলো এখানে জমা হবে।',
+    law_empty_unknown: 'অজানা হিসেবে রাখা কোনো প্রশ্ন নেই। পড়ার সময় “অজানা হিসেবে রাখুন” চাপলেই এখানে আসবে।',
+    law_search_results: 'খোঁজার ফলাফল', law_no_result: 'কিছু পাওয়া যায়নি। অন্য শব্দ দিয়ে খুঁজুন।',
+    law_quiz_hint: 'প্রতিটি প্রশ্নের একটি উত্তর বেছে শেষে জমা দিন।', sub_emergency: 'জরুরি নম্বর', sub_phonebook: 'পুলিশ ফোনবুক', sub_owner: 'Owner Control',
     nav_home: 'হোম', nav_phonebook: 'ফোনবুক', nav_dialer: 'ডায়ালার', nav_gallery: 'গ্যালারি', nav_manage: 'আপডেট', nav_owner: 'Owner',
     filter_all: 'সব', filter_officers: 'অফিসার', filter_si: 'এসআই', filter_asi: 'এএসআই', filter_nayek: 'নায়েক', filter_constable: 'কং',
-    mobile_label: 'মোবাইল', no_number: 'নম্বর নেই', copy: 'কপি', call: 'কল',
-    batch_prefix: 'ব্যাচ {b}', no_name: '(নাম নেই)', bp_label: 'বিপি নম্বর', blood_label: 'রক্তের গ্রুপ',
+    mobile_label: 'মোবাইল', mobile_number_label: 'মোবাইল নম্বর', details_label: 'বিস্তারিত তথ্য', rank_number_label: 'পদবী ও নম্বর', smart_card_unit: 'পিওএম পূর্ব, ডেমরা', no_number: 'নম্বর নেই', copy: 'কপি', call: 'কল',
+    batch_prefix: 'ব্যাচ {b}', batch_label: 'ব্যাচ', profile_photo_expand: 'ছবি বড় করে দেখুন', no_name: '(নাম নেই)', bp_label: 'বিপি নম্বর', blood_label: 'রক্তের গ্রুপ',
     company_label: 'কোম্পানী', joined_label: 'যোগদান', driver_badge: 'ড্রাইঃ', code_label: 'কোড {c}',
     members_drivers_counts: 'সদস্য {m} জন · ড্রাইভার {d} জন',
     found_count: '{n} জন পাওয়া গেছে', show_more: 'আরও দেখান ({n})', officers_count: '{n} জন অফিসার',
@@ -3835,6 +4427,7 @@ const UI_TEXTS = {
     offline_saved_shown: 'ইন্টারনেট নেই — সেভ করা ডাটা দেখানো হচ্ছে',
     data_info_title: 'ডাটা তথ্য', data_counts: 'সদস্য {m} জন · ড্রাইভার {d} জন · সিনিয়র অফিসার {o} জন',
     offline_saved_line: 'অফলাইনেও সেভ করা ডাটা চলবে',
+    data_stale: 'তথ্য পুরনো হতে পারে',
     notice_title: 'নোটিশ', update_available_title: 'নতুন সংস্করণ এসেছে',
     update_available_msg: 'সর্বশেষ ডাটা ও সুবিধা পেতে অ্যাপটি আপডেট করুন।',
     update_now_btn: 'আপডেট করুন', later_btn: 'পরে', refresh_btn: 'রিফ্রেশ করুন',
@@ -3862,6 +4455,27 @@ const UI_TEXTS = {
     notif_need_recipient: 'আগে প্রাপক বাছুন বা "সবার কাছে" চাপুন।',
     notif_need_text: 'শিরোনাম ও বার্তা লিখুন।',
     dev_message_title: 'ডেভেলপারকে বার্তা পাঠান', dev_message_ph: 'আপনার বার্তা লিখুন',
+    feedback_tile: 'সমস্যা / মতামত জানান', feedback_tile_sub: 'অ্যাপের সমস্যা বা নতুন আইডিয়া',
+    feedback_title: 'সমস্যা / মতামত জানান',
+    feedback_intro: 'অ্যাপে কোনো সমস্যা পেলে বা নতুন সুবিধা চাইলে এখানে জানান। নিজের তথ্য বদলাতে হলে ডেভেলপার টাইল থেকে বার্তা পাঠান।',
+    feedback_category: 'কী ধরনের সমস্যা?', feedback_desc_label: 'বিস্তারিত লিখুন',
+    feedback_desc_ph: 'কী সমস্যা হচ্ছে, কোন পেজে — সহজ করে লিখুন',
+    feedback_desc_short: 'আরেকটু বিস্তারিত লিখুন (কমপক্ষে ৫ অক্ষর)।',
+    feedback_screenshot_add: 'স্ক্রিনশট যোগ করুন (ইচ্ছা হলে)',
+    feedback_screenshot_remove: 'স্ক্রিনশট বাদ দিন',
+    feedback_screenshot_bad: 'ছবিটা নেওয়া যায়নি। অন্য ছবি বেছে নিন।',
+    feedback_submit: 'রিপোর্ট পাঠান', feedback_retry: 'আবার পাঠান',
+    feedback_sent_title: 'রিপোর্ট পাঠানো হয়েছে ✓',
+    feedback_sent_line: 'আপনার রিপোর্ট নম্বর: {id} — এটি রেখে দিন।',
+    feedback_failed: 'পাঠানো যায়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন। আপনার লেখা রয়ে গেছে।',
+    feedback_server_pending: 'এই সুবিধাটি এখনো চালু হয়নি (সার্ভার আপডেট বাকি)। আপনার লেখা রয়ে গেছে — পরে আবার চেষ্টা করুন।',
+    feedback_new_report: 'আরেকটি রিপোর্ট',
+    owner_feedback_title: 'সমস্যা / মতামত রিপোর্ট',
+    owner_feedback_sub: 'সদস্যদের রিপোর্ট দেখুন ও স্ট্যাটাস বদলান',
+    owner_feedback_loading: 'রিপোর্ট আসছে… না এলে সার্ভার আপডেট (v8 redeploy) বাকি আছে।',
+    owner_feedback_empty: 'এখনো কোনো রিপোর্ট আসেনি',
+    owner_feedback_screenshot: 'স্ক্রিনশট দেখুন',
+    owner_feedback_screenshot_failed: 'স্ক্রিনশট আনা যায়নি',
     dev_message_sent: 'বার্তা পাঠানো হয়েছে', dev_message_empty: 'আগে বার্তা লিখুন।',
     admin_see_more: 'আরও দেখুন', admin_see_less: 'কম দেখুন',
     admin_profile_missing: 'এই সদস্যের প্রোফাইল পাওয়া যায়নি।',
@@ -3869,6 +4483,19 @@ const UI_TEXTS = {
     login_blocked: 'আপনার অ্যাকাউন্টটি বন্ধ করা হয়েছে। ডেভেলপারকে জানান।',
     owner_control_title: 'Owner Control',
     owner_control_sub: 'শুধু Owner-এর জন্য — অন্য কেউ এই অংশ দেখতে পাবে না।',
+    nav_admin: 'Admin', sub_admin: 'Admin Control',
+    admin_control_title: 'Admin Control',
+    admin_control_sub: 'সদস্য, নোটিস ও রিপোর্ট — শুধু Admin-এর জন্য।',
+    owner_admins_title: 'Admin ব্যবস্থাপনা',
+    owner_admins_sub: 'Admin বানান বা সরিয়ে দিন',
+    owner_admins_note: 'Admin সদস্যের তথ্য, নোটিস ও রিপোর্ট দেখতে/বদলাতে পারবে। সবার কাছে নোটিফিকেশন পাঠানো ও আবেদন ফর্ম শুধু আপনারই থাকবে।',
+    owner_admins_empty: 'এখনো কোনো Admin নেই।',
+    owner_admins_appoint: 'নতুন Admin বানান',
+    owner_admins_make: 'Admin বানান', owner_admins_remove: 'সরিয়ে দিন',
+    owner_audit_title: 'অডিট লগ', owner_audit_sub: 'কে কখন কী বদলেছে',
+    owner_audit_empty: 'এখনো কোনো বদলের রেকর্ড নেই।',
+    rbac_loading: 'লোড হচ্ছে…',
+    rbac_server_pending: 'আনা যায়নি — সার্ভার আপডেট (redeploy) বাকি থাকলে পরে আবার চেষ্টা করুন।',
     owner_menu_sub: 'কন্ট্রোল বেছে নিতে চাপ দিন', owner_back: '← ফিরে যান',
         owner_dashboard_sub: 'আজকের লগইন ও মোট হিসাব',
     owner_member_sub: 'যেকোনো সদস্যের তথ্য বদলান',
@@ -3964,6 +4591,11 @@ owner_dashboard_title: 'Live Dashboard',
     owner_backend_update_needed: 'সার্ভার আপডেট দরকার — নতুন Apps Script deploy করতে হবে।',
     refresh: 'রিফ্রেশ',
     verifying: 'যাচাই হচ্ছে…', welcome_toast: 'স্বাগতম, {name}', logged_out: 'লগআউট হয়েছে',
+    session_expired: 'নিরাপত্তার জন্য আপনার লগইনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার লগইন করুন।',
+    confirm_admin_appoint: '{name}-কে Admin বানাবেন? তিনি সদস্যের তথ্য, নোটিস ও রিপোর্ট দেখতে/বদলাতে পারবেন।',
+    confirm_admin_remove: '{name}-কে Admin থেকে সরিয়ে দেবেন?',
+    confirm_maintenance_on: 'রক্ষণাবেক্ষণ চালু করলে আপনি ছাড়া সবাই বন্ধ পর্দা দেখবে। চালু করবেন?',
+    confirm_maintenance_off: 'রক্ষণাবেক্ষণ বন্ধ করলে অ্যাপ সবার জন্য খুলে যাবে। বন্ধ করবেন?',
     login_wait: 'অনেকবার ভুল চেষ্টা হয়েছে। {s} সেকেন্ড পর আবার চেষ্টা করুন।',
     login_welcome_title: 'ওয়েলকাম',
     login_welcome_text: 'এই অ্যাপটি বাংলাদেশ পুলিশের ডিএমপি-এর বিভিন্ন কাজের সুবিধার জন্য তৈরি করা হয়েছে।',
@@ -4023,7 +4655,7 @@ owner_dashboard_title: 'Live Dashboard',
     apk_link_copied: 'অ্যাপ ডাউনলোডের লিংক কপি হয়েছে',
     link_copied: 'অ্যাপের লিংক কপি হয়েছে', copy_failed: 'কপি করা যায়নি', number_copied: 'নম্বর কপি হয়েছে',
     install_hint: 'ব্রাউজারের মেনু থেকে "Add to Home screen" / "Install app" বেছে নিন',
-    data_load_failed: 'ডাটা লোড করা যায়নি। ইন্টারনেট সংযোগ দিয়ে আবার খুলুন।',
+    data_load_failed: 'ডাটা লোড করা যায়নি। ইন্টারনেট সংযোগ দিয়ে আবার খুলুন।', loading_info: 'তথ্য লোড হচ্ছে...',
     faq_card_title: 'অ্যাপটি কিভাবে ব্যবহার করবেন?', faq_card_sub: 'প্রশ্ন ও উত্তর দেখতে এখানে ক্লিক করুন',
     member_search_placeholder: 'নাম, ব্রাশ/বিপি, ব্যাচ (23A/25/26), মোবাইল, রক্ত',
     driver_search_placeholder: 'নাম, কোড বা মোবাইল খুঁজুন',
@@ -4033,6 +4665,36 @@ owner_dashboard_title: 'Live Dashboard',
     standby_ai_fallback: 'AI পাওয়া যায়নি — এই ফোনেই বুঝে সাজানো হয়েছে। মেলেনি এমনগুলো দেখে ঠিক করুন বা বাদ দিন।',
     dialpad_hint: 'ব্রাশ, গাড়ির বা মোবাইল নম্বর ডায়াল করুন', key_clear: 'মুছুন',
     empty_member: 'কোনো সদস্য পাওয়া যায়নি।', empty_driver: 'কোনো ড্রাইভার পাওয়া যায়নি।', empty_officer: 'কোনো অফিসার পাওয়া যায়নি।',
+    empty_search_hint: 'বানানটা দেখে আবার খুঁজুন, অথবা সার্চ মুছে পুরো তালিকা দেখুন।',
+    empty_clear_search: 'সার্চ মুছুন',
+    empty_records_hint: 'ইন্টারনেট চালু করে Sync করুন — নতুন তথ্য এসে যাবে।',
+    empty_notif_hint: 'নতুন নোটিফিকেশন এলে এখানেই দেখাবে।',
+    empty_favourites_title: 'এখনো কোনো ফেভারিট নেই',
+    empty_favourites_hint: 'সদস্যের কার্ডে তারকা (★) চাপ দিলে তিনি এখানে যোগ হবেন।',
+    empty_phonebook_hint: 'অন্য নাম বা নম্বর দিয়ে খুঁজুন, অথবা সার্চ মুছে সব বিভাগ দেখুন।',
+    empty_standby_hint: 'লেখা নম্বর/নামগুলো দেখে ঠিক করুন — আপনার লেখা রয়ে গেছে।',
+    empty_standby_saved_title: 'কোনো লিস্ট নেই',
+    empty_standby_saved_hint: 'উপরে সদস্য বেছে লিস্ট সেভ করলে এখানে থাকবে।',
+    empty_feedback_title: 'এখনো কোনো রিপোর্ট আসেনি',
+    empty_feedback_hint: 'সদস্যরা সমস্যা/মতামত পাঠালে এখানে দেখাবে।',
+    empty_forms_title: 'কোনো ফর্ম নেই',
+    empty_forms_hint: 'নিচের বাটনে নতুন আবেদন ফর্ম যোগ করুন।',
+    empty_gallery_title: 'কোনো ছবি নেই',
+    empty_gallery_hint: 'এই বিভাগে এখনো ছবি যোগ হয়নি। সব বিভাগে ফিরে যান।',
+    empty_abedon_title: 'কোনো আবেদন ফর্ম নেই',
+    empty_abedon_hint: 'ইন্টারনেট চালু করে Sync করুন — ফর্মগুলো এসে যাবে।',
+    empty_offline_title: 'ইন্টারনেট নেই',
+    empty_offline_hint: 'ইন্টারনেট চালু করে আবার চেষ্টা করুন। সেভ করা তথ্য আগের মতোই আছে।',
+    empty_generic_hint: 'একটু পরে আবার দেখুন।',
+    empty_go_home: 'হোমে যান',
+    empty_cached_note: 'আগের সেভ করা তথ্যই দেখানো হচ্ছে।',
+    error_offline: 'ইন্টারনেট নেই। ইন্টারনেট চালু করে আবার চেষ্টা করুন।',
+    error_timeout: 'সময় বেশি লাগছে — সংযোগ ধীর। একটু পরে আবার চেষ্টা করুন।',
+    error_server: 'সার্ভারে সমস্যা হচ্ছে। একটু পরে আবার চেষ্টা করুন।',
+    error_auth: 'অনুমতি মেলেনি। সঠিক অ্যাকাউন্টে লগইন করে আবার চেষ্টা করুন।',
+    error_network: 'মাঝপথে সংযোগ কেটে গেছে। ইন্টারনেট দেখে আবার চেষ্টা করুন।',
+    error_bad_response: 'সার্ভারের উত্তর বোঝা যায়নি। আবার চেষ্টা করুন।',
+    error_unknown: 'কাজটা হয়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।',
     aria_back_home: 'হোমে ফিরুন', aria_share: 'অ্যাপ শেয়ার করুন', aria_dev: 'ডেভেলপার পরিচিতি',
     aria_help: 'অ্যাপ ব্যবহারবিধি', aria_close: 'বন্ধ করুন', aria_clear_number: 'নম্বর মুছুন',
     aria_clear_search: 'সার্চ মুছুন', aria_backspace: 'একটি অক্ষর মুছুন', aria_shift: 'শিফট নির্বাচন',
@@ -4041,7 +4703,10 @@ owner_dashboard_title: 'Live Dashboard',
     aria_developer_img: 'ডেভেলপার', aria_standby_img: 'স্ট্যান্ডবাই লিস্টের উদাহরণ', aria_mobile: 'মোবাইল নম্বর', aria_brush: 'কনস্টেবল/ব্রাশ নম্বর', aria_police_logo: 'বাংলাদেশ পুলিশ',
     aria_welcome_img: 'উদাহরণ: যেকোনোভাবে লিখে তালিকা তৈরি করুন',
     settings_language: 'Language / ভাষা', settings_theme: 'Theme / থিম',
-    theme_dark: 'ডার্ক', theme_light: 'লাইট',
+    theme_dark: 'ডার্ক', theme_light: 'লাইট', theme_system: 'সিস্টেম',
+    settings_reduced_motion: 'কম অ্যানিমেশন',
+    settings_haptic: 'স্পর্শ কম্পন',
+    settings_on: 'চালু', settings_off: 'বন্ধ',
     guide_title: 'কীভাবে ইনস্টল করবেন?',
     guide_banner_btn: 'ইনস্টল করতে সমস্যা হলে এখানে দেখুন',
     guide_card_title: 'ইনস্টল গাইড', guide_card_sub: 'Play Protect সতর্কবার্তা এলে কী করবেন',
@@ -4145,11 +4810,23 @@ owner_dashboard_title: 'Live Dashboard',
   en: {
     sub_home: 'Home', sub_dialer: 'Dialer', sub_standby: 'Standby List', sub_search: 'Search',
     sub_drivers: 'Drivers', sub_officers: 'Senior Officers', sub_gallery: 'Gallery', sub_manage: 'Data & Updates',
-    sub_abedon: 'Applications', sub_abedon_form: 'Application Letter', sub_emergency: 'Emergency Numbers', sub_phonebook: 'Police Phonebook', sub_owner: 'Owner Control',
+    sub_abedon: 'Applications', sub_abedon_form: 'Application Letter', sub_law: 'Learn Law',
+    law_search_placeholder: 'Search law, section or question', law_back: '← Back', law_all_categories: '← All categories',
+    law_simple: 'In simple words', law_main: 'Main points', law_example: 'Example', law_remember: 'Remember',
+    law_reference: 'Reference', law_source: 'See official source', law_lessons_count: '{n} lessons',
+    law_questions_count: '{n} questions', law_show_answer: 'Show answer', law_hide_answer: 'Hide answer',
+    law_correct_answer: 'Correct answer', law_explanation: 'Explanation', law_unknown_mark: 'Mark as unknown',
+    law_unknown_marked: 'Marked as unknown', law_submit: 'Submit', law_result: 'Result',
+    law_score: '{c}/{t} correct ({p}%)', law_retry: 'Take the test again', law_not_answered: 'Not answered',
+    law_empty: 'Nothing added here yet. It will appear once added in the Sheet.',
+    law_empty_wrong: 'No wrong answers yet. Wrong answers from tests will collect here.',
+    law_empty_unknown: 'No questions marked unknown yet. Tap “Mark as unknown” while studying.',
+    law_search_results: 'Search results', law_no_result: 'Nothing found. Try another word.',
+    law_quiz_hint: 'Pick one answer per question, then submit at the end.', sub_emergency: 'Emergency Numbers', sub_phonebook: 'Police Phonebook', sub_owner: 'Owner Control',
     nav_home: 'Home', nav_phonebook: 'Phonebook', nav_dialer: 'Dialer', nav_gallery: 'Gallery', nav_manage: 'Update', nav_owner: 'Owner',
     filter_all: 'All', filter_officers: 'Officers', filter_si: 'SI', filter_asi: 'ASI', filter_nayek: 'Nayek', filter_constable: 'Constable',
-    mobile_label: 'Mobile', no_number: 'No number', copy: 'Copy', call: 'Call',
-    batch_prefix: 'Batch {b}', no_name: '(No name)', bp_label: 'BP Number', blood_label: 'Blood Group',
+    mobile_label: 'Mobile', mobile_number_label: 'Mobile Number', details_label: 'Details', rank_number_label: 'Rank & No', smart_card_unit: 'POM East, Demra', no_number: 'No number', copy: 'Copy', call: 'Call',
+    batch_prefix: 'Batch {b}', batch_label: 'Batch', profile_photo_expand: 'View photo larger', no_name: '(No name)', bp_label: 'BP Number', blood_label: 'Blood Group',
     company_label: 'Company', joined_label: 'Joined', driver_badge: 'Driver', code_label: 'Code {c}',
     members_drivers_counts: '{m} members · {d} drivers',
     found_count: '{n} found', show_more: 'Show more ({n})', officers_count: '{n} officers',
@@ -4197,6 +4874,7 @@ owner_dashboard_title: 'Live Dashboard',
     offline_saved_shown: 'No internet — showing saved data',
     data_info_title: 'Data information', data_counts: '{m} members · {d} drivers · {o} senior officers',
     offline_saved_line: 'Saved data also works offline',
+    data_stale: 'Data may be out of date',
     notice_title: 'Notice', update_available_title: 'A new version is available',
     update_available_msg: 'Please update the app to get the latest data and features.',
     update_now_btn: 'Update', later_btn: 'Later', refresh_btn: 'Refresh',
@@ -4224,6 +4902,27 @@ owner_dashboard_title: 'Live Dashboard',
     notif_need_recipient: 'Pick a recipient or tap "Send to everyone" first.',
     notif_need_text: 'Write a title and a message.',
     dev_message_title: 'Message the developer', dev_message_ph: 'Write your message',
+    feedback_tile: 'Report a problem / feedback', feedback_tile_sub: 'App problem or a new idea',
+    feedback_title: 'Report a problem / feedback',
+    feedback_intro: 'Tell us about an app problem or a feature you want. To change your own information, message from the Developer tile instead.',
+    feedback_category: 'What kind of problem?', feedback_desc_label: 'Describe it',
+    feedback_desc_ph: 'What happens, and on which page — in simple words',
+    feedback_desc_short: 'Please write a little more (at least 5 characters).',
+    feedback_screenshot_add: 'Add a screenshot (optional)',
+    feedback_screenshot_remove: 'Remove screenshot',
+    feedback_screenshot_bad: 'That image could not be used. Pick another one.',
+    feedback_submit: 'Send report', feedback_retry: 'Send again',
+    feedback_sent_title: 'Report sent ✓',
+    feedback_sent_line: 'Your report number: {id} — keep it safe.',
+    feedback_failed: 'Could not send — check the internet and try again. Your writing is kept.',
+    feedback_server_pending: 'This is not live yet (server update pending). Your writing is kept — try again later.',
+    feedback_new_report: 'Another report',
+    owner_feedback_title: 'Feedback & bug reports',
+    owner_feedback_sub: 'See member reports & change status',
+    owner_feedback_loading: 'Loading reports… if none arrive, the server update (v8 redeploy) is still pending.',
+    owner_feedback_empty: 'No reports yet',
+    owner_feedback_screenshot: 'View screenshot',
+    owner_feedback_screenshot_failed: 'Screenshot could not be loaded',
     dev_message_sent: 'Message sent', dev_message_empty: 'Write a message first.',
     admin_see_more: 'See more', admin_see_less: 'See less',
     admin_profile_missing: 'This member profile was not found.',
@@ -4231,6 +4930,19 @@ owner_dashboard_title: 'Live Dashboard',
     login_blocked: 'Your account has been blocked. Please contact the developer.',
     owner_control_title: 'Owner Control',
     owner_control_sub: 'Owner only — nobody else can see this section.',
+    nav_admin: 'Admin', sub_admin: 'Admin Control',
+    admin_control_title: 'Admin Control',
+    admin_control_sub: 'Members, notice & reports — Admin only.',
+    owner_admins_title: 'Manage admins',
+    owner_admins_sub: 'Appoint or remove admins',
+    owner_admins_note: 'Admins can manage members, the notice and reports. Sending notifications and application forms stay Owner-only.',
+    owner_admins_empty: 'No admins yet.',
+    owner_admins_appoint: 'Appoint an admin',
+    owner_admins_make: 'Make admin', owner_admins_remove: 'Remove',
+    owner_audit_title: 'Audit log', owner_audit_sub: 'Who changed what, when',
+    owner_audit_empty: 'No changes recorded yet.',
+    rbac_loading: 'Loading…',
+    rbac_server_pending: 'Could not load — if the server update (redeploy) is pending, try again later.',
     owner_menu_sub: 'Tap to choose a control', owner_back: '← Back',
         owner_dashboard_sub: "Today's logins & totals",
     owner_member_sub: "Change any member's data",
@@ -4326,6 +5038,11 @@ owner_dashboard_title: 'Live Dashboard',
     owner_backend_update_needed: 'Server update needed — deploy the new Apps Script.',
     refresh: 'Refresh',
     verifying: 'Verifying…', welcome_toast: 'Welcome, {name}', logged_out: 'Logged out',
+    session_expired: 'For your security, your login session has expired. Please log in again.',
+    confirm_admin_appoint: 'Make {name} an admin? They will be able to view/change member records, the notice and reports.',
+    confirm_admin_remove: 'Remove {name} as admin?',
+    confirm_maintenance_on: 'Turning maintenance on shows everyone except you a closed screen. Turn it on?',
+    confirm_maintenance_off: 'Turning maintenance off opens the app for everyone. Turn it off?',
     login_wait: 'Too many failed attempts. Please try again in {s} seconds.',
     login_welcome_title: 'Welcome',
     login_welcome_text: 'This app is made for the convenience of Bangladesh Police DMP work.',
@@ -4385,7 +5102,7 @@ owner_dashboard_title: 'Live Dashboard',
     apk_link_copied: 'App download link copied',
     link_copied: 'App link copied', copy_failed: 'Could not copy', number_copied: 'Number copied',
     install_hint: 'Choose "Add to Home screen" / "Install app" from your browser menu',
-    data_load_failed: 'Could not load data. Please open again with an internet connection.',
+    data_load_failed: 'Could not load data. Please open again with an internet connection.', loading_info: 'Loading information...',
     faq_card_title: 'How do you use the app?', faq_card_sub: 'Tap here to see questions & answers',
     member_search_placeholder: 'Name, brush/BP, batch (23A/25/26), mobile, blood',
     driver_search_placeholder: 'Search by name, code or mobile',
@@ -4395,6 +5112,36 @@ owner_dashboard_title: 'Live Dashboard',
     standby_ai_fallback: 'AI was unavailable — arranged on this phone instead. Please check the unmatched ones, fix or remove them.',
     dialpad_hint: 'Dial a brush, vehicle or mobile number', key_clear: 'Clear',
     empty_member: 'No member found.', empty_driver: 'No driver found.', empty_officer: 'No officer found.',
+    empty_search_hint: 'Check the spelling and search again, or clear the search to see the full list.',
+    empty_clear_search: 'Clear search',
+    empty_records_hint: 'Turn on the internet and Sync — the latest information will arrive.',
+    empty_notif_hint: 'New notifications will appear here.',
+    empty_favourites_title: 'No favourites yet',
+    empty_favourites_hint: 'Tap the star (★) on a member card and they will be added here.',
+    empty_phonebook_hint: 'Try another name or number, or clear the search to see all categories.',
+    empty_standby_hint: 'Check the numbers/names you wrote and fix them — your writing is kept.',
+    empty_standby_saved_title: 'No lists yet',
+    empty_standby_saved_hint: 'Pick members above and save a list; it will stay here.',
+    empty_feedback_title: 'No reports yet',
+    empty_feedback_hint: 'When members send a problem or idea, it will appear here.',
+    empty_forms_title: 'No forms yet',
+    empty_forms_hint: 'Add a new application form with the button below.',
+    empty_gallery_title: 'No photos yet',
+    empty_gallery_hint: 'No photos have been added to this category yet. Go back to all categories.',
+    empty_abedon_title: 'No application forms',
+    empty_abedon_hint: 'Turn on the internet and Sync — the forms will arrive.',
+    empty_offline_title: 'No internet',
+    empty_offline_hint: 'Turn on the internet and try again. Your saved information is unchanged.',
+    empty_generic_hint: 'Please check again a little later.',
+    empty_go_home: 'Go home',
+    empty_cached_note: 'Showing the previously saved information.',
+    error_offline: 'No internet. Turn on the internet and try again.',
+    error_timeout: 'This is taking too long — the connection is slow. Please try again a little later.',
+    error_server: 'There is a problem on the server. Please try again a little later.',
+    error_auth: 'Permission did not match. Log in with the correct account and try again.',
+    error_network: 'The connection dropped midway. Check the internet and try again.',
+    error_bad_response: 'The server reply could not be understood. Please try again.',
+    error_unknown: 'That did not work. Check the internet and try again.',
     aria_back_home: 'Back to home', aria_share: 'Share the app', aria_dev: 'Developer profile',
     aria_help: 'How to use the app', aria_close: 'Close', aria_clear_number: 'Clear number',
     aria_clear_search: 'Clear search', aria_backspace: 'Delete one character', aria_shift: 'Choose shift',
@@ -4403,7 +5150,10 @@ owner_dashboard_title: 'Live Dashboard',
     aria_developer_img: 'Developer', aria_standby_img: 'Standby list example', aria_mobile: 'Mobile number', aria_brush: 'Constable/brush number', aria_police_logo: 'Bangladesh Police',
     aria_welcome_img: 'Example: write any way, then create the list',
     settings_language: 'Language / ভাষা', settings_theme: 'Theme / থিম',
-    theme_dark: 'Dark', theme_light: 'Light',
+    theme_dark: 'Dark', theme_light: 'Light', theme_system: 'System',
+    settings_reduced_motion: 'Reduced motion',
+    settings_haptic: 'Touch vibration',
+    settings_on: 'On', settings_off: 'Off',
     guide_title: 'How to install?',
     guide_banner_btn: 'Having trouble installing? See how',
     guide_card_title: 'Install guide', guide_card_sub: 'What to do if a Play Protect warning appears',
@@ -4739,6 +5489,273 @@ function isOwnerSession(sess) {
   return brushKey(sess.brush) === OWNER_BRUSH && isAdminNumber(sess.number);
 }
 
+/* ---------------- RBAC (stage 11, pure, unit-tested) ----------------
+   MEMBER / ADMIN / OWNER. The server is the authority (Sheet roles
+   tab; admin = listed brush + mobile matching that member's Sheet
+   phones; owner = admin key + owner mobile) and re-checks every
+   action — the client role only gates what is shown, and no admin
+   request carries the admin key. Hard owner-only, never ADMIN:
+   notification compose to anyone/everyone, আবেদন ফর্ম manager,
+   system settings, admin appointment, audit log. Admin panels:
+   member records, authorized notice, feedback reports. */
+const ADMIN_PANELS = ['member', 'notice', 'feedback'];
+const OWNER_EXTRA_PANELS = ['admins', 'audit'];
+const ADMIN_CONTROL_KEYS = ['notice_text'];
+function parseRole(raw) {
+  const r = String(raw == null ? '' : raw).trim().toUpperCase();
+  return (r === 'OWNER' || r === 'ADMIN') ? r : 'MEMBER';
+}
+function roleCan(role, permission) {
+  if (role === 'OWNER') return true;
+  if (role !== 'ADMIN') return false;
+  return ['MANAGE_MEMBERS', 'MANAGE_NOTICE', 'MANAGE_FEEDBACK']
+    .includes(permission);
+}
+function panelAllowedForRole(role, panel) {
+  if (role === 'OWNER') return true;
+  if (role === 'ADMIN') return ADMIN_PANELS.includes(panel);
+  return false;
+}
+function controlKeyAllowedForRole(role, key) {
+  if (role === 'OWNER') return true;
+  if (role === 'ADMIN') return ADMIN_CONTROL_KEYS.includes(key);
+  return false;
+}
+/* Role before/without a server answer: owner session is OWNER,
+   everyone else MEMBER (a cached ADMIN may be restored by the
+   caller, then whoami confirms or revokes it). */
+function localRole(sess) {
+  return isOwnerSession(sess) ? 'OWNER' : 'MEMBER';
+}
+/* A whoami answer can never demote the owner session, and never
+   promotes a non-owner session to OWNER. */
+function reconcileRole(sess, serverRole) {
+  if (isOwnerSession(sess)) return 'OWNER';
+  return parseRole(serverRole) === 'ADMIN' ? 'ADMIN' : 'MEMBER';
+}
+/* Admin request identity (never the admin key). */
+function actorFields(sess) {
+  return {
+    actor_brush: brushKey(sess && sess.brush),
+    actor_mobile: normalizeMobileInput(sess && sess.number)
+  };
+}
+function auditActionLabel(action, lang) {
+  if (lang === 'en') return action;
+  return {
+    role_set: 'Admin বদল', feedback_status: 'রিপোর্টের স্ট্যাটাস',
+    member_edit: 'সদস্য সম্পাদনা', member_add: 'সদস্য যোগ',
+    notice_set: 'নোটিস বদল', control_set: 'সেটিংস বদল'
+  }[action] || action;
+}
+
+/* ---------------- Stage 12 sensitive data (pure) ----------------
+   Web storage honesty: localStorage/sessionStorage are NOT
+   encrypted and cannot be made so from page JS — any script on
+   this origin (or anyone with the unlocked device/browser
+   profile) can read them. Obfuscation/base64 would not change
+   that, so none is used or claimed. What the web app does:
+   (1) minimise what is stored (session = 5 fields, applicant =
+   whitelisted capped fields, edits capped, histories capped);
+   (2) keep the server session token in sessionStorage only
+   (tab-scoped, gone when the tab closes) — never localStorage;
+   (3) HTTPS-only for every Sheet-supplied URL, fail closed;
+   (4) no console logging of member/session data anywhere.
+   The Android app seals the same data with a Keystore key;
+   the web cannot, and that limit is stated, not hidden. */
+function isHttpsUrl(raw) {
+  const url = String(raw == null ? '' : raw).trim();
+  if (url.length < 10 || /\s/.test(url)) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && Boolean(u.hostname) &&
+      !u.username && !u.password;
+  } catch (e) { return false; }
+}
+function httpsOrEmpty(raw) {
+  return isHttpsUrl(raw) ? String(raw).trim() : '';
+}
+const SESSION_TOKEN_STORAGE_KEY = 'pomeast_session_token_v1';
+const TOKEN_ACTIONS = ['whoami', 'role_list', 'role_set',
+  'audit_list', 'feedback_list', 'feedback_update_status',
+  'member_edit', 'notice_set', 'application_template_list',
+  'application_template_upsert', 'application_template_set_active',
+  'application_template_delete', 'send', 'control', 'member',
+  'standby_delete', 'profile_photo_remove', 'session_revoke'];
+function sessionTokenUsable(rec, brush, now) {
+  if (!rec || typeof rec !== 'object') return false;
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(String(rec.token || ''))) {
+    return false;
+  }
+  if (rec.role !== 'OWNER' && rec.role !== 'ADMIN') return false;
+  const bk = brushKey(brush);
+  if (!bk || brushKey(rec.brush) !== bk) return false;
+  return Number(rec.expiresAtMs) > (now == null ? Date.now() : now);
+}
+/* Validates a session_issue reply into a storable record. */
+function parseSessionIssue(data, brush, now) {
+  if (!data || data.ok !== true) return null;
+  const rec = {
+    token: String(data.session_token || ''),
+    brush: brushKey(data.brush),
+    role: parseRole(data.role),
+    expiresAtMs: Number(data.expiresAtMs) || 0
+  };
+  return sessionTokenUsable(rec, brush, now) ? rec : null;
+}
+function buildSessionIssueBody(sess, credentialProof, currentToken) {
+  const body = {
+    action: 'session_issue',
+    brush: brushKey(sess && sess.brush),
+    credentialProof: String(credentialProof || ''),
+    mobile: normalizeMobileInput(sess && sess.number)
+  };
+  /* Stage 13 rotation: presenting the still-valid old token on
+     refresh makes the server revoke it when the new one mints. */
+  if (/^[A-Za-z0-9_-]{32,128}$/.test(String(currentToken || ''))) {
+    body.session_token = String(currentToken);
+  }
+  return body;
+}
+/* Returns a copy of body carrying the token INSTEAD of the
+   legacy identity (admin key / owner mobile / actor mobile)
+   when the token is usable for this action; otherwise the
+   body unchanged (legacy path, published-client compatible). */
+function withSessionToken(body, rec, brush, now) {
+  if (!body || typeof body !== 'object') return body;
+  if (!TOKEN_ACTIONS.includes(body.action)) return body;
+  if (!sessionTokenUsable(rec, brush, now)) return body;
+  const out = Object.assign({}, body, { session_token: rec.token });
+  delete out.k; delete out.n; delete out.actor_mobile;
+  return out;
+}
+function isSessionAuthRefusal(data) {
+  return Boolean(data) && data.ok !== true &&
+    ['bad_action', 'not_owner', 'forbidden', 'session_expired',
+     'bad_session'].includes(String(data.error || ''));
+}
+/* ---------------- Stage 13 session expiry (pure) ----------------
+   Absolute lifetime from the login stamp (activity does NOT
+   extend it): MEMBER 30 days, ADMIN/OWNER 7 days. At/after the
+   boundary the session signs out automatically, clears the
+   sensitive cache and shows the session_expired prompt on the
+   login screen. Revalidated on restore (savedUiSessionRestorable),
+   at init, when whoami confirms ADMIN, and on a once-a-minute
+   tick + tab-visible check while open. Role: owner session is
+   always OWNER; otherwise the best-known role (cached ADMIN,
+   then whoami). Promotion to ADMIN therefore applies the 7-day
+   rule from the original login stamp.
+   Migration (pre-stage-13 sessions have no stamp, at = 0):
+   member/admin are granted a FRESH full period from the first
+   launch after the upgrade (stamped then — nobody is
+   mass-logged-out for an update); the OWNER logs in once more
+   via the password path (one person, highest privilege, age
+   unknown). Device clock is the only offline time source; a
+   stamp over a day in the future counts as corrupt/expired.
+   Android mirror: domain/SessionExpiry.kt. */
+const SESSION_MEMBER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_PRIVILEGED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_MAX_FUTURE_SKEW_MS = 24 * 60 * 60 * 1000;
+const SESSION_TOKEN_REFRESH_BEFORE_MS = 60 * 60 * 1000;
+function sessionTtlMs(role) {
+  return parseRole(role) === 'MEMBER'
+    ? SESSION_MEMBER_TTL_MS : SESSION_PRIVILEGED_TTL_MS;
+}
+function sessionEffectiveRole(sess, knownRole) {
+  if (isOwnerSession(sess)) return 'OWNER';
+  return parseRole(knownRole) === 'ADMIN' ? 'ADMIN' : 'MEMBER';
+}
+/* 'valid' | 'expired' | 'legacy_stamp' | 'legacy_owner_relogin'
+   | 'invalid' — same statuses as Android SessionExpiry. */
+function sessionExpiryStatus(sess, knownRole, now) {
+  const t = now == null ? Date.now() : Number(now);
+  if (!sess || !(t >= 0)) return 'invalid';
+  if (!isValidSession(sess)) return 'invalid';
+  const at = Number(sess.at) || 0;
+  if (at <= 0) {
+    return isOwnerSession(sess)
+      ? 'legacy_owner_relogin' : 'legacy_stamp';
+  }
+  if (at > t + SESSION_MAX_FUTURE_SKEW_MS) return 'expired';
+  const role = sessionEffectiveRole(sess, knownRole);
+  return t >= at + sessionTtlMs(role) ? 'expired' : 'valid';
+}
+function sessionUsable(sess, knownRole, now) {
+  const st = sessionExpiryStatus(sess, knownRole, now);
+  return st === 'valid' || st === 'legacy_stamp';
+}
+function sessionMustSignOut(sess, knownRole, now) {
+  const st = sessionExpiryStatus(sess, knownRole, now);
+  return st === 'expired' || st === 'legacy_owner_relogin';
+}
+function sessionExpiresAtMs(sess, knownRole) {
+  const at = Number(sess && sess.at) || 0;
+  if (at <= 0) return 0;
+  return at + sessionTtlMs(sessionEffectiveRole(sess, knownRole));
+}
+/* Silent 12h-token re-issue due (still usable, last hour)? */
+function sessionTokenNeedsRefresh(rec, brush, now) {
+  const t = now == null ? Date.now() : Number(now);
+  return sessionTokenUsable(rec, brush, t) &&
+    Number(rec.expiresAtMs) - t <=
+      SESSION_TOKEN_REFRESH_BEFORE_MS;
+}
+/* Owner operations that ask once more before running (existing
+   confirm style, no password re-entry): role changes and the
+   maintenance system setting. */
+const SESSION_RECONFIRM_OPS = ['role_set', 'maintenance'];
+function sessionNeedsReconfirm(op) {
+  return SESSION_RECONFIRM_OPS.includes(op);
+}
+/* localStorage keys wiped on logout / expiry sign-out: session,
+   role cache and the personal unkeyed caches (search history,
+   AI chat/intent, আবেদন applicant + edits, recents) so the
+   next member on this device cannot see them. Brush-keyed
+   favourites and shared directory caches stay. The server
+   token lives in sessionStorage and is cleared separately. */
+const LOGOUT_CLEAR_KEYS = [
+  'pomeast_session_v1', 'pomeast_role_cache_v1',
+  'pomeast_search_history_v1', 'pomeast_recent_v1',
+  'pomeast_ai_chat_v1', 'pomeast_ai_intent_cache_v1',
+  'pomeast_applicant_v1', 'pomeast_app_edits_v1',
+  'pomeast_standby_lists_v1'
+];
+/* Stored session: only the fields the gate needs, capped.
+   Stage 13 adds the login stamp (at) for session expiry. */
+function minimizeSession(sess) {
+  if (!sess || typeof sess !== 'object') return null;
+  return {
+    number: normalizeMobileInput(sess.number),
+    name: String(sess.name || '').slice(0, 120),
+    brush: digitsOnly(sess.brush).slice(0, 10),
+    memberId: String(sess.memberId || '').slice(0, 60),
+    sv: Number(sess.sv) || 0,
+    at: Number(sess.at) || 0
+  };
+}
+const APPLICANT_FIELDS = ['name', 'rank', 'brush', 'bp',
+  'rationId', 'company', 'mobile', 'borabor1', 'borabor2',
+  'borabor3'];
+function sanitizeApplicant(fields) {
+  const keep = {};
+  APPLICANT_FIELDS.forEach((k) => {
+    keep[k] = String((fields && fields[k]) || '').slice(0, 200);
+  });
+  return keep;
+}
+function sanitizeAppEdits(edits) {
+  const out = {};
+  if (!edits || typeof edits !== 'object') return out;
+  Object.keys(edits).slice(0, 50).forEach((id) => {
+    const e = edits[id] || {};
+    out[String(id).slice(0, 80)] = {
+      subject: String(e.subject || '').slice(0, 500),
+      body: String(e.body || '').slice(0, 8000)
+    };
+  });
+  return out;
+}
+
 /* ---------------- Owner Control (pure, unit-tested) ----------------
    Every controller/owner feature is gated by the single
    isOwnerSession check above: the browser layer marks owner-only
@@ -4971,9 +5988,497 @@ function buildSharePayload(kind, lang) {
     url: SHARE_WEB_URL
   };
 }
+
+/* ----- skeleton loading (stage 4, master upgrade) -----
+   One decision rule, Android parity (domain/Skeleton.kt):
+   cached/already-shown content ALWAYS wins (a refresh behind it
+   never flashes a skeleton), a skeleton is first-load only
+   (loading + nothing on screen), and a finished empty load shows
+   the real empty state, never an endless shimmer. */
+function skeletonDecision(loading, hasContent) {
+  if (hasContent) return 'content';
+  return loading ? 'skeleton' : 'empty';
+}
+
+/* ----- micro-animations (stage 10, master upgrade) -----
+   Pure decision logic, Android parity (domain/MicroAnimations.kt,
+   same caps). Smoothness bar (Redmi 12): result entrances are
+   capped to the first few rows, stagger is short, and rapid
+   query updates never re-animate — scrolling/loading/search/
+   navigation are never slowed by motion. */
+const MOTION_MAX_ENTRANCE_ITEMS = 8;
+const MOTION_ENTRANCE_MS = 180;
+const MOTION_STAGGER_MS = 24;
+const MOTION_RAPID_WINDOW_MS = 350;
+const MOTION_PROFILE_CLOSE_MS = 180;
+/* Reduced motion = in-app আপডেট toggle OR the system/browser
+   prefers-reduced-motion setting. */
+function reducedMotionDecision(inAppToggle, systemPrefersReduced) {
+  return Boolean(inAppToggle) || Boolean(systemPrefersReduced);
+}
+/* Entrance delay for row index, or -1 = no entrance (reduced
+   motion or beyond the cap). Max stagger 7*24 = 168ms. */
+function entranceDelayMs(index, reducedMotion) {
+  if (reducedMotion || !(index >= 0) ||
+      index >= MOTION_MAX_ENTRANCE_ITEMS) return -1;
+  return index * MOTION_STAGGER_MS;
+}
+/* Optional touch haptic: only when switched on in আপডেট, never
+   under reduced motion. */
+function hapticAllowed(enabledInApp, reducedMotion) {
+  return Boolean(enabledInApp) && !reducedMotion;
+}
+/* Caps search-result entrances across rapid updates: one batch
+   (same key = one query) animates once; a new key inside the
+   rapid window shows instantly, so fast typing never flickers.
+   Rows past the cap never consume the batch. */
+function createSearchEntranceGate() {
+  let lastKey = null;
+  let lastDecision = false;
+  let lastAnimatedAt = -Infinity;
+  return {
+    decide(key, nowMs, reducedMotion, index) {
+      if (entranceDelayMs(index, reducedMotion) < 0) return false;
+      if (key === lastKey) {
+        return lastDecision &&
+          nowMs - lastAnimatedAt <= MOTION_RAPID_WINDOW_MS;
+      }
+      if (nowMs - lastAnimatedAt < MOTION_RAPID_WINDOW_MS) {
+        lastKey = key; lastDecision = false; return false;
+      }
+      lastKey = key; lastDecision = true; lastAnimatedAt = nowMs;
+      return true;
+    }
+  };
+}
+function skeletonEsc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+/* Placeholder HTML mirroring the real layout it stands in for
+   (same card radius/padding/avatar/line sizes in styles.css), so
+   arriving content causes no layout jump. Decorative spans are
+   aria-hidden; the container carries the loading label. Kinds:
+   member (member/driver card), row (compact search/AI row),
+   notif (notification item), admin (admin/feedback/form row),
+   phonebook (category grid), profile (profile card), line. */
+function skeletonHtml(kind, count, label) {
+  const n = Math.max(1, Math.min(6, count == null ? 3 : Number(count) || 1));
+  const line = (cls) => '<span class="skel skel-line ' + cls + '"></span>';
+  const card = {
+    member: '<div class="card skel-card"><div class="card-top">' +
+      '<span class="skel skel-avatar"></span>' + line('skel-w38') +
+      '</div>' + line('skel-name skel-w58') +
+      '<div class="info-grid"><span class="skel skel-cell"></span>' +
+      '<span class="skel skel-cell"></span></div>' +
+      '<span class="skel skel-phone"></span></div>',
+    row: '<div class="compact-row skel-row">' +
+      '<span class="skel skel-avatar-sm"></span>' +
+      '<span class="compact-main">' + line('skel-w52') +
+      line('skel-sub skel-w70') + '</span>' +
+      '<span class="skel skel-circle"></span></div>',
+    notif: '<div class="notif-item skel-notif">' + line('skel-w52') +
+      line('skel-sub skel-w86') + line('skel-meta skel-w38') + '</div>',
+    admin: '<div class="admin-login-row skel-admin">' + line('skel-w52') +
+      line('skel-sub skel-w86') + line('skel-meta skel-w38') + '</div>',
+    phonebook: '<div class="card pb-cat-card skel-pb">' +
+      '<span class="skel skel-pb-icon"></span>' + line('skel-w80') +
+      line('skel-sub skel-w55') +
+      '<span class="skel skel-badge"></span></div>',
+    profile: '<div class="skel-profile"><div class="profile-head">' +
+      '<span class="skel skel-avatar-lg"></span>' +
+      '<span class="profile-head-text">' + line('skel-name skel-w55') +
+      line('skel-sub skel-w70') + line('skel-sub skel-w62') +
+      '</span></div><div class="profile-actions">' +
+      '<span class="skel skel-btn"></span>' +
+      '<span class="skel skel-btn"></span></div></div>',
+    line: line('skel-w62')
+  }[kind] || '';
+  if (!card) return '';
+  const items = kind === 'phonebook'
+    ? '<div class="pb-cat-grid">' + card.repeat(n * 2) + '</div>'
+    : card.repeat(n);
+  return '<div class="skel-list skel-kind-' + kind + '" role="status" aria-label="' +
+    skeletonEsc(label || '') + '"><div aria-hidden="true">' +
+    items + '</div></div>';
+}
+
+
+/* ----- empty states & error handling (stage 5, master upgrade) -----
+   One decision rule, Android parity (domain/EmptyStates.kt):
+   visible content ALWAYS wins (a failed refresh behind cached
+   rows never replaces them), first load = skeleton, a finished
+   load with nothing + a known failure = error state (plain
+   Bengali reason + Retry, never a misleading "no records"), and
+   a finished empty load = empty state (icon + short message +
+   helpful next step + ONE action reusing an existing flow:
+   clear search / sync / retry / go home). Errors are
+   distinguished — offline / timeout / server / auth / network
+   interruption / unreadable reply — never a bare "Failed".
+   A failure never clears what the user typed. */
+function emptyStateDecision(loading, itemCount, error) {
+  if (itemCount > 0) return 'content';
+  if (loading) return 'skeleton';
+  return error ? 'error' : 'empty';
+}
+function emptyStateAction(kind, hasQuery) {
+  if (kind === 'search' || kind === 'standby' || kind === 'favourites') {
+    return hasQuery ? 'clear-search' : 'none';
+  }
+  if (kind === 'phonebook') return hasQuery ? 'clear-search' : 'retry';
+  if (kind === 'members' || kind === 'drivers' ||
+      kind === 'officers' || kind === 'abedon') {
+    return hasQuery ? 'clear-search' : 'sync';
+  }
+  if (kind === 'offline' || kind === 'feedback' || kind === 'forms') {
+    return 'retry';
+  }
+  return 'none';
+}
+function emptyStateHintKey(kind, hasQuery) {
+  switch (kind) {
+    case 'search': return 'empty_search_hint';
+    case 'favourites':
+      return hasQuery ? 'empty_search_hint' : 'empty_favourites_hint';
+    case 'notifications': return 'empty_notif_hint';
+    case 'offline': return 'empty_offline_hint';
+    case 'members': case 'drivers': case 'officers':
+      return hasQuery ? 'empty_search_hint' : 'empty_records_hint';
+    case 'phonebook': return 'empty_phonebook_hint';
+    case 'standby': return 'empty_standby_hint';
+    case 'feedback': return 'empty_feedback_hint';
+    case 'forms': return 'empty_forms_hint';
+    case 'gallery': return 'empty_gallery_hint';
+    case 'abedon': return 'empty_abedon_hint';
+    default: return 'empty_generic_hint';
+  }
+}
+function emptyActionLabelKey(action) {
+  switch (action) {
+    case 'clear-search': return 'empty_clear_search';
+    case 'retry': return 'retry_btn';
+    case 'sync': return 'sync_now';
+    case 'go-home': return 'empty_go_home';
+    default: return null;
+  }
+}
+function errorMessageKey(error) {
+  return {
+    offline: 'error_offline', timeout: 'error_timeout',
+    server: 'error_server', auth: 'error_auth',
+    network: 'error_network', bad_response: 'error_bad_response',
+    unknown: 'error_unknown'
+  }[error] || 'error_unknown';
+}
+function errorRetryable(error) { return error !== 'auth'; }
+/* Classify a server/transport code, an HTTP status, or a thrown
+   fetch error into the plain-language classes above. */
+function classifyError(input, online) {
+  if (online === false) return 'offline';
+  if (input == null || input === '') return 'unknown';
+  if (typeof input === 'number') {
+    if (input === 401 || input === 403) return 'auth';
+    if (input === 408 || input === 504) return 'timeout';
+    if (input >= 500 && input <= 599) return 'server';
+    if (input >= 400 && input <= 499) return 'bad_response';
+    return 'unknown';
+  }
+  if (typeof input === 'object') {
+    if (input.online === false) return 'offline';
+    if (typeof input.status === 'number') {
+      return classifyError(input.status, online);
+    }
+    const name = String(input.name || '');
+    const msg = String(input.message || input.error || '');
+    if (name === 'AbortError' || /timeout|timed out/i.test(msg)) {
+      return 'timeout';
+    }
+    const http = msg.match(/HTTP\s+(\d{3})/i);
+    if (http) return classifyError(Number(http[1]), online);
+    if (/headers|floor|parse|json/i.test(msg)) return 'bad_response';
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+      return 'network';
+    }
+    if (input.error) return classifyError(String(input.error), online);
+    return 'unknown';
+  }
+  switch (String(input).trim().toLowerCase()) {
+    case 'offline': case 'no_internet': return 'offline';
+    case 'timeout': case 'timed_out': case 'deadline': return 'timeout';
+    case 'unauthorized': case 'forbidden': case 'auth':
+    case 'not_owner': case 'bad_key': case 'permission':
+    case 'blocked': return 'auth';
+    case 'bad_action': case 'unavailable': case 'not_connected':
+    case 'server': case 'quota': case 'rate':
+    case 'rate_limited': return 'server';
+    case 'network': case 'connection': case 'interrupted':
+      return 'network';
+    case 'bad_response': case 'parse': case 'invalid_response':
+      return 'bad_response';
+    default: return 'unknown';
+  }
+}
+const EMPTY_STATE_ICONS = {
+  search: 'M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z',
+  favourites: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+  notifications: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.63-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5S10.5 3.17 10.5 4v.68C7.64 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
+  offline: 'M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM4.27 3L3 4.27 7.73 9H6c-2.76 0-5 2.24-5 5 0 1.38.56 2.64 1.46 3.54l1.42-1.42C3.54 15.78 3.5 15.39 3.5 15c0-1.38 1.12-2.5 2.5-2.5h1.73L19.73 23 21 21.73 4.27 3zM12 6c1.01 0 1.96.25 2.8.69l2.1 2.1c.37.93.6 1.94.6 3.21 0 .27-.03.53-.08.78l2.54 2.54c.03-.44.04-.88.04-1.32 0-4.42-3.58-8-8-8-1.14 0-2.22.24-3.2.67l1.54 1.54C11.03 6.13 11.51 6 12 6z',
+  members: 'M16 11c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 3-1.34 3-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
+  drivers: 'M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z',
+  officers: 'M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-2 .89-2 2v11c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z',
+  phonebook: 'M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z',
+  standby: 'M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z',
+  feedback: 'M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z',
+  forms: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+  abedon: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+  gallery: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
+  generic: 'M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z',
+  error: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z'
+};
+/* Reusable empty/error card HTML. opts: {kind, title, lang,
+   hasQuery, error, compact}. The action button carries
+   data-empty-action; the caller binds it to the existing flow
+   (clear search / sync / retry / go home). */
+function emptyStateHtml(opts) {
+  const o = opts || {};
+  const kind = o.kind || 'generic';
+  const lang = o.lang == null ? 'bn' : o.lang;
+  const isError = Boolean(o.error);
+  const title = isError
+    ? uiText(lang, errorMessageKey(o.error))
+    : String(o.title || '');
+  const hint = isError
+    ? (o.showCachedNote ? uiText(lang, 'empty_cached_note') : '')
+    : uiText(lang, emptyStateHintKey(kind, Boolean(o.hasQuery)));
+  const action = isError
+    ? (errorRetryable(o.error) ? 'retry' : 'none')
+    : emptyStateAction(kind, Boolean(o.hasQuery));
+  const labelKey = emptyActionLabelKey(action);
+  const icon = EMPTY_STATE_ICONS[isError
+    ? (o.error === 'offline' ? 'offline' : 'error')
+    : kind] || EMPTY_STATE_ICONS.generic;
+  return '<div class="empty-card empty-state' +
+    (o.compact ? ' empty-compact' : '') +
+    (isError ? ' empty-error' : '') + '" role="status">' +
+    '<span class="empty-icon" aria-hidden="true">' +
+    '<svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">' +
+    '<path d="' + icon + '"/></svg></span>' +
+    '<p class="empty-title">' + skeletonEsc(title) + '</p>' +
+    (hint ? '<p class="empty-hint">' + skeletonEsc(hint) + '</p>' : '') +
+    (labelKey && o.action !== false
+      ? '<button type="button" class="empty-action" data-empty-action="' +
+        action + '">' + skeletonEsc(uiText(lang, labelKey)) + '</button>'
+      : '') +
+    '</div>';
+}
+
+/* ---------------- Law শিখুন (web v64) ----------------
+   Sheet-driven law learning: headings, categories, lessons and
+   MCQs all come from the law_categories / law_lessons / law_mcq
+   Sheet tabs (active=FALSE hides a row), cached on the phone for
+   offline reading. The bundled fallback below only carries the
+   category headings so the screen never blanks before first sync;
+   lesson/MCQ text itself lives in the Sheet. Content rule: simple
+   own-language summaries with an act+section reference and an
+   official source link on every lesson/MCQ. */
+const LAW_CACHE_KEY = 'dmp_law_cache_v1';
+const LAW_HISTORY_KEY = 'dmp_law_history_v1';
+const LAW_UNKNOWN_KEY = 'dmp_law_unknown_v1';
+const LAW_FALLBACK_META = {
+  home: { titleBn: 'Law শিখুন', titleEn: 'Learn Law',
+    subtitleBn: 'আইন শিখুন, পরীক্ষা দিন', subtitleEn: 'Learn law, take tests' },
+  disclaimer: {
+    titleBn: 'এগুলো সহজ ভাষায় সারসংক্ষেপ। মূল আইনের জন্য প্রতিটি পাঠের নিচে দেওয়া রেফারেন্সের ধারা ও সরকারি source দেখুন।',
+    titleEn: 'These are plain-language summaries. For the original law, see the section reference and official source under each lesson.' }
+};
+const LAW_FALLBACK_CATEGORIES = [
+  ['law-index','lessons','আইনের সূচি','Law Index','list'],
+  ['mcq-study','mcq_study','এমসিকিউ স্টাডি','MCQ Study','book'],
+  ['mcq-exam','quiz','এমসিকিউ পরীক্ষা','MCQ Exam','exam'],
+  ['model-test','quiz','মডেল টেস্ট','Model Test','target'],
+  ['past-exam','mcq_filter','বিগত পরীক্ষা','Past Exams','history'],
+  ['definition','lessons','সংজ্ঞা','Definitions','definition'],
+  ['definition-exam','quiz','সংজ্ঞা পরীক্ষা','Definition Exam','exam'],
+  ['difference','lessons','পার্থক্য','Differences','difference'],
+  ['real-problem','lessons','বাস্তব সমস্যা','Real Problems','problem'],
+  ['crpc','lessons','ফৌজদারী কার্যবিধি','Code of Criminal Procedure','gavel'],
+  ['penal','lessons','দণ্ডবিধি','Penal Code','scale'],
+  ['police-act','lessons','পুলিশ আইন','Police Act','shield'],
+  ['prb','lessons','পিআরবি','PRB','book'],
+  ['evidence','lessons','সাক্ষ্য আইন','Evidence Act','evidence'],
+  ['minor-act','lessons','মাইনর অ্যাক্ট','Minor Acts','list'],
+  ['duty','lessons','দায়িত্ব ও কর্তব্য','Duties','duty'],
+  ['power','lessons','ক্ষমতা সম্পর্কিত','Powers','power'],
+  ['procedure','lessons','কার্যপদ্ধতি','Procedure','procedure'],
+  ['investigation','lessons','তদন্ত সম্পর্কিত','Investigation','search'],
+  ['possible','mcq_filter','সম্ভাব্য প্রশ্ন','Likely Questions','star'],
+  ['question-bank','mcq_filter','প্রশ্ন ব্যাংক','Question Bank','bank'],
+  ['wrong','history_wrong','ভুল উত্তর','Wrong Answers','wrong'],
+  ['unknown','history_unknown','অজানা এমসিকিউ','Unknown MCQs','unknown'],
+  ['advice','lessons','পরামর্শ','Advice','advice']
+].map((r, i) => ({ id: r[0], kind: r[1], titleBn: r[2], titleEn: r[3],
+  subtitleBn: '', subtitleEn: '', icon: r[4], sort: i + 1 }));
+function lawNum(v, dflt) { const n = Number(v); return Number.isFinite(n) ? n : (dflt || 0); }
+function lawTags(v) {
+  return String(v || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+}
+function mapLawCategories(rows) {
+  const meta = { home: null, disclaimer: null };
+  const categories = [];
+  (rows || []).forEach((r) => {
+    if (!r || !String(r.id || '').trim() || !parseActive(r.active)) return;
+    const row = {
+      id: String(r.id).trim(), kind: String(r.kind || 'lessons').trim(),
+      titleBn: String(r.title_bn || '').trim(), titleEn: String(r.title_en || '').trim(),
+      subtitleBn: String(r.subtitle_bn || '').trim(), subtitleEn: String(r.subtitle_en || '').trim(),
+      icon: String(r.icon || 'book').trim(), sort: lawNum(r.sort, 999)
+    };
+    if (row.kind === 'meta') {
+      if (row.id === 'law-home') meta.home = row;
+      else if (row.id === 'law-disclaimer') meta.disclaimer = row;
+      return;
+    }
+    if (row.titleBn || row.titleEn) categories.push(row);
+  });
+  categories.sort((a, b) => a.sort - b.sort);
+  return { meta, categories };
+}
+function mapLawLessons(rows) {
+  return (rows || []).filter((r) => r && String(r.id || '').trim() &&
+      String(r.category_id || '').trim() && parseActive(r.active) &&
+      (String(r.title_bn || '').trim() || String(r.title_en || '').trim()))
+    .map((r) => ({
+      id: String(r.id).trim(), categoryId: String(r.category_id).trim(),
+      titleBn: String(r.title_bn || '').trim(), titleEn: String(r.title_en || '').trim(),
+      simpleBn: String(r.simple_bn || '').trim(), mainBn: String(r.main_bn || '').trim(),
+      exampleBn: String(r.example_bn || '').trim(), rememberBn: String(r.remember_bn || '').trim(),
+      reference: String(r.reference || '').trim(),
+      sourceLabel: String(r.source_label || '').trim(),
+      sourceUrl: httpsOrEmpty(String(r.source_url || '').trim()),
+      tags: lawTags(r.tags), sort: lawNum(r.sort, 999)
+    })).sort((a, b) => a.sort - b.sort);
+}
+function mapLawMcq(rows) {
+  const out = [];
+  (rows || []).forEach((r) => {
+    if (!r || !String(r.id || '').trim() || !parseActive(r.active)) return;
+    const options = String(r.options_bn || '').split('|')
+      .map((o) => o.trim()).filter(Boolean);
+    const questionBn = String(r.question_bn || '').trim();
+    if (!questionBn || options.length < 2) return;
+    let answerIndex = lawNum(r.answer_index, 1) - 1;
+    if (answerIndex < 0 || answerIndex >= options.length) answerIndex = 0;
+    out.push({
+      id: String(r.id).trim(), categoryId: String(r.category_id || '').trim(),
+      questionBn, options,
+      questionEn: String(r.question_en || '').trim(),
+      answerIndex,
+      explanationBn: String(r.explanation_bn || '').trim(),
+      explanationEn: String(r.explanation_en || '').trim(),
+      reference: String(r.reference || '').trim(),
+      act: String(r.act || '').trim(), tags: lawTags(r.tags),
+      sort: lawNum(r.sort, 999)
+    });
+  });
+  return out.sort((a, b) => a.sort - b.sort);
+}
+function lawLessonsFor(categoryId, lessons) {
+  return (lessons || []).filter((l) => l.categoryId === categoryId);
+}
+/* Which MCQs a category shows. Quiz kinds get a shuffled set;
+   filter kinds use Sheet tags; history kinds use local records. */
+function lawMcqFor(category, mcqs, history, unknownIds) {
+  const all = mcqs || [];
+  if (!category) return [];
+  if (category.kind === 'history_wrong') {
+    const wrong = new Set((history && history.wrong) || []);
+    return all.filter((m) => wrong.has(m.id));
+  }
+  if (category.kind === 'history_unknown') {
+    const unknown = new Set(unknownIds || []);
+    return all.filter((m) => unknown.has(m.id));
+  }
+  if (category.id === 'definition-exam') {
+    return all.filter((m) => m.tags.includes('definition'));
+  }
+  if (category.kind === 'mcq_filter') {
+    if (category.id === 'past-exam') return all.filter((m) => m.tags.includes('past'));
+    if (category.id === 'possible') return all.filter((m) => m.tags.includes('possible'));
+    return all.slice();
+  }
+  return all.slice();
+}
+function lawQuizLimit(categoryId) {
+  if (categoryId === 'model-test') return 25;
+  if (categoryId === 'mcq-exam') return 20;
+  return 15;
+}
+function lawShuffle(arr, rand) {
+  const out = (arr || []).slice();
+  const rnd = typeof rand === 'function' ? rand : Math.random;
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    const t = out[i]; out[i] = out[j]; out[j] = t;
+  }
+  return out;
+}
+function lawScore(answers, mcqs) {
+  const list = mcqs || [];
+  let correct = 0;
+  const wrongIds = [];
+  list.forEach((m) => {
+    if (answers && answers[m.id] === m.answerIndex) correct++;
+    else wrongIds.push(m.id);
+  });
+  return { correct, total: list.length,
+    percent: list.length ? Math.round((correct / list.length) * 100) : 0,
+    wrongIds };
+}
+function normalizeLawHistory(raw) {
+  const wrong = raw && Array.isArray(raw.wrong)
+    ? raw.wrong.map(String).filter(Boolean) : [];
+  return { wrong: [...new Set(wrong)] };
+}
+/* A correct answer clears the question from ভুল উত্তর; a wrong
+   (or blank) answer keeps/adds it there. */
+function recordLawResult(history, mcqId, correct) {
+  const h = normalizeLawHistory(history);
+  const id = String(mcqId || '');
+  if (!id) return h;
+  h.wrong = correct ? h.wrong.filter((x) => x !== id)
+    : [...new Set([...h.wrong, id])];
+  return h;
+}
+function toggleLawUnknown(list, mcqId) {
+  const id = String(mcqId || '');
+  const cur = [...new Set((list || []).map(String).filter(Boolean))];
+  if (!id) return cur;
+  return cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+}
+function searchLaw(query, categories, lessons, mcqs) {
+  const q = normalizeSearchText(query || '');
+  if (!q) return { categories: [], lessons: [], mcqs: [] };
+  const hit = (parts) => normalizeSearchText(parts.join(' ')).includes(q);
+  return {
+    categories: (categories || []).filter((c) =>
+      hit([c.titleBn, c.titleEn, c.subtitleBn, c.subtitleEn])),
+    lessons: (lessons || []).filter((l) =>
+      hit([l.titleBn, l.titleEn, l.simpleBn, l.mainBn, l.reference, l.tags.join(' ')])),
+    mcqs: (mcqs || []).filter((m) =>
+      hit([m.questionBn, m.questionEn, m.options.join(' '), m.reference, m.tags.join(' ')]))
+  };
+}
+function lawCategoryCount(category, lessons, mcqs, history, unknownIds) {
+  if (!category) return 0;
+  if (category.kind === 'lessons') return lawLessonsFor(category.id, lessons).length;
+  return lawMcqFor(category, mcqs, history, unknownIds).length;
+}
+
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, memberMatchesDialer, searchMembers, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
-    SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, aiConfig,
+  module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+    SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, RECENT_KEY, APPLICANT_KEY, APP_EDITS_KEY, aiConfig,
     romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
     normalizeBloodValue, normalizeCompanyValue, companyMatches,
     normalizeRankValue, rankMatches, scoreMemberIntent, scoreDriverIntent,
@@ -4990,10 +6495,22 @@ if (typeof module !== 'undefined' && module.exports) {
     parseOpenMeteo, formatWeatherMessage, weatherIconVariant, weatherIconHtml,
     PROFILE_PHOTOS_KEY, PROFILE_PHOTO_MAX_PX, PROFILE_PHOTO_TARGET_BYTES,
     normalizeProfilePhotos, profilePhotoUrl, memberAvatarHtml,
+    profileInitials, batchCoreText, batchDisplayText, profileCardFields, smartCardSubtitle, batchChipText, smartBadgeText,
     photoCropSize, dataUrlBytes, validatePhotoFile,
     SHARE_WEB_URL, SHARE_APK_URL, buildSharePayload,
     PULL_REFRESH_THRESHOLD, pullRefreshDecision, nameSkeleton, whatsappNumber, headerCompactState, highlightMatch, MANUAL_QA, manualQaFor,
-    matchStandbyEntries, analyzeStandbyInput, mergeStandbyPreview, textTokenHit };
+    matchStandbyEntries, analyzeStandbyInput, mergeStandbyPreview, textTokenHit,
+    FEEDBACK_CATEGORIES, FEEDBACK_STATUSES, FEEDBACK_DESC_MIN, FEEDBACK_DESC_MAX,
+    FEEDBACK_SCREENSHOT_MAX_BYTES, FEEDBACK_SCREENSHOT_MAX_PX,
+    feedbackCategoryLabel, feedbackStatusLabel, isValidFeedbackReportId,
+    newFeedbackReportId, feedbackCanTransition, feedbackNextStatuses,
+    feedbackBase64Bytes, feedbackScaledSize, validateFeedbackDraft,
+    feedbackCanSubmit,     buildFeedbackSubmitPayload,
+    LAW_CACHE_KEY, LAW_HISTORY_KEY, LAW_UNKNOWN_KEY, LAW_FALLBACK_META,
+    LAW_FALLBACK_CATEGORIES, mapLawCategories, mapLawLessons, mapLawMcq,
+    lawLessonsFor, lawMcqFor, lawQuizLimit, lawShuffle, lawScore,
+    normalizeLawHistory, recordLawResult, toggleLawUnknown, searchLaw,
+    lawCategoryCount };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -5006,14 +6523,23 @@ if (typeof document !== 'undefined') {
     view: 'home', memberShown: 60, memberQuery: '', memberFilter: 'ALL',
     driverQuery: '', officerQuery: '', dialerDigits: '', dialerQuery: '',
     standbyShift: 'day', standbyNumber: 1, standbyResults: null,
-    standbySaved: { lists: [], selected: [], loaded: false },
+    standbySaved: { lists: [], selected: [], loaded: false, error: '' },
     syncing: false, lightboxIndex: 0,
+    /* Skeleton (stage 4): false until cache/fallback/remote data
+       first lands; lists show placeholders only before that and
+       only while empty — cached content never flashes skeleton. */
+    dataReady: false,
     abedon: { templates: null, inactiveIds: [], currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
     emergency: { list: null, openUnit: null },
+    law: { data: null, screen: 'home', catId: null, lessonId: null,
+      query: '', quiz: null, revealed: {}, history: { wrong: [] }, unknown: [] },
     phonebook: { data: null, loading: false, refreshing: false, error: '', query: '', mainKey: null, trail: [], exact: false, source: '', stale: true, promise: null },
     gallery: { openCategory: null },
-    notifications: { list: [], loaded: false, loading: false, open: false, recipient: null, toAll: false, knownIds: null },
+    notifications: { list: [], loaded: false, loading: false, error: '', open: false, recipient: null, toAll: false, knownIds: null },
     ownerLoginRows: null,
+    /* Stage 11 RBAC: server-decided role (cached per brush until
+       whoami confirms). Gates panels only; server re-checks acts. */
+    role: 'MEMBER', admins: null, auditEntries: null,
     ai: {
       member: { query: '', intent: null, results: [], note: '', loading: false, timer: null, localResults: [], failed: false },
       dialer: { query: '', intent: null, results: [], note: '', loading: false, timer: null, localResults: [], failed: false },
@@ -5029,32 +6555,142 @@ if (typeof document !== 'undefined') {
     refreshing: false,
     session: null
   };
+  /* Stage 6 reconnect sync: debounce gate + last fire time. */
+  const reconnectDebouncer = createReconnectDebouncer();
+  /* Stage 7: shared in-flight dedupe for the unguarded loaders
+     below (syncNow/syncNotifications already had busy flags). */
+  const inFlight = createInFlightDedupe();
+  let reconnectTimer = null;
+  let lastReconnectSyncAt = 0;
   function readPref(key) { try { return localStorage.getItem(key) || ''; } catch (e) { return ''; } }
   state.lang = normalizeLang(readPref(LANG_KEY)); /* Bengali default on first open; a stored choice wins */
   state.theme = normalizeTheme(readPref(THEME_KEY)); /* Light default on first open; a stored choice wins */
+  /* Stage 10 motion settings: both off unless switched on. */
+  state.reducedMotion = readPref(REDUCED_MOTION_KEY) === '1';
+  state.haptic = readPref(HAPTIC_KEY) === '1';
   function L(key, vars) { return uiText(state.lang, key, vars); }
+  /* Stage 5: bind an empty/error card's one action button to the
+     existing flow the caller names (clear search / sync / retry /
+     go home) — never a duplicate option. */
+  function bindEmptyAction(root, handlers) {
+    if (!root || !root.querySelectorAll) return;
+    root.querySelectorAll('[data-empty-action]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const fn = handlers && handlers[el.getAttribute('data-empty-action')];
+        if (fn) fn();
+      });
+    });
+  }
+  function emptyCard(kind, titleKey, opts) {
+    return emptyStateHtml(Object.assign(
+      { kind, title: L(titleKey), lang: state.lang }, opts || {}));
+  }
   function D(v) { return fmtDigits(v, state.lang); }
+  const systemDarkQuery = (typeof window !== 'undefined' && window.matchMedia)
+    ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   function applyTheme() {
-    document.documentElement.setAttribute('data-theme', state.theme);
+    const resolved = resolveTheme(state.theme, !!(systemDarkQuery && systemDarkQuery.matches));
+    document.documentElement.setAttribute('data-theme', resolved);
     document.querySelectorAll('[data-theme-choice]').forEach((b) => {
       b.classList.toggle('active', b.getAttribute('data-theme-choice') === state.theme);
       b.setAttribute('aria-pressed', b.getAttribute('data-theme-choice') === state.theme ? 'true' : 'false');
     });
     const mc = document.querySelector('meta[name="theme-color"]');
-    if (mc) mc.setAttribute('content', state.theme === 'light' ? '#F7F9FF' : '#151730');
+    if (mc) mc.setAttribute('content', resolved === 'light' ? '#F7F9FF' : '#151730');
   }
   function setTheme(th) {
     const next = normalizeTheme(th);
     const changed = next !== state.theme;
     state.theme = next;
     try { localStorage.setItem(THEME_KEY, state.theme); } catch (e) {}
-    if (changed) {
+    if (changed && !reducedMotion()) {
       document.documentElement.classList.add('theme-anim');
       setTimeout(() => document.documentElement.classList.remove('theme-anim'), 380);
     }
     applyTheme();
   }
-  function subtitleFor(view) { return L('sub_' + String(view || 'home').replace('-', '_')); }
+  /* System choice follows the device live when it flips dark/light. */
+  if (systemDarkQuery && systemDarkQuery.addEventListener) {
+    systemDarkQuery.addEventListener('change', () => {
+      if (state.theme === 'system') applyTheme();
+    });
+  }
+  /* ----- stage 10 micro-animations -----
+     Reduced motion = in-app toggle OR prefers-reduced-motion;
+     the html.reduced-motion class drives the CSS kill-switch,
+     this helper drives the JS animations. */
+  const systemMotionQuery = (typeof window !== 'undefined' && window.matchMedia)
+    ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function reducedMotion() {
+    return reducedMotionDecision(state.reducedMotion,
+      !!(systemMotionQuery && systemMotionQuery.matches));
+  }
+  function applyMotion() {
+    document.documentElement.classList.toggle(
+      'reduced-motion', reducedMotion());
+    document.querySelectorAll('[data-motion-choice]').forEach((b) => {
+      const on = b.getAttribute('data-motion-choice') === 'on';
+      b.classList.toggle('active', on === state.reducedMotion);
+      b.setAttribute('aria-pressed',
+        on === state.reducedMotion ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-haptic-choice]').forEach((b) => {
+      const on = b.getAttribute('data-haptic-choice') === 'on';
+      b.classList.toggle('active', on === state.haptic);
+      b.setAttribute('aria-pressed',
+        on === state.haptic ? 'true' : 'false');
+    });
+  }
+  function setReducedMotion(on) {
+    state.reducedMotion = Boolean(on);
+    try {
+      localStorage.setItem(REDUCED_MOTION_KEY,
+        state.reducedMotion ? '1' : '0');
+    } catch (e) {}
+    applyMotion();
+  }
+  function setHaptic(on) {
+    state.haptic = Boolean(on);
+    try {
+      localStorage.setItem(HAPTIC_KEY, state.haptic ? '1' : '0');
+    } catch (e) {}
+    applyMotion();
+  }
+  /* System reduced-motion flips live, like the theme does. */
+  if (systemMotionQuery && systemMotionQuery.addEventListener) {
+    systemMotionQuery.addEventListener('change', applyMotion);
+  }
+  /* Optional touch haptic (off by default): one light 8ms buzz
+     on nav/button taps, never under reduced motion. Browsers
+     without vibrate simply do nothing. */
+  function touchHaptic() {
+    if (!hapticAllowed(state.haptic, reducedMotion())) return;
+    try {
+      if (navigator.vibrate) navigator.vibrate(8);
+    } catch (e) {}
+  }
+  /* Search-result entrance: first capped rows of one batch get a
+     subtle fade/rise (CSS .search-in), staggered; the gate keeps
+     rapid typing flicker-free. Transform/opacity only. */
+  const searchEntranceGate = createSearchEntranceGate();
+  function applySearchEntrance(container, key) {
+    if (!container || !container.children) return;
+    const reduced = reducedMotion();
+    const now = Date.now();
+    const kids = container.children;
+    for (let i = 0; i < kids.length &&
+         i < MOTION_MAX_ENTRANCE_ITEMS; i++) {
+      if (searchEntranceGate.decide(key, now, reduced, i)) {
+        kids[i].classList.add('search-in');
+        kids[i].style.animationDelay =
+          entranceDelayMs(i, reduced) + 'ms';
+      }
+    }
+  }
+  function subtitleFor(view) {
+    if (view === 'owner' && state.role === 'ADMIN') return L('sub_admin');
+    return L('sub_' + String(view || 'home').replace('-', '_'));
+  }
   function applyLanguage() {
     document.documentElement.lang = state.lang;
     document.title = L('share_title');
@@ -5069,6 +6705,7 @@ if (typeof document !== 'undefined') {
     });
     const netLabel = $('net-label');
     if (netLabel) netLabel.textContent = (typeof navigator === 'undefined' || navigator.onLine !== false) ? L('online') : L('offline');
+    renderOfflineBanner();
     applyTexts();
     if (typeof renderManual === 'function') renderManual();
     renderFilters();
@@ -5086,6 +6723,8 @@ if (typeof document !== 'undefined') {
     renderNotifRecipientState();
     applyControl();
     renderInstallGuide();
+    applyLawHomeTile();
+    if (state.view === 'law') renderLaw();
     const sub = $('top-subtitle'); if (sub) sub.textContent = subtitleFor(state.view);
     if (state.abedon.currentId && $('abedon-fields') && $('abedon-fields').children.length) {
       state.abedon.fieldValues[state.abedon.currentId] = collectAbedonFields();
@@ -5104,7 +6743,8 @@ if (typeof document !== 'undefined') {
   const BASE_PRIMARY_TABS = ['home', 'phonebook', 'dialer', 'gallery', 'manage'];
   let PRIMARY_TABS = BASE_PRIMARY_TABS.slice();
   function primaryTabs() {
-    return isOwnerSession(state.session)
+    /* Stage 11: panel tab for OWNER (Owner) and ADMIN (Admin). */
+    return state.role !== 'MEMBER'
       ? BASE_PRIMARY_TABS.concat('owner') : BASE_PRIMARY_TABS.slice();
   }
   function syncPrimaryTabs() {
@@ -5116,9 +6756,13 @@ if (typeof document !== 'undefined') {
     }
     return PRIMARY_TABS;
   }
+  /* Primary tab the member last stood on; deep screens keep it
+     highlighted (stage 9, Android parity). */
+  let lastPrimaryView = 'home';
   function updateNavIndicator(view) {
     const tabs = syncPrimaryTabs();
-    const idx = tabs.indexOf(view || state.view);
+    const idx = tabs.indexOf(
+      navTabForView(view || state.view, tabs, lastPrimaryView));
     const indicator = $('nav-indicator');
     if (!indicator) return;
     indicator.style.width = 'calc((100% - 10px)/' + tabs.length + ')';
@@ -5129,7 +6773,7 @@ if (typeof document !== 'undefined') {
       indicator.classList.add('hidden');
     }
   }
-  const VIEWS = ['home', 'phonebook', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'owner', 'abedon', 'abedon-form'];
+  const VIEWS = ['home', 'phonebook', 'dialer', 'standby', 'search', 'drivers', 'officers', 'gallery', 'manage', 'owner', 'abedon', 'abedon-form', 'law'];
   function memberFilters() {
     return [
       { key: 'ALL', label: L('filter_all') }, { key: 'OFFICERS', label: L('filter_officers') }, { key: 'SI', label: L('filter_si') },
@@ -5873,9 +7517,6 @@ if (typeof document !== 'undefined') {
   function saveSearchHistory(list) {
     try { localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(normalizeSearchHistory(list))); } catch (e) {}
   }
-  function readRecent() {
-    return searchHistorySuggestions(readSearchHistory()).map((x) => x.q);
-  }
   function pushRecent(q) {
     const query = String(q || '').trim(); if (!query) return;
     saveSearchHistory(addSearchHistory(readSearchHistory(), query));
@@ -5940,8 +7581,76 @@ if (typeof document !== 'undefined') {
      information stays locked — the card points to the existing
      Developer message flow. Compressed on-device (max 320px JPEG,
      target <60KB), preview + confirm, cached for offline. */
-  function memberAvatar(m, sizeClass) {
-    return memberAvatarHtml(m, sizeClass, state.profilePhotos.map);
+  function memberAvatar(m, sizeClass, opts) {
+    return memberAvatarHtml(m, sizeClass, state.profilePhotos.map, opts);
+  }
+  /* Tap-to-expand profile photo/initials (Smart Profile Card):
+     a real button wrapping the avatar; one delegated handler opens
+     the overlay. Photo URL/initials travel in data attributes. */
+  function profileAvatarButton(m, sizeClass) {
+    const url = profilePhotoUrl(state.profilePhotos.map, m.brush);
+    return `<button type="button" class="profile-avatar-btn" data-profile-expand` +
+      ` data-photo-url="${esc(url)}"` +
+      ` data-initials="${esc(profileInitials(m.fullName) || '?')}"` +
+      ` data-name="${esc(m.fullName || L('no_name'))}"` +
+      ` data-sub="${esc(rankBrushLabel(m))}"` +
+      ` aria-label="${esc(L('profile_photo_expand'))}">` +
+      memberAvatar(m, sizeClass, { initials: true }) + '</button>';
+  }
+  /* Stage 1b hero photo: big rounded photo filling the top of
+     the smart card; initials gradient fallback in the same
+     shape. Same tap-to-expand overlay (reduced motion in CSS). */
+  function smartHeroPhoto(m) {
+    const url = profilePhotoUrl(state.profilePhotos.map, m.brush);
+    const inner = url
+      ? `<img class="smart-hero-img" src="${esc(url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
+      : `<span class="smart-hero-initials" aria-hidden="true">${esc(profileInitials(m.fullName) || '?')}</span>`;
+    return `<button type="button" class="profile-avatar-btn smart-hero-btn" data-profile-expand` +
+      ` data-photo-url="${esc(url)}"` +
+      ` data-initials="${esc(profileInitials(m.fullName) || '?')}"` +
+      ` data-name="${esc(m.fullName || L('no_name'))}"` +
+      ` data-sub="${esc(rankBrushLabel(m))}"` +
+      ` aria-label="${esc(L('profile_photo_expand'))}">${inner}</button>`;
+  }
+  function openProfilePhoto(btn) {
+    const overlay = $('profile-photo-overlay');
+    if (!overlay) return;
+    const url = btn.getAttribute('data-photo-url') || '';
+    const img = $('profile-photo-big-img');
+    const initials = $('profile-photo-big-initials');
+    if (url) {
+      img.src = url; img.hidden = false; initials.hidden = true;
+    } else {
+      img.removeAttribute('src'); img.hidden = true;
+      initials.textContent = btn.getAttribute('data-initials') || '?';
+      initials.hidden = false;
+    }
+    $('profile-photo-big-name').textContent =
+      btn.getAttribute('data-name') || '';
+    $('profile-photo-big-sub').textContent =
+      btn.getAttribute('data-sub') || '';
+    /* Dialog history (stage 9): Android/browser Back closes the
+       photo instead of leaving the tab, like every other dialog.
+       openDialog guards duplicates — a double-tap pushes once. */
+    openDialog('profile-photo-overlay');
+    const close = $('profile-photo-close');
+    if (close) close.focus();
+  }
+  function closeProfilePhoto() {
+    const overlay = $('profile-photo-overlay');
+    if (!overlay || overlay.hidden) return;
+    /* Stage 10: collapse animates out (scale+fade) instead of
+       vanishing; reduced motion / Back close instantly. */
+    if (reducedMotion() || overlay.classList.contains('closing')) {
+      overlay.classList.remove('closing');
+      closeDialog('profile-photo-overlay');
+      return;
+    }
+    overlay.classList.add('closing');
+    setTimeout(() => {
+      overlay.classList.remove('closing');
+      if (!overlay.hidden) closeDialog('profile-photo-overlay');
+    }, MOTION_PROFILE_CLOSE_MS);
   }
   function loadCachedProfilePhotos() {
     try {
@@ -5964,7 +7673,10 @@ if (typeof document !== 'undefined') {
     renderProfileCard();
     renderOwnerPhotos();
   }
-  async function syncProfilePhotos() {
+  function syncProfilePhotos() {
+    return inFlight.run('profile-photos', () => syncProfilePhotosOnce());
+  }
+  async function syncProfilePhotosOnce() {
     const url = ownerBackendUrl();
     if (!url) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -5999,18 +7711,27 @@ if (typeof document !== 'undefined') {
       return;
     }
     const me = ownMember();
-    $('profile-avatar').innerHTML = memberAvatar(me, 'avatar-lg');
+    $('profile-avatar').innerHTML = profileAvatarButton(me, 'avatar-lg');
     $('profile-name').textContent = me.fullName || sess.name || '';
     const mobile = (me.phones && me.phones[0]) || sess.number || '';
     $('profile-sub').textContent = [
       L('session_rank_brush', { brush: D(sess.brush) }),
       mobile
     ].filter(Boolean).join(' · ');
-    $('profile-info').textContent = [
+    const profileInfo = [
       me.comp ? companyDisplay(me.comp) : '',
+      batchDisplayText(me.batchTag, state.lang),
       me.blood ? (state.lang === 'en' ? 'Blood ' : 'রক্ত ') + me.blood : '',
       me.bp ? (state.lang === 'en' ? 'BP ' : 'বিপি ') + D(me.bp) : ''
     ].filter(Boolean).join(' · ');
+    if (profileInfo ||
+        skeletonDecision(!state.dataReady, Boolean(profileInfo)) !== 'skeleton') {
+      $('profile-info').textContent = profileInfo;
+    } else {
+      /* Session name/avatar are instant; only this info line waits
+         for member data, so only it gets a placeholder. */
+      $('profile-info').innerHTML = skeletonHtml('line', 1, L('loading_info'));
+    }
     const hasPhoto = Boolean(profilePhotoUrl(
       state.profilePhotos.map, sess.brush));
     $('profile-photo-upload').textContent =
@@ -6076,15 +7797,7 @@ if (typeof document !== 'undefined') {
       return { ok: false, error: 'offline' };
     }
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: JSON.stringify(body),
-        cache: 'no-store'
-      });
-      const data = await res.json();
-      return data && typeof data === 'object'
-        ? data : { ok: false, error: 'bad_response' };
+      return await backendPost(url, body);
     } catch (e) { return { ok: false, error: 'network' }; }
   }
   function profilePhotoErrorText(data) {
@@ -6308,7 +8021,10 @@ if (typeof document !== 'undefined') {
       localStorage.setItem(WEATHER_NOTIFIED_KEY, today);
     } catch (e) { /* notification is a bonus, never a crash */ }
   }
-  async function loadWeatherCard(force) {
+  function loadWeatherCard(force) {
+    return inFlight.run('weather', () => loadWeatherCardOnce(force));
+  }
+  async function loadWeatherCardOnce(force) {
     renderWeatherToggle();
     if (!weatherEnabled() || weatherDismissedToday()) {
       renderWeatherCard();
@@ -6393,7 +8109,10 @@ if (typeof document !== 'undefined') {
     if (outcome === 'updated') toast(L('pull_done'));
     else if (outcome === 'current') toast(L('data_current'));
     else if (outcome === 'offline') toast(L('pull_offline'), 3500);
-    else toast(L('sync_failed'), 3500);
+    else toast(L(errorMessageKey(classifyError(
+      String(outcome).replace(/^failed:?/, '')))) +
+      (state.data.members.length
+        ? ' ' + L('empty_cached_note') : ''), 4000);
   }
   function pullStart(x, y, target) {
     pullState = null;
@@ -6617,7 +8336,24 @@ if (typeof document !== 'undefined') {
     const search = $('favourites-search');
     if (search) search.hidden = state.favourites.list.length <= 6;
     const empty = $('favourites-empty');
-    if (empty) empty.hidden = members.length !== 0;
+    if (empty) {
+      empty.hidden = members.length !== 0;
+      if (!members.length) {
+        const hasQuery = Boolean(state.favourites.query &&
+          state.favourites.query.trim());
+        empty.innerHTML = emptyCard('favourites',
+          hasQuery ? 'no_match_badge' : 'empty_favourites_title',
+          { hasQuery, compact: true });
+        bindEmptyAction(empty, {
+          'clear-search': () => {
+            state.favourites.query = '';
+            const fs = $('favourites-search');
+            if (fs) fs.value = '';
+            renderFavourites();
+          }
+        });
+      }
+    }
     list.innerHTML = members.map((m) => {
       const sub2 = [rankBrushLabel(m), m.comp, (m.phones || [])[0] || '']
         .filter(Boolean).join(' · ');
@@ -6727,7 +8463,11 @@ if (typeof document !== 'undefined') {
     if (!box) return;
     const note = slot.note
       ? `<p class="ai-search-note" role="status">${esc(slot.note)}</p>` : '';
-    if (!slot.results.length) { box.innerHTML = note; return; }
+    if (!slot.results.length) {
+      box.innerHTML = note + (skeletonDecision(slot.loading, false) === 'skeleton'
+        ? skeletonHtml('row', 2, L('ai_searching')) : '');
+      return;
+    }
     const understood = slot.intent && slot.intent.corrected_query &&
         slot.intent.corrected_query.toLowerCase() !== slot.query.toLowerCase()
       ? `<span class="ai-suggest-understood">${esc(L('ai_understood', { q: slot.intent.corrected_query }))}</span>` : '';
@@ -6857,7 +8597,7 @@ if (typeof document !== 'undefined') {
         const q = el.getAttribute('data-ai-open-search');
         $('member-search').value = q; state.memberQuery = q; state.memberShown = 60;
         $('member-search-clear').hidden = !q;
-        location.hash = '/search';
+        goto('search');
         renderMembers();
       });
     });
@@ -6874,8 +8614,7 @@ if (typeof document !== 'undefined') {
     renderAiQa();
   }
   function startTypewriter(index, text) {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-        !text || text.length < 24) return;
+    if (reducedMotion() || !text || text.length < 24) return;
     state.ai.qa.twIndex = index;
     state.ai.qa.twCount = 0;
     const step = Math.max(3, Math.ceil(text.length / 28)); /* done in ~0.7s */
@@ -7140,29 +8879,85 @@ if (typeof document !== 'undefined') {
       b.addEventListener('click', () => copyText(b.getAttribute('data-copy-info'), L('info_copied')));
     });
   }
-  function infoCell(label, value, isBlood) {
-    return `<div class="info-cell${isBlood ? ' blood' : ''}"><span class="info-label">${esc(label)}</span><span class="info-value">${esc(value || '—')}</span></div>`;
-  }
   function rankBrushLabel(m) {
     // The constable number IS the brush number — always shown combined, e.g. কং/৯৪৫২.
     if (m.brush) return m.rank ? m.rank + '/' + D(m.brush) : D(m.brush);
     return m.rank || '—';
   }
   function memberCard(m) {
-    const pair = rankAccentPair(m.rank);
-    const badge = `<span class="rank-badge" style="background:linear-gradient(135deg,${pair[0]},${pair[1]})">${esc(rankBrushLabel(m))}</span>`;
-    const batch = m.batchTag ? L('batch_prefix', { b: D(m.batchTag) }) : '';
-    return `<article class="card"${longPressAttrs(m.fullName, (m.phones || [])[0] || '', formatMemberCopyInfo(m))}>
-      <div class="card-top">${memberAvatar(m, 'avatar-md')}${badge}<span class="card-brush">${esc(batch)}</span>${favStarButton(m)}</div>
-      <h3 class="card-name">${highlightMatch(m.fullName || L('no_name'), state.memberQuery)}</h3>
-      <div class="info-grid">
-        ${infoCell(L('bp_label'), m.bp ? D(m.bp) : '')}
-        ${infoCell(L('blood_label'), m.blood, Boolean(m.blood))}
-        ${infoCell(L('company_label'), m.comp)}
-        ${infoCell(L('joined_label'), m.joinDate ? D(m.joinDate) : '')}
+    /* Smart Profile Card (stage 1c, owner-approved doctor-style
+       demo): badge pill + bold name with verified-style badge +
+       company/unit subtitle on the left, big-ish rounded portrait
+       photo top-right (smaller than the stage 1b full-width
+       hero), info tiles (ব্যাচ / রক্তের গ্রুপ / বিপি নম্বর — only
+       previous card information), then Call pill + WhatsApp
+       green pill (real glyph, never "W/A" text). Colours/font are
+       the app's own DMP vars / Noto Sans Bengali, NOT the demo's
+       purple palette. Below: মোবাইল নম্বর rows (tap call,
+       WhatsApp icon, copy icon), then the বিস্তারিত তথ্য table. */
+    const info = formatMemberCopyInfo(m);
+    const phones = (m.phones || []).filter(Boolean);
+    const firstPhone = phones[0] || '';
+    const badge = smartBadgeText(rankBrushLabel(m), m, state.lang);
+    const company = smartCompanyText(m.comp);
+    const batchCore = batchCoreText(m.batchTag);
+    const bpDigits = digitsOnly(m.bp || '');
+    const tile = (label, value, dotCls) =>
+      `<div class="smart-tile"><span class="smart-tile-dot ${dotCls}"></span>` +
+      `<div class="smart-tile-value${value.length > 7 ? ' long' : ''}">${esc(value)}</div>` +
+      `<div class="smart-tile-label">${esc(label)}</div></div>`;
+    const tiles = [
+      batchCore ? tile(L('batch_label'), '(' + D(batchCore) + ')', 'dot-batch') : '',
+      String(m.blood || '').trim()
+        ? tile(L('blood_label'), String(m.blood).trim(), 'dot-blood') : '',
+      bpDigits ? tile(L('bp_label'), D(bpDigits), 'dot-bp') : ''
+    ].filter(Boolean).join('');
+    const waPill = firstPhone && whatsappChip(firstPhone)
+      ? `<a class="smart-wa-pill" href="https://wa.me/${whatsappNumber(firstPhone)}" target="_blank" rel="noopener" aria-label="WhatsApp" title="WhatsApp">${whatsappSvg}<span>WhatsApp</span></a>`
+      : '';
+    const callPill = firstPhone
+      ? `<a class="smart-call-pill" href="tel:${esc(firstPhone)}">${callSvg}<span>${esc(L('call'))}</span></a>`
+      : '';
+    const verified = '<span class="smart-verified" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></span>';
+    const phoneRows = phones.length
+      ? `<h4 class="smart-section"><span class="smart-section-icon">${callSvg}</span>${esc(L('mobile_number_label'))}<span class="smart-diamond"></span><span class="smart-section-line"></span></h4>` +
+        phones.map((ph) =>
+          `<div class="smart-phone-row">` +
+          `<a class="smart-phone-icon" href="tel:${esc(ph)}" aria-label="${esc(L('aria_call'))}">${callSvg}</a>` +
+          `<a class="smart-phone-num" href="tel:${esc(ph)}">${esc(ph)}</a>` +
+          copyInfoCircle(info) + whatsappChip(ph) + '</div>').join('')
+      : '';
+    const detailRows = [
+      [L('rank_number_label'), rankBrushLabel(m) === '—' ? '' : rankBrushLabel(m)],
+      [L('blood_label'), String(m.blood || '').trim()],
+      [L('company_label'), smartCompanyText(m.comp)],
+      [L('bp_label'), digitsOnly(m.bp || '') ? D(digitsOnly(m.bp)) : ''],
+      [L('joined_label'), String(m.joinDate || '').trim() ? D(String(m.joinDate).trim()) : '']
+    ].filter((r) => r[1]);
+    const details = detailRows.length
+      ? `<h4 class="smart-section"><span class="smart-section-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg></span>${esc(L('details_label'))}<span class="smart-diamond"></span><span class="smart-section-line"></span></h4>` +
+        '<div class="smart-details">' + detailRows.map((r) =>
+          `<div class="smart-detail-row"><span class="smart-detail-label">${esc(r[0])}</span>` +
+          `<span class="smart-detail-value">${esc(r[1])}</span></div>`).join('') + '</div>'
+      : '';
+    return `<article class="card smart-member-card"${longPressAttrs(m.fullName, firstPhone, info)}>
+      <div class="smart-card">${favStarButton(m)}
+        <div class="smart-head">
+          <div class="smart-head-text">
+            ${badge ? `<span class="smart-badge">${esc(badge)}</span>` : ''}
+            <h3 class="smart-name"><span class="smart-name-text">${highlightMatch(m.fullName || L('no_name'), state.memberQuery)}</span>${verified}</h3>
+            ${company ? `<p class="smart-company">${esc(company)}</p>` : ''}
+            <p class="smart-sub">${esc(L('smart_card_unit'))}</p>
+          </div>
+          ${smartHeroPhoto(m)}
+        </div>
+        ${tiles ? `<div class="smart-tiles">${tiles}</div>` : ''}
+        ${(callPill || waPill) ? `<div class="smart-actions">${callPill}${waPill}</div>` : ''}
       </div>
-      ${phoneBox(m.phones, formatMemberCopyInfo(m))}
-      ${copyInfoButton(formatMemberCopyInfo(m))}
+      ${phoneRows}
+      ${details}
+      ${copyInfoButton(info, 'copy-info-btn smart-copy-btn')}
     </article>`;
   }
   function driverCard(dr) {
@@ -7176,7 +8971,11 @@ if (typeof document !== 'undefined') {
   }
   /* ----- home ----- */
   function renderHome() {
-    $('welcome-counts').textContent = L('members_drivers_counts', { m: D(state.data.members.length), d: D(state.data.drivers.length) });
+    if (skeletonDecision(!state.dataReady, state.data.members.length > 0) === 'skeleton') {
+      $('welcome-counts').innerHTML = skeletonHtml('line', 1, L('loading_info'));
+    } else {
+      $('welcome-counts').textContent = L('members_drivers_counts', { m: D(state.data.members.length), d: D(state.data.drivers.length) });
+    }
     setupWelcomeRotation();
   }
   /* ----- welcome card rotation: welcome text <-> news items -----
@@ -7197,7 +8996,7 @@ if (typeof document !== 'undefined') {
     if (document.hidden) return true;
     const home = $('view-home');
     if (!home || !home.classList.contains('active')) return true;
-    return ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay', 'maintenance-overlay', 'install-guide-overlay']
+    return ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'feedback-overlay', 'faq-overlay', 'officer-overlay', 'maintenance-overlay', 'install-guide-overlay']
       .some((id) => { const el = $(id); return el && !el.hidden; });
   }
   function scheduleWelcome(ms) {
@@ -7228,8 +9027,7 @@ if (typeof document !== 'undefined') {
       cur.setAttribute('aria-hidden', 'true'); cur.style.visibility = 'hidden'; cur.style.transform = '';
       nxt.classList.remove('is-next'); nxt.classList.add('is-active'); nxt.style.transform = '';
     };
-    const reduced = typeof window !== 'undefined' && window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduced = reducedMotion();
     if (reduced || typeof cur.animate !== 'function') { welcomeRot.animating = true; finish(); return; }
     welcomeRot.animating = true;
     const opts = { duration: 320, easing: 'cubic-bezier(0.22,1,0.36,1)', fill: 'forwards' };
@@ -7303,14 +9101,40 @@ if (typeof document !== 'undefined') {
   function renderMembers() {
     const searched = searchMembers(state.data.members, state.memberQuery);
     const results = filterMembersByRank(searched, state.memberFilter);
+    if (skeletonDecision(!state.dataReady, results.length > 0) === 'skeleton') {
+      $('member-list').innerHTML = skeletonHtml('member', 3, L('loading_info'));
+      $('member-count').textContent = '';
+      $('member-more').hidden = true;
+      $('member-empty').hidden = true;
+      return;
+    }
     const shown = results.slice(0, state.memberShown);
     $('member-list').innerHTML = shown.map(memberCard).join('');
+    applySearchEntrance($('member-list'),
+      'member:' + state.memberQuery + ':' + state.memberFilter);
     bindCopyButtons($('member-list'));
     $('member-count').textContent = L('found_count', { n: D(results.length) });
     const more = $('member-more');
     more.hidden = results.length <= state.memberShown;
     if (!more.hidden) more.textContent = L('show_more', { n: D(results.length - state.memberShown) });
-    $('member-empty').hidden = results.length !== 0;
+    const memberEmpty = $('member-empty');
+    memberEmpty.hidden = results.length !== 0;
+    if (!results.length) {
+      const hasQuery = Boolean(state.memberQuery.trim()) ||
+        state.memberFilter !== 'ALL';
+      memberEmpty.innerHTML = emptyCard('members', 'empty_member',
+        { hasQuery });
+      bindEmptyAction(memberEmpty, {
+        'clear-search': () => {
+          state.memberQuery = ''; state.memberFilter = 'ALL';
+          state.memberShown = 60;
+          $('member-search').value = '';
+          $('member-search-clear').hidden = true;
+          renderFilters(); renderMembers(); renderRecent();
+        },
+        sync: () => syncNow(true)
+      });
+    }
     scheduleAiSearch('member', state.memberQuery, results.length,
       results.map((m) => ({ kind: 'member', member: m })));
   }
@@ -7325,10 +9149,31 @@ if (typeof document !== 'undefined') {
         (nq && (normalizeSearchText(dr.name).includes(nq) || normalizeSearchText(dr.type).includes(nq))) ||
         (qd && (digitsOnly(dr.code).includes(qd) || dr.phones.some((p) => digitsOnly(p).includes(qd))));
     });
+    if (skeletonDecision(!state.dataReady, list.length > 0) === 'skeleton') {
+      $('driver-list').innerHTML = skeletonHtml('member', 3, L('loading_info'));
+      $('driver-count').textContent = '';
+      $('driver-empty').hidden = true;
+      return;
+    }
     $('driver-list').innerHTML = list.map(driverCard).join('');
     bindCopyButtons($('driver-list'));
     $('driver-count').textContent = L('found_count', { n: D(list.length) });
-    $('driver-empty').hidden = list.length !== 0;
+    const driverEmpty = $('driver-empty');
+    driverEmpty.hidden = list.length !== 0;
+    if (!list.length) {
+      const hasQuery = Boolean(state.driverQuery.trim());
+      driverEmpty.innerHTML = emptyCard('drivers', 'empty_driver',
+        { hasQuery });
+      bindEmptyAction(driverEmpty, {
+        'clear-search': () => {
+          state.driverQuery = '';
+          $('driver-search').value = '';
+          $('driver-search-clear').hidden = true;
+          renderDrivers(); renderRecent();
+        },
+        sync: () => syncNow(true)
+      });
+    }
   }
   /* ----- officers ----- */
   function renderOfficers() {
@@ -7341,6 +9186,12 @@ if (typeof document !== 'undefined') {
         (nq && (normalizeSearchText(o.name).includes(nq) || normalizeSearchText(o.designationAndPosting).includes(nq))) ||
         o.bcsBatch.includes(q) || (qd && normalizeDigits(o.bcsBatch).includes(qd));
     });
+    if (skeletonDecision(!state.dataReady, list.length > 0) === 'skeleton') {
+      $('officer-list').innerHTML = skeletonHtml('row', 5, L('loading_info'));
+      $('officer-count').textContent = '';
+      $('officer-empty').hidden = true;
+      return;
+    }
     $('officer-list').innerHTML = list.map((o) =>
       `<button type="button" class="card officer-card" data-officer="${esc(o.id)}">
         ${policeAvatarHtml(o.designationAndPosting, 'avatar-md')}
@@ -7356,7 +9207,22 @@ if (typeof document !== 'undefined') {
       el.addEventListener('click', () => openOfficer(el.getAttribute('data-officer')));
     });
     $('officer-count').textContent = L('officers_count', { n: D(list.length) });
-    $('officer-empty').hidden = list.length !== 0;
+    const officerEmpty = $('officer-empty');
+    officerEmpty.hidden = list.length !== 0;
+    if (!list.length) {
+      const hasQuery = Boolean(state.officerQuery.trim());
+      officerEmpty.innerHTML = emptyCard('officers', 'empty_officer',
+        { hasQuery });
+      bindEmptyAction(officerEmpty, {
+        'clear-search': () => {
+          state.officerQuery = '';
+          $('officer-search').value = '';
+          $('officer-search-clear').hidden = true;
+          renderOfficers();
+        },
+        sync: () => syncNow(true)
+      });
+    }
   }
   function openOfficer(id) {
     const o = state.data.officers.find((x) => x.id === id);
@@ -7379,6 +9245,8 @@ if (typeof document !== 'undefined') {
   /* ----- gallery ----- */
   function openLightbox(i) {
     const g = GALLERY[i]; if (!g) return;
+    /* Double-tap on the already-open photo: no second instance. */
+    if (!$('lightbox').hidden && state.lightboxIndex === i) return;
     state.lightboxIndex = i;
     $('lightbox-img').src = g.src; $('lightbox-img').alt = g.desc; $('lightbox-cap').textContent = g.headline;
     resetLightboxZoom();
@@ -7422,7 +9290,7 @@ if (typeof document !== 'undefined') {
       `<article class="magazine-card" data-gallery-id="${esc(g.id)}">
         <div class="mag-top"><span class="mag-badge">${esc(g.badge)}</span><span class="mag-tag">${esc(g.tag)}</span></div>
         <div class="mag-photo">
-          <img src="${g.src}" alt="${esc(g.desc)}" loading="lazy" style="aspect-ratio:${g.ratio}">
+          <img src="${g.src}" alt="${esc(g.desc)}" loading="lazy" decoding="async" style="aspect-ratio:${g.ratio}">
           <div class="mag-photo-overlay"><h3 class="mag-headline">${esc(g.headline)}</h3><p class="mag-overlay-sub">${esc(g.overlay)}</p></div>
         </div>
         <div class="mag-chips">${g.chips.map((c) => `<span class="mag-chip">${esc(c)}</span>`).join('')}</div>
@@ -7432,6 +9300,11 @@ if (typeof document !== 'undefined') {
         <button type="button" class="mag-zoom-btn" data-gal="${i}">${zoomSvg}${L('view_large')}</button>
       </article>`;
     const open = state.gallery.openCategory;
+    if (!GALLERY.length || !galleryCategories().length) {
+      $('gallery-list').innerHTML =
+        emptyCard('gallery', 'empty_gallery_title', {});
+      return;
+    }
     if (open && galleryCategories().includes(open)) {
       $('gallery-list').innerHTML =
         `<button type="button" class="em-back-chip" data-gal-back="1">${L('all_categories')}</button>` +
@@ -7445,7 +9318,7 @@ if (typeof document !== 'undefined') {
         const items = GALLERY.filter((g) => (g.category || 'গ্যালারি') === cat);
         const cover = items[0];
         return `<button type="button" class="gal-cat-card" data-gal-cat="${esc(cat)}">
-          <img src="${cover.src}" alt="${esc(cover.desc)}" loading="lazy">
+          <img src="${cover.src}" alt="${esc(cover.desc)}" loading="lazy" decoding="async">
           <span class="gal-cat-shade"></span>
           <span class="gal-cat-text"><span class="gal-cat-name">${esc(cat)}</span>${CAT_SUB[cat] ? `<span class="gal-cat-sub">${esc(CAT_SUB[cat])}</span>` : ''}</span>
         </button>`;
@@ -7455,10 +9328,16 @@ if (typeof document !== 'undefined') {
       el.addEventListener('click', () => openLightbox(Number(el.getAttribute('data-gal'))));
     });
     $('gallery-list').querySelectorAll('[data-gal-cat]').forEach((el) => {
-      el.addEventListener('click', () => { state.gallery.openCategory = el.getAttribute('data-gal-cat'); location.hash = '/gallery/category'; });
+      el.addEventListener('click', () => {
+        const cat = el.getAttribute('data-gal-cat');
+        if (state.gallery.openCategory === cat &&
+            location.hash === galleryCategoryHash(cat)) return;
+        state.gallery.openCategory = cat;
+        setHash(galleryCategoryHash(cat));
+      });
     });
     $('gallery-list').querySelectorAll('[data-gal-back]').forEach((el) => {
-      el.addEventListener('click', () => history.back());
+      el.addEventListener('click', galleryBack);
     });
   }
   /* ----- dialer ----- */
@@ -7576,9 +9455,11 @@ if (typeof document !== 'undefined') {
     const matches = found.results;
     scheduleAiSearch('dialer', q, found.total, found.results);
     const loadingNote = (!state.phonebook.data && state.phonebook.loading)
-      ? `<p class="other-matches-head">${L('dialer_loading_phonebook')}</p>` : '';
+      ? `<p class="other-matches-head">${L('dialer_loading_phonebook')}</p>` +
+        skeletonHtml('row', matches.length ? 1 : 3, L('dialer_loading_phonebook'))
+      : '';
     if (matches.length === 0) {
-      box.innerHTML = loadingNote + `<article class="card raw-card"><span class="match-badge" style="background:linear-gradient(135deg,var(--amber),var(--orange))">${L('no_match_badge')}</span><p class="match-sub" style="margin-top:10px">${L('no_match_body')}</p>${d ? `<p class="raw-digits">${esc(d)}</p><div class="match-call-row"><a class="match-call-btn" href="tel:${esc(d)}">${callSvg}${L('call_with_num', { n: esc(d) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(d)}">${copySvg}${L('copy_number')}</button></div>` : ''}</article>`;
+      box.innerHTML = loadingNote + `<article class="card raw-card"><span class="match-badge" style="background:linear-gradient(135deg,var(--amber),var(--orange))">${L('no_match_badge')}</span><p class="match-sub" style="margin-top:10px">${L('no_match_body')}</p><p class="match-sub">${L('empty_search_hint')}</p>${d ? `<p class="raw-digits">${esc(d)}</p><div class="match-call-row"><a class="match-call-btn" href="tel:${esc(d)}">${callSvg}${L('call_with_num', { n: esc(d) })}</a><button type="button" class="match-copy-btn" data-copy="${esc(d)}">${copySvg}${L('copy_number')}</button></div>` : ''}</article>`;
       box.scrollTop = 0;
       bindCopyButtons(box);
       return;
@@ -7592,6 +9473,8 @@ if (typeof document !== 'undefined') {
       }
     }
     box.innerHTML = html;
+    applySearchEntrance(box.querySelector('.card-list') || box,
+      'dialer:' + q);
     box.scrollTop = 0;
     bindCopyButtons(box);
   }
@@ -7612,7 +9495,7 @@ if (typeof document !== 'undefined') {
     const box = $('standby-results');
     if (state.standbyResults == null) { box.innerHTML = ''; return; }
     if (state.standbyResults.length === 0) {
-      box.innerHTML = '<div class="empty-card standby-empty"><p>' + L('standby_empty') + '</p></div>';
+      box.innerHTML = emptyCard('standby', 'standby_empty', {});
       return;
     }
     const pairs = [['#38BDF8', '#3B6EFF'], ['#FFA93B', '#FF6B4A'], ['#33D185', '#11A886'], ['#5D6BFF', '#8B6BFF']];
@@ -7632,7 +9515,7 @@ if (typeof document !== 'undefined') {
         const brush = b.getAttribute('data-missing');
         $('member-search').value = brush; state.memberQuery = brush; state.memberShown = 60;
         $('member-search-clear').hidden = false;
-        location.hash = '/search';
+        goto('search');
         renderMembers();
         toast(L('add_missing_toast'));
       });
@@ -7652,20 +9535,43 @@ if (typeof document !== 'undefined') {
         JSON.stringify(state.standbySaved.lists.filter((l) => !l.shared)));
     } catch (e) {}
   }
-  async function loadStandbyLists() {
+  function loadStandbyLists() {
+    return inFlight.run('standby-lists', () => loadStandbyListsOnce());
+  }
+  async function loadStandbyListsOnce() {
     state.standbySaved.lists = mergeStandbyLists([], readLocalStandbyLists());
     renderSavedStandbyLists();
     const url = ownerBackendUrl();
-    if (!url || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    if (!url || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      /* Attempt finished with local lists only: show the real
+         empty/error state instead of an endless skeleton. */
+      state.standbySaved.loaded = true;
+      state.standbySaved.error = url ? 'offline' : 'server';
+      renderSavedStandbyLists();
+      return;
+    }
     try {
       const res = await fetch(url + '?a=standby_list', { cache: 'no-store' });
+      if (!res.ok) throw Object.assign(new Error('http'), { status: res.status });
       const data = await res.json();
       if (data && data.ok && Array.isArray(data.lists)) {
         state.standbySaved.lists = mergeStandbyLists(data.lists, readLocalStandbyLists());
         state.standbySaved.loaded = true;
+        state.standbySaved.error = '';
+        renderSavedStandbyLists();
+      } else {
+        state.standbySaved.loaded = true;
+        state.standbySaved.error = classifyError(data && data.error);
         renderSavedStandbyLists();
       }
-    } catch (e) { /* local lists stay on screen */ }
+    } catch (e) {
+      /* Local lists stay on screen; the attempt is over, so an
+         empty list shows its error state, not a skeleton. */
+      state.standbySaved.loaded = true;
+      state.standbySaved.error = classifyError(e,
+        typeof navigator === 'undefined' || navigator.onLine !== false);
+      renderSavedStandbyLists();
+    }
   }
   function renderStandbyPickResults() {
     const box = $('standby-pick-results');
@@ -7722,7 +9628,7 @@ if (typeof document !== 'undefined') {
             .filter((b) => b !== brush);
           renderStandbySelected();
         };
-        if (row && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        if (row && !reducedMotion()) {
           row.classList.add('row-removing');
           setTimeout(remove, 220);
         } else remove();
@@ -7778,6 +9684,19 @@ if (typeof document !== 'undefined') {
       let done = false;
       if (url) {
         try {
+          if (isOwnerSession(state.session) &&
+              sessionTokenUsable(sessionTokenRec, state.session.brush)) {
+            const data = await backendPost(url, {
+              action: 'standby_delete', k: OWNER_ADMIN_KEY,
+              n: state.session.number, id: list.id,
+              by_brush: brushKey(state.session.brush)
+            });
+            done = Boolean(data && data.ok);
+            if (!done && !isSessionAuthRefusal(data)) {
+              toast(L('standby_delete_failed')); return;
+            }
+          }
+          if (!done) {
           const params = { a: 'standby_delete', id: list.id, by_brush: brushKey(state.session.brush) };
           if (isOwnerSession(state.session)) {
             params.k = OWNER_ADMIN_KEY;
@@ -7786,6 +9705,7 @@ if (typeof document !== 'undefined') {
           const res = await fetch(url + '?' + new URLSearchParams(params).toString(), { cache: 'no-store' });
           const data = await res.json();
           done = Boolean(data && data.ok);
+          }
         } catch (e) { done = false; }
       }
       if (!done) { toast(L('standby_delete_failed')); return; }
@@ -7797,7 +9717,7 @@ if (typeof document !== 'undefined') {
   }
   function paperFly(fromEl) {
     try {
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (reducedMotion()) return;
       const rect = fromEl ? fromEl.getBoundingClientRect() : null;
       const paper = document.createElement('div');
       paper.className = 'paper-fly';
@@ -7824,7 +9744,25 @@ if (typeof document !== 'undefined') {
     const query = $('standby-saved-search') ? $('standby-saved-search').value : '';
     const lists = searchStandbyLists(state.standbySaved.lists, query, state.data.members);
     if (!lists.length) {
-      box.innerHTML = '<p class="info-muted">' + esc(L('standby_saved_empty')) + '</p>';
+      const decision = emptyStateDecision(
+        !state.standbySaved.loaded, 0,
+        query.trim() ? '' : state.standbySaved.error);
+      box.innerHTML = decision === 'skeleton'
+        ? skeletonHtml('admin', 2, L('loading_info'))
+        : decision === 'error'
+          ? emptyCard('standby', 'standby_saved_empty',
+              { error: state.standbySaved.error, compact: true })
+          : emptyCard('standby',
+              query.trim() ? 'no_match_badge' : 'empty_standby_saved_title',
+              { hasQuery: Boolean(query.trim()), compact: true });
+      bindEmptyAction(box, {
+        'clear-search': () => {
+          const q = $('standby-saved-search');
+          if (q) q.value = '';
+          renderSavedStandbyLists();
+        },
+        retry: () => loadStandbyLists()
+      });
       return;
     }
     box.innerHTML = lists.map((list) => {
@@ -7865,7 +9803,7 @@ if (typeof document !== 'undefined') {
         state.memberQuery = brush;
         state.memberShown = 60;
         $('member-search-clear').hidden = false;
-        location.hash = '/search';
+        goto('search');
         renderMembers();
       });
     });
@@ -7889,9 +9827,30 @@ if (typeof document !== 'undefined') {
     });
   }
   /* ----- manage / counts ----- */
+  /* Offline banner (stage 6): on every view while there is no
+     internet, gone the moment it returns; cached data keeps
+     working underneath. Shows the last-sync time too. */
+  function renderOfflineBanner() {
+    /* Both the app banner and the login-gate copy (login works
+       from cache offline, but the user should see that). */
+    const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+    const show = offlineShowBanner(online);
+    const text = L('offline_saved_shown') + ' · ' +
+      L('last_sync', { t: state.lastSyncAt ? fmtTime(state.lastSyncAt) : L('never_synced') });
+    [['offline-banner', 'offline-banner-text'],
+     ['offline-banner-login', 'offline-banner-login-text']].forEach(([bannerId, textId]) => {
+      const banner = $(bannerId);
+      if (!banner) return;
+      banner.hidden = !show;
+      if (show) $(textId).textContent = text;
+    });
+  }
   function renderCounts() {
     $('data-counts').textContent = L('data_counts', { m: D(state.data.members.length), d: D(state.data.drivers.length), o: D(state.data.officers.length) });
-    $('last-sync').textContent = L('last_sync', { t: state.lastSyncAt ? fmtTime(state.lastSyncAt) : L('never_synced') });
+    /* Cached vs fresh: old / never-synced cache is labelled. */
+    $('last-sync').textContent = L('last_sync', { t: state.lastSyncAt ? fmtTime(state.lastSyncAt) : L('never_synced') }) +
+      (offlineIsStale(state.lastSyncAt, Date.now()) ? ' · ' + L('data_stale') : '');
+    renderOfflineBanner();
     const c = state.control;
     $('sync-version-line').textContent = syncConfigured()
       ? L('data_version_line', { v: D(c.data_version || 0) }) + (c.updated_at ? L('updated_suffix', { d: D(c.updated_at) }) : '')
@@ -7932,7 +9891,36 @@ if (typeof document !== 'undefined') {
         JSON.stringify({ templates: list, inactiveIds: inactiveIds || [] }));
     } catch (e) {}
   }
-  async function syncApplications() {
+  /* Stage 14 (network/battery, Android parity): side downloads
+     (applications/texts hourly, emergency 5-min like Android's
+     refreshEmergency) instead of three CSV fetches on every app
+     open / phonebook visit. Cached copies show instantly;
+     manual sync and owner form saves force a refresh. The
+     timestamp is marked only on a successful fetch, so a
+     failed/offline attempt retries on the next open. */
+  const SIDE_SYNC_KEY = 'pomeast_side_sync_v1';
+  const SIDE_SYNC_MS = {
+    applications: 3600000, texts: 3600000, emergency: 300000, law: 300000
+  };
+  function sideSyncDue(kind, force) {
+    if (force) return true;
+    try {
+      const raw = JSON.parse(localStorage.getItem(SIDE_SYNC_KEY) || '{}');
+      return Date.now() - (Number(raw[kind]) || 0) >= SIDE_SYNC_MS[kind];
+    } catch (e) { return true; }
+  }
+  function markSideSync(kind) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SIDE_SYNC_KEY) || '{}');
+      raw[kind] = Date.now();
+      localStorage.setItem(SIDE_SYNC_KEY, JSON.stringify(raw));
+    } catch (e) {}
+  }
+  function syncApplications(force) {
+    if (!sideSyncDue('applications', force)) return Promise.resolve();
+    return inFlight.run('applications', () => syncApplicationsOnce());
+  }
+  async function syncApplicationsOnce() {
     if (!SheetConfig.APPLICATIONS_CSV_URL) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     try {
@@ -7944,6 +9932,7 @@ if (typeof document !== 'undefined') {
       state.abedon.templates = parsed;
       state.abedon.inactiveIds = inactiveIds;
       saveApplicationsCache(parsed, inactiveIds);
+      markSideSync('applications');
       renderAbedonList();
       if (state.view === 'abedon-form' && state.abedon.currentId) refreshAbedonForm(false);
     } catch (e) { /* keep cache/fallback templates */ }
@@ -7951,7 +9940,8 @@ if (typeof document !== 'undefined') {
   function renderAbedonList() {
     const box = $('abedon-list'); if (!box) return;
     const list = getApplicationTemplates();
-    box.innerHTML = list.map((t, i) => `
+    box.innerHTML = (list.length ? '' :
+      emptyCard('abedon', 'empty_abedon_title', {})) + list.map((t, i) => `
       <button type="button" class="ab-list-item" data-abedon="${esc(t.id)}">
         <span class="tile-icon ${ABEDON_GRADS[i % ABEDON_GRADS.length]}">${ABEDON_DOC_ICON}</span>
         <span class="ab-list-text">
@@ -7976,6 +9966,7 @@ if (typeof document !== 'undefined') {
     });
     const aiCard = box.querySelector('[data-ai-abedon]');
     if (aiCard) aiCard.addEventListener('click', openAiApplication);
+    bindEmptyAction(box, { sync: () => syncNow(true) });
   }
   /* ----- emergency numbers ----- */
   function getEmergencyList() {
@@ -8039,10 +10030,45 @@ if (typeof document !== 'undefined') {
   /* ----- member login gate ----- */
   const SESSION_KEY = 'pomeast_session_v1';
   const LOGIN_PING_DAY_KEY = 'pomeast_login_ping_day';
+  /* Stage 13: set when a stored session is found expired (or a
+     pre-stage-13 owner session) at load, so init shows the
+     expiry prompt on the login screen once. */
+  let sessionExpiredNotice = false;
+  /* Wipes session + role + personal unkeyed caches from
+     localStorage (LOGOUT_CLEAR_KEYS). Brush-keyed favourites
+     and shared directory caches stay. */
+  function clearSensitiveStorage() {
+    LOGOUT_CLEAR_KEYS.forEach((key) => {
+      try { localStorage.removeItem(key); } catch (e) {}
+    });
+  }
   function readSession() {
     try {
       const v = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-      if (isValidSession(v)) return v;
+      if (isValidSession(v)) {
+        /* Stage 13 expiry revalidation on restore, with the
+           best-known (cached) role — an expired session never
+           reaches the UI or the saved-screen restore. */
+        const status = sessionExpiryStatus(
+          v, readCachedRole(v), Date.now());
+        if (status === 'valid') return v;
+        if (status === 'legacy_stamp') {
+          /* Migration: fresh full period from this launch. */
+          v.at = Date.now();
+          try {
+            localStorage.setItem(
+              SESSION_KEY, JSON.stringify(minimizeSession(v)));
+          } catch (e) {}
+          return v;
+        }
+        /* expired / legacy owner: sign out + prompt. */
+        sessionExpiredNotice = true;
+        clearSensitiveStorage();
+        try {
+          sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+        } catch (e) {}
+        return null;
+      }
       /* Pre-v44 owner-claiming session (no session-version flag):
          drop it so the owner must log in again via the password
          path. Normal members' old sessions pass isValidSession. */
@@ -8052,13 +10078,396 @@ if (typeof document !== 'undefined') {
     } catch (e) {}
     return null;
   }
+  const ROLE_CACHE_KEY = 'pomeast_role_cache_v1';
+  function readCachedRole(sess) {
+    if (!sess) return 'MEMBER';
+    if (isOwnerSession(sess)) return 'OWNER';
+    try {
+      const v = JSON.parse(localStorage.getItem(ROLE_CACHE_KEY) || 'null');
+      if (v && v.brush === brushKey(sess.brush)) {
+        return reconcileRole(sess, v.role);
+      }
+    } catch (e) {}
+    return 'MEMBER';
+  }
+  function saveCachedRole(sess, role) {
+    try {
+      localStorage.setItem(ROLE_CACHE_KEY, JSON.stringify(
+        { brush: brushKey(sess && sess.brush), role }));
+    } catch (e) {}
+  }
+  /* Stage 12: server session token. sessionStorage ONLY
+     (tab-scoped) — see the pure-section honesty note. */
+  let sessionTokenRec = null;
+  let sessionTokenAttemptedFor = '';
+  function loadSessionToken() {
+    try {
+      const v = JSON.parse(
+        sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY) || 'null');
+      sessionTokenRec = (v && typeof v === 'object') ? v : null;
+    } catch (e) { sessionTokenRec = null; }
+    return sessionTokenRec;
+  }
+  function storeSessionToken(rec) {
+    sessionTokenRec = rec;
+    try {
+      if (rec) {
+        sessionStorage.setItem(
+          SESSION_TOKEN_STORAGE_KEY, JSON.stringify(rec));
+      } else {
+        sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+      }
+    } catch (e) { /* in-memory copy still works this tab */ }
+  }
+  function clearSessionToken() {
+    storeSessionToken(null);
+    sessionTokenAttemptedFor = '';
+  }
+  function revokeSessionToken() {
+    const rec = sessionTokenRec;
+    const url = ownerBackendUrl();
+    clearSessionToken();
+    if (rec && url && sessionTokenUsable(rec, rec.brush)) {
+      fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'session_revoke',
+          session_token: rec.token }),
+        cache: 'no-store'
+      }).catch(() => {});
+    }
+  }
+  loadSessionToken();
+  /* Mint/restore the token for an owner/admin session. Stage
+     13: inside the token's last hour it is silently re-issued
+     (rotation — old token presented so the server revokes it)
+     while the session is still valid; a failed refresh keeps
+     the still-usable old token. An expired session never mints.
+     Silent failure (offline / server not redeployed) keeps
+     legacy. */
+  async function ensureSessionToken() {
+    const sess = state.session;
+    if (!sess) return;
+    const role = isOwnerSession(sess) ? 'OWNER' : state.role;
+    if (role !== 'OWNER' && role !== 'ADMIN') return;
+    if (sessionMustSignOut(sess, role, Date.now())) {
+      expireSession();
+      return;
+    }
+    const usable = sessionTokenUsable(sessionTokenRec, sess.brush) &&
+      sessionTokenRec.role === role;
+    if (usable &&
+        !sessionTokenNeedsRefresh(sessionTokenRec, sess.brush)) {
+      return;
+    }
+    const attemptKey = brushKey(sess.brush) + ':' + role + ':' +
+      (usable ? Number(sessionTokenRec.expiresAtMs) : 0);
+    if (sessionTokenAttemptedFor === attemptKey) return;
+    const url = ownerBackendUrl();
+    if (!url) return;
+    sessionTokenAttemptedFor = attemptKey;
+    try {
+      const proof = role === 'OWNER' ? OWNER_ADMIN_KEY : sess.number;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(buildSessionIssueBody(
+          sess, proof, usable ? sessionTokenRec.token : null)),
+        cache: 'no-store'
+      });
+      const rec = parseSessionIssue(await res.json(), sess.brush);
+      if (rec && state.session &&
+          brushKey(state.session.brush) === brushKey(sess.brush)) {
+        storeSessionToken(rec);
+      }
+    } catch (e) { /* legacy identity keeps working */ }
+  }
+  /* POST a backend body, swapping legacy identity for the
+     session token when usable. An explicit auth refusal means
+     the action did not run, so one legacy retry is safe; a
+     network failure never retries (outcome unknown). */
+  async function backendPost(url, body) {
+    const sess = state.session;
+    const tokenBody = withSessionToken(
+      body, sessionTokenRec, sess && sess.brush);
+    const send = async (payload) => {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+        cache: 'no-store'
+      });
+      const data = await res.json();
+      return data && typeof data === 'object'
+        ? data : { ok: false, error: 'bad_response' };
+    };
+    const data = await send(tokenBody);
+    if (tokenBody !== body && isSessionAuthRefusal(data)) {
+      clearSessionToken();
+      return send(body);
+    }
+    return data;
+  }
   function saveSession(sess) {
     state.session = sess;
-    try { localStorage.setItem(SESSION_KEY, JSON.stringify(sess)); } catch (e) {}
+    state.role = readCachedRole(sess);
+    roleAttemptedBrush = null;
+    try { localStorage.setItem(SESSION_KEY, JSON.stringify(minimizeSession(sess))); } catch (e) {}
   }
   function clearSession() {
+    revokeSessionToken(); /* stage 12, best effort */
     state.session = null;
-    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+    state.role = 'MEMBER';
+    state.admins = null; state.auditEntries = null;
+    roleAttemptedBrush = null;
+    /* Stage 13: personal caches die with the session (search
+       history, AI chat/intent, আবেদন applicant + edits, local
+       standby lists, role cache) — in storage and in memory —
+       so the next member on this device cannot see them.
+       Brush-keyed favourites and shared caches stay. */
+    clearSensitiveStorage();
+    state.ai.qa.chat = [];
+    state.ai.qa.open = false;
+    state.abedon.fieldValues = {};
+    state.favourites.list = [];
+    state.notifications.list = [];
+    state.notifications.knownIds = null;
+    state.standbySaved.lists = [];
+    state.standbySaved.selected = [];
+    state.standbySaved.loaded = false;
+    /* Stage 8: the saved screen dies with the session — the
+       next member starts at Home, never on the previous
+       member's screen/queries/scroll (in-page state included,
+       so a fresh login cannot rebind them to a new brush). */
+    clearSavedUi();
+    resetSavedUiFields();
+  }
+  /* Stage 13: automatic sign-out when the session lifetime is
+     over, with the plain expiry prompt on the login screen
+     (existing login-error style, Bengali/English). */
+  function expireSession() {
+    if (!state.session) return;
+    sessionExpiredNotice = true;
+    clearSession();
+    $('login-mobile').value = '';
+    $('login-brush').value = '';
+    applyLoginGate();
+    showSessionExpiredNotice();
+    refreshLoginLockUi();
+  }
+  function showSessionExpiredNotice() {
+    const err = $('login-error');
+    if (!err) return;
+    err.textContent = L('session_expired');
+    err.hidden = false;
+    const devHint = $('login-error-dev');
+    if (devHint) devHint.hidden = true;
+  }
+  /* Stage 13 tick: revalidate once a minute (and when the tab
+     becomes visible again) so an expiry that passes with the
+     app open signs out at once; silently refresh the server
+     token inside its last hour while the session is valid. */
+  function sessionExpiryTick() {
+    const sess = state.session;
+    if (!sess) return;
+    if (sessionMustSignOut(sess, state.role, Date.now())) {
+      expireSession();
+    } else if (state.role === 'OWNER' || state.role === 'ADMIN') {
+      ensureSessionToken();
+    }
+  }
+  setInterval(sessionExpiryTick, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      sessionExpiryTick();
+    }
+  });
+  function resetSavedUiFields() {
+    state.memberQuery = ''; state.memberFilter = 'ALL';
+    state.memberShown = 60; state.driverQuery = '';
+    state.officerQuery = ''; state.dialerQuery = '';
+    state.phonebook.query = ''; state.phonebook.mainKey = null;
+    state.phonebook.trail = []; state.phonebook.exact = false;
+    state.emergency.openUnit = null;
+    state.gallery.openCategory = null;
+    state.abedon.currentId = null;
+    state.standbyShift = 'day'; state.standbyNumber = 1;
+    state.standbyResults = null;
+    state.favourites.open = false; state.favourites.query = '';
+    state.ai.qa.open = false; state.notifications.open = false;
+    ['member-search', 'driver-search', 'officer-search',
+     'dialer-digits', 'phonebook-search', 'standby-input',
+     'favourites-search'].forEach((id) => {
+      const el = $(id); if (el) el.value = '';
+    });
+    const favPanel = $('favourites-panel');
+    if (favPanel) favPanel.hidden = true;
+    const qaPanel = $('ai-qa-panel');
+    if (qaPanel) qaPanel.hidden = true;
+    currentScrollKey = '#/home';
+    try { history.replaceState(null, '', '#/home'); } catch (e) {}
+    showView('home');
+    savedScrollMap = {};
+    window.scrollTo(0, 0);
+  }
+  /* ----- saved UI state (stage 8) ----- */
+  let savedScrollMap = {};
+  let currentScrollKey = '#/home';
+  let savedUiTimer = null;
+  let pendingStandbyCodes = null;
+  function scrollKeyNow() { return location.hash || '#/home'; }
+  function captureScroll() {
+    const y = window.scrollY ||
+      document.documentElement.scrollTop || 0;
+    if (y > 0) savedScrollMap[currentScrollKey] = Math.round(y);
+    else if (scrollKeyNow() === currentScrollKey) {
+      delete savedScrollMap[currentScrollKey];
+    }
+    /* Route already changed + explicit scroll-to-top (drill-down
+       handlers): keep the outgoing route's saved position. */
+  }
+  function restoreSavedScroll() {
+    const y = savedScrollMap[currentScrollKey] || 0;
+    window.scrollTo(0, y);
+    if (y > 0 && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => window.scrollTo(0, y));
+    }
+  }
+  function saveSavedUi() {
+    if (!savedUiSessionRestorable(
+      state.session, Date.now(), state.role)) return;
+    captureScroll();
+    const snap = {
+      v: 1,
+      brush: brushKey(state.session.brush),
+      view: state.view,
+      memberQuery: state.memberQuery,
+      memberFilter: state.memberFilter,
+      memberShown: state.memberShown,
+      driverQuery: state.driverQuery,
+      officerQuery: state.officerQuery,
+      dialerQuery: state.dialerQuery,
+      phonebookQuery: state.phonebook.query,
+      galleryCategory: state.gallery.openCategory,
+      abedonId: state.abedon.currentId,
+      standbyInput: $('standby-input') ? $('standby-input').value : '',
+      standbyShift: state.standbyShift,
+      standbyNumber: state.standbyNumber,
+      standbyCodes: state.standbyResults
+        ? state.standbyResults.map((r) => r.brushDigits) : [],
+      favouritesOpen: state.favourites.open,
+      favouritesQuery: state.favourites.query,
+      aiQaOpen: state.ai.qa.open,
+      notificationsOpen: state.notifications.open,
+      scroll: savedScrollMap
+    };
+    try { sessionStorage.setItem(SAVED_UI_KEY, JSON.stringify(snap)); }
+    catch (e) {}
+  }
+  function scheduleSaveSavedUi() {
+    if (savedUiTimer) clearTimeout(savedUiTimer);
+    savedUiTimer = setTimeout(saveSavedUi, 350);
+  }
+  function clearSavedUi() {
+    savedScrollMap = {};
+    pendingStandbyCodes = null;
+    if (savedUiTimer) { clearTimeout(savedUiTimer); savedUiTimer = null; }
+    try { sessionStorage.removeItem(SAVED_UI_KEY); } catch (e) {}
+  }
+  /* Applies the snapshot behind a valid same-brush session only;
+     anything else is dropped. Returns the snapshot or null. */
+  function restoreSavedUi() {
+    let raw = null;
+    try {
+      raw = JSON.parse(sessionStorage.getItem(SAVED_UI_KEY) || 'null');
+    } catch (e) { raw = null; }
+    const snap = sanitizeSavedUiState(
+      raw, state.session, Date.now(), state.role);
+    if (!snap) { clearSavedUi(); return null; }
+    state.memberQuery = snap.memberQuery;
+    state.memberFilter = snap.memberFilter;
+    state.memberShown = snap.memberShown;
+    state.driverQuery = snap.driverQuery;
+    state.officerQuery = snap.officerQuery;
+    state.dialerQuery = snap.dialerQuery;
+    state.phonebook.query = snap.phonebookQuery;
+    state.gallery.openCategory = snap.galleryCategory;
+    state.abedon.currentId = snap.abedonId;
+    state.standbyShift = snap.standbyShift;
+    state.standbyNumber = snap.standbyNumber;
+    pendingStandbyCodes = snap.standbyCodes.length
+      ? snap.standbyCodes : null;
+    state.favourites.open = snap.favouritesOpen;
+    state.favourites.query = snap.favouritesQuery;
+    state.ai.qa.open = snap.aiQaOpen;
+    state.notifications.open = snap.notificationsOpen;
+    savedScrollMap = snap.scroll || {};
+    const setVal = (id, v) => { const el = $(id); if (el) el.value = v; };
+    const setClear = (id, v) => {
+      const el = $(id); if (el) el.hidden = !v;
+    };
+    setVal('member-search', snap.memberQuery);
+    setClear('member-search-clear', snap.memberQuery);
+    setVal('driver-search', snap.driverQuery);
+    setClear('driver-search-clear', snap.driverQuery);
+    setVal('officer-search', snap.officerQuery);
+    setClear('officer-search-clear', snap.officerQuery);
+    setVal('dialer-digits', snap.dialerQuery);
+    setVal('phonebook-search', snap.phonebookQuery);
+    setClear('phonebook-search-clear', snap.phonebookQuery);
+    setVal('standby-input', snap.standbyInput);
+    setVal('favourites-search', snap.favouritesQuery);
+    const favPanel = $('favourites-panel');
+    if (favPanel) favPanel.hidden = !snap.favouritesOpen;
+    const favEntry = $('favourites-entry');
+    if (favEntry) {
+      favEntry.setAttribute('aria-expanded',
+        snap.favouritesOpen ? 'true' : 'false');
+    }
+    const qaPanel = $('ai-qa-panel');
+    if (qaPanel) qaPanel.hidden = !snap.aiQaOpen;
+    const qaEntry = $('ai-qa-entry');
+    if (qaEntry) {
+      qaEntry.setAttribute('aria-expanded',
+        snap.aiQaOpen ? 'true' : 'false');
+    }
+    return snap;
+  }
+  /* Standby results recompute from saved codes once data lands
+     (never stored as rows, no AI call on restore). */
+  function applyPendingStandbyRestore() {
+    if (!pendingStandbyCodes) return;
+    const codes = pendingStandbyCodes;
+    pendingStandbyCodes = null;
+    state.standbySaved.selected = codes.slice();
+    state.standbyResults = generateStandbyList(codes, state.data.members);
+    renderStandby();
+  }
+  function bindSavedUi() {
+    try { history.scrollRestoration = 'manual'; } catch (e) {}
+    const watched = ['member-search', 'driver-search', 'officer-search',
+      'dialer-digits', 'phonebook-search', 'standby-input',
+      'favourites-search'];
+    document.addEventListener('input', (e) => {
+      if (e.target && watched.includes(e.target.id)) {
+        scheduleSaveSavedUi();
+      }
+    });
+    document.addEventListener('click', scheduleSaveSavedUi);
+    window.addEventListener('scroll', () => {
+      /* Steady state only: during a route change the outgoing
+         position is captured by showView, not overwritten by
+         drill-down scroll-to-top handlers. */
+      if (scrollKeyNow() === currentScrollKey) {
+        captureScroll();
+        scheduleSaveSavedUi();
+      }
+    }, { passive: true });
+    window.addEventListener('pagehide', saveSavedUi);
+    window.addEventListener('beforeunload', saveSavedUi);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') saveSavedUi();
+    });
   }
   function loginsBackendReady() {
     return Boolean(LOGINS_URL) && LOGINS_URL !== 'LOGINS_URL_PLACEHOLDER';
@@ -8130,10 +10539,16 @@ if (typeof document !== 'undefined') {
   function applyLoginGate() {
     $('login-screen').hidden = Boolean(state.session);
     if (!state.session) {
-      const err = $('login-error');
-      if (err) err.hidden = true;
-      const devHint = $('login-error-dev');
-      if (devHint) devHint.hidden = true;
+      /* Stage 13: keep the expiry prompt visible until the
+         member logs in again (or a login error replaces it). */
+      if (sessionExpiredNotice) {
+        showSessionExpiredNotice();
+      } else {
+        const err = $('login-error');
+        if (err) err.hidden = true;
+        const devHint = $('login-error-dev');
+        if (devHint) devHint.hidden = true;
+      }
     }
     renderSessionArea();
   }
@@ -8187,6 +10602,7 @@ if (typeof document !== 'undefined') {
         sv: SESSION_VERSION,
         at: Date.now()
       };
+      sessionExpiredNotice = false;
       saveSession(sess);
       $('login-error').hidden = true;
       $('login-brush').value = '';
@@ -8217,6 +10633,7 @@ if (typeof document !== 'undefined') {
     box._hideTimer = setTimeout(hide, 1800);
   }
   function doLogout() {
+    sessionExpiredNotice = false;
     clearSession();
     $('login-mobile').value = '';
     $('login-brush').value = '';
@@ -8273,7 +10690,7 @@ if (typeof document !== 'undefined') {
         state.memberShown = 60;
         state.memberFilter = 'ALL';
         $('member-search-clear').hidden = !q;
-        location.hash = '/search';
+        goto('search');
         renderMembers();
       });
     });
@@ -8283,7 +10700,10 @@ if (typeof document !== 'undefined') {
       renderAdminLoginRows(rows);
     });
   }
-  async function loadAdminLogins() {
+  function loadAdminLogins() {
+    return inFlight.run('admin-logins', () => loadAdminLoginsOnce());
+  }
+  async function loadAdminLoginsOnce() {
     const meta = $('admin-logins-meta');
     const list = $('admin-logins-list');
     if (!meta || !list || !isOwnerSession(state.session)) return;
@@ -8293,6 +10713,10 @@ if (typeof document !== 'undefined') {
       return;
     }
     meta.textContent = L('admin_loading');
+    if (skeletonDecision(true,
+        Boolean(state.ownerLoginRows && state.ownerLoginRows.length)) === 'skeleton') {
+      list.innerHTML = skeletonHtml('admin', 3, L('admin_loading'));
+    }
     try {
       const url = LOGINS_URL + '?a=list&n=' + encodeURIComponent(state.session.number) + '&k=' + OWNER_ADMIN_KEY;
       const res = await fetch(url, { cache: 'no-store' });
@@ -8306,7 +10730,12 @@ if (typeof document !== 'undefined') {
       renderAdminLoginRows(rows);
     } catch (e) {
       meta.textContent = L('admin_failed');
-      list.innerHTML = '';
+      /* Cache-first: a failed refresh keeps the rows on screen. */
+      if (state.ownerLoginRows && state.ownerLoginRows.length) {
+        renderAdminLoginRows(state.ownerLoginRows);
+      } else {
+        list.innerHTML = '';
+      }
     }
   }
 
@@ -8317,12 +10746,93 @@ if (typeof document !== 'undefined') {
      function before touching the backend, and the Apps Script
      re-checks admin key + owner mobile server-side. Future
      controllers only add the attribute + an action with the re-check. */
+  let roleAttemptedBrush = null;
+  /* Stage 11: ask the server for this session's role (whoami).
+     Cached role shows first; the answer confirms or revokes it.
+     No answer (offline / server update pending) keeps the cache —
+     actions are re-checked server-side, so this only gates display.
+     One attempt per brush per page load (login resets it). */
+  async function fetchRole() {
+    const sess = state.session;
+    if (!sess || isOwnerSession(sess)) return;
+    const brush = brushKey(sess.brush);
+    if (roleAttemptedBrush === brush) return;
+    const url = ownerBackendUrl();
+    if (!url) return;
+    roleAttemptedBrush = brush;
+    try {
+      const data = await backendPost(url, { action: 'whoami', brush,
+        mobile: normalizeMobileInput(sess.number) });
+      if (!data || !data.ok) return; /* keep cache */
+      if (!state.session || brushKey(state.session.brush) !== brush) return;
+      state.role = reconcileRole(sess, data.role);
+      saveCachedRole(sess, state.role);
+      /* Stage 13: confirmed ADMIN = 7-day privileged lifetime
+         from the login stamp; an older member session signs
+         out with the expiry prompt instead of gaining the
+         Admin tab on a stale login. */
+      if (sessionMustSignOut(sess, state.role, Date.now())) {
+        expireSession();
+        return;
+      }
+      if (state.role === 'ADMIN') ensureSessionToken();
+      else clearSessionToken();
+      applyOwnerGating();
+      renderOwnerControl();
+    } catch (e) { /* offline: keep cached role */ }
+  }
+  /* POST to the backend with owner (k/n) or admin (actor) identity. */
+  async function rbacRequest(action, payload, asOwner) {
+    const url = ownerBackendUrl();
+    if (!url) return { ok: false, error: 'not_connected' };
+    const auth = asOwner
+      ? { k: OWNER_ADMIN_KEY, n: state.session.number }
+      : actorFields(state.session);
+    try {
+      return await backendPost(url,
+        Object.assign({ action }, auth, payload || {}));
+    } catch (e) { return { ok: false, error: 'network' }; }
+  }
   function applyOwnerGating() {
     const owner = isOwnerSession(state.session);
+    if (owner) state.role = 'OWNER';
+    const panel = state.role !== 'MEMBER';
+    if (!owner) {
+      /* Stage 6: owner-only cached/in-memory data must not survive
+         into a member/admin session (logout or account switch).
+         The shared directory cache and local-only data stay. */
+      state.ownerLoginRows = null;
+      ownerFormRows = null; ownerFormError = ''; ownerFormEditing = null;
+      state.admins = null; state.auditEntries = null;
+    }
+    if (!panel) { ownerFeedbackReports = null; ownerFeedbackError = ''; }
     syncPrimaryTabs();
+    /* data-owner-only: Owner alone (notification compose). The
+       panel container/nav are data-panel-only (Admin + Owner);
+       tiles inside are filtered per panel below. */
     document.querySelectorAll('[data-owner-only]').forEach((el) => { el.hidden = !owner; });
-    if (!owner && ownerView !== 'closed') showOwnerView('closed');
-    if (!owner && state.view === 'owner') {
+    document.querySelectorAll('[data-panel-only]').forEach((el) => { el.hidden = !panel; });
+    document.querySelectorAll('[data-owner-menu]').forEach((el) => {
+      el.hidden = !panelAllowedForRole(
+        state.role, el.getAttribute('data-owner-menu'));
+    });
+    const admin = state.role === 'ADMIN';
+    const navLabel = $('nav-panel-label');
+    if (navLabel) navLabel.textContent = L(admin ? 'nav_admin' : 'nav_owner');
+    document.querySelectorAll('[data-i18n="owner_control_title"]')
+      .forEach((el) => {
+        el.textContent = L(admin ? 'admin_control_title' : 'owner_control_title');
+      });
+    document.querySelectorAll('[data-i18n="owner_control_sub"]')
+      .forEach((el) => {
+        el.textContent = L(admin ? 'admin_control_sub' : 'owner_control_sub');
+      });
+    if (state.session && !owner) fetchRole();
+    if (state.session && (owner || state.role === 'ADMIN')) {
+      ensureSessionToken();
+    }
+    if (!panel && ownerView !== 'closed') showOwnerView('closed');
+    if (!panel && state.view === 'owner') {
       /* Session changed under the Owner view (logout / normal login):
          leave at once — Owner Control must not stay on screen. */
       try { history.replaceState(null, '', '#/home'); } catch (e) {}
@@ -8337,7 +10847,9 @@ if (typeof document !== 'undefined') {
      one panel at a time, back returns to the menu. */
   let ownerView = 'closed'; /* closed | menu | panel key */
   function showOwnerView(view, opts) {
-    if (!isOwnerSession(state.session)) view = 'closed';
+    if (view !== 'closed' && view !== 'menu' &&
+        !panelAllowedForRole(state.role, view)) view = 'closed';
+    if (view === 'menu' && state.role === 'MEMBER') view = 'closed';
     ownerView = view;
     const menu = $('owner-menu');
     if (menu) menu.hidden = view !== 'menu';
@@ -8363,17 +10875,34 @@ if (typeof document !== 'undefined') {
       syncNotifications(); renderOwnerApplications();
     } else if (view === 'forms') {
       loadOwnerForms();
+    } else if (view === 'feedback') {
+      loadOwnerFeedback();
+    } else if (view === 'admins') {
+      loadAdmins();
+    } else if (view === 'audit') {
+      loadAudit();
     } else if (view !== 'closed' && view !== 'menu') {
       renderOwnerControl();
     }
   }
   function ownerBackendUrl() {
-    return (state.control.notifications_url || '').trim();
+    /* Stage 12: HTTPS only; a poisoned Sheet value fails closed. */
+    return httpsOrEmpty(state.control.notifications_url);
   }
   async function ownerAdminRequest(action, params) {
     if (!isOwnerSession(state.session)) return { ok: false, error: 'not_owner' };
     const url = ownerBackendUrl();
     if (!url) return { ok: false, error: 'not_connected' };
+    /* Stage 12: token POST (key never in a URL); explicit auth
+       refusal falls through to the legacy GET below. */
+    if (sessionTokenUsable(sessionTokenRec, state.session.brush)) {
+      try {
+        const data = await backendPost(url, Object.assign(
+          { action, k: OWNER_ADMIN_KEY, n: state.session.number },
+          params || {}));
+        if (!isSessionAuthRefusal(data)) return data;
+      } catch (e) { return { ok: false, error: 'network' }; }
+    }
     const q = new URLSearchParams(Object.assign(
       { a: action, k: OWNER_ADMIN_KEY, n: state.session.number }, params || {}));
     try {
@@ -8386,13 +10915,29 @@ if (typeof document !== 'undefined') {
     if (data && data.ok) { toast(L('owner_saved')); return true; }
     if (data && data.error === 'not_connected') toast(L('notif_not_connected'));
     else if (data && data.error === 'bad_action') toast(L('owner_backend_update_needed'));
-    else toast(L('owner_save_failed'));
+    else toast(L(errorMessageKey(classifyError(data && data.error))) +
+      ' ' + (state.lang === 'en'
+        ? 'Your writing is kept.' : 'আপনার লেখা রয়ে গেছে।'));
     return false;
   }
   async function postOwnerNotification(to, name, title, body) {
     if (!isOwnerSession(state.session)) return { ok: false, error: 'not_owner' };
     const url = ownerBackendUrl();
     if (!url) return { ok: false, error: 'not_connected' };
+    if (!String(title || '').trim() || !String(body || '').trim()) {
+      return { ok: false, error: 'missing_fields' };
+    }
+    if (sessionTokenUsable(sessionTokenRec, state.session.brush)) {
+      try {
+        const data = await backendPost(url, {
+          action: 'send', k: OWNER_ADMIN_KEY,
+          n: state.session.number,
+          sender: state.session.name || 'Owner', to,
+          name: name || '', title, body
+        });
+        if (!isSessionAuthRefusal(data)) return data;
+      } catch (e) { return { ok: false, error: 'network' }; }
+    }
     const q = '?a=send&n=' + encodeURIComponent(state.session.number) +
       '&k=' + OWNER_ADMIN_KEY +
       '&sender=' + encodeURIComponent(state.session.name || 'Owner') +
@@ -8407,6 +10952,7 @@ if (typeof document !== 'undefined') {
     } catch (e) { return { ok: false, error: 'network' }; }
   }
   function renderOwnerControl() {
+    if (state.role === 'ADMIN') { renderOwnerNewsList(); return; }
     if (!isOwnerSession(state.session)) return;
     renderOwnerStats();
     renderOwnerBlocked();
@@ -8487,7 +11033,8 @@ if (typeof document !== 'undefined') {
     if (!box || !isOwnerSession(state.session)) return;
     const records = applicationRecords(state.notifications.list).slice(0, 30);
     if (!records.length) {
-      box.innerHTML = '<p class="info-muted">' + esc(L('owner_applications_empty')) + '</p>';
+      box.innerHTML = emptyCard('abedon', 'owner_applications_empty',
+        { compact: true, action: false });
       return;
     }
     box.innerHTML = records.map((n) =>
@@ -8499,6 +11046,151 @@ if (typeof document !== 'undefined') {
         '<span class="admin-login-meta">' + esc(fmtLoginTime(n.createdAt)) + '</span>' +
       '</div>').join('');
   }
+  /* ----- Admin management + audit log (Owner only, stage 11) -----
+     Appoint/remove admins by searching a member; the server
+     (role_set/role_list/audit_list) re-checks Owner. Until the
+     server redeploy these reply bad_action and the panel shows the
+     plain server-update message — the admin list stays empty. */
+  async function loadAdmins() {
+    if (!isOwnerSession(state.session)) return;
+    const box = $('owner-admins-list');
+    if (box && !state.admins) {
+      box.innerHTML = '<p class="info-muted">' + esc(L('rbac_loading')) + '</p>';
+    }
+    const data = await rbacRequest('role_list', {}, true);
+    state.admins = (data && data.ok && Array.isArray(data.admins))
+      ? data.admins : null;
+    renderAdmins();
+  }
+  function renderAdmins() {
+    const box = $('owner-admins-list');
+    if (!box || !isOwnerSession(state.session)) return;
+    if (!state.admins) {
+      box.innerHTML = '<p class="info-muted">' +
+        esc(L('rbac_server_pending')) + '</p>';
+      return;
+    }
+    if (!state.admins.length) {
+      box.innerHTML = '<p class="info-muted">' +
+        esc(L('owner_admins_empty')) + '</p>';
+      return;
+    }
+    box.innerHTML = state.admins.map((a) =>
+      '<div class="admin-login-row owner-application-row">' +
+        '<span class="admin-login-main">' +
+          '<span class="admin-login-name">' + esc(a.name || '—') + '</span>' +
+          '<span class="admin-login-sub">' +
+            esc(L('session_rank_brush', { brush: D(a.brush || '') })) +
+          '</span>' +
+        '</span>' +
+        '<button type="button" class="owner-news-btn danger" ' +
+          'data-admin-remove="' + esc(a.brush) + '">' +
+          esc(L('owner_admins_remove')) + '</button>' +
+      '</div>').join('');
+    box.querySelectorAll('[data-admin-remove]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const a = state.admins.find(
+          (x) => x.brush === btn.getAttribute('data-admin-remove'));
+        if (a) setAdmin(a.brush, a.name, false);
+      });
+    });
+  }
+  function renderAdminCandidates() {
+    const box = $('owner-admin-results');
+    if (!box || !isOwnerSession(state.session)) return;
+    const q = ($('owner-admin-search').value || '').trim();
+    if (!q) { box.innerHTML = ''; box.hidden = true; return; }
+    const current = new Set((state.admins || []).map((a) => a.brush));
+    const hits = searchMembers(state.data.members, q)
+      .filter((m) => brushKey(m.brush) !== OWNER_BRUSH &&
+        !current.has(brushKey(m.brush)))
+      .slice(0, 8);
+    box.hidden = !hits.length;
+    box.innerHTML = hits.map((m) =>
+      '<div class="admin-login-row owner-application-row">' +
+        '<span class="admin-login-main">' +
+          '<span class="admin-login-name">' + esc(m.fullName || '') + '</span>' +
+          '<span class="admin-login-sub">' +
+            esc(L('session_rank_brush', { brush: D(digitsOnly(m.brush)) })) +
+            (m.comp ? ' · ' + esc(m.comp) : '') + '</span>' +
+        '</span>' +
+        '<button type="button" class="owner-news-btn" ' +
+          'data-admin-make="' + esc(digitsOnly(m.brush)) + '">' +
+          esc(L('owner_admins_make')) + '</button>' +
+      '</div>').join('');
+    box.querySelectorAll('[data-admin-make]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const m = state.data.members.find(
+          (x) => digitsOnly(x.brush) === btn.getAttribute('data-admin-make'));
+        if (m) setAdmin(digitsOnly(m.brush), m.fullName, true);
+      });
+    });
+  }
+  async function setAdmin(brush, name, appoint) {
+    if (!isOwnerSession(state.session)) return;
+    /* Stage 13 re-confirm (role change), existing confirm
+       style as the form-delete flow — no password re-entry. */
+    if (sessionNeedsReconfirm('role_set') &&
+        typeof confirm === 'function' &&
+        !confirm(L(appoint
+          ? 'confirm_admin_appoint' : 'confirm_admin_remove',
+          { name: name || brush }))) return;
+    const data = await rbacRequest('role_set',
+      { brush, name: name || '', role: appoint ? 'ADMIN' : 'MEMBER' }, true);
+    if (data && data.ok && Array.isArray(data.admins)) {
+      state.admins = data.admins;
+      const search = $('owner-admin-search');
+      if (search) search.value = '';
+      const box = $('owner-admin-results');
+      if (box) { box.innerHTML = ''; box.hidden = true; }
+      renderAdmins();
+      toast(L('owner_saved'));
+    } else if (data && data.error === 'bad_action') {
+      toast(L('owner_backend_update_needed'));
+    } else {
+      toast(L(errorMessageKey(classifyError(data && data.error))));
+    }
+  }
+  async function loadAudit() {
+    if (!isOwnerSession(state.session)) return;
+    const box = $('owner-audit-list');
+    if (box && !state.auditEntries) {
+      box.innerHTML = '<p class="info-muted">' + esc(L('rbac_loading')) + '</p>';
+    }
+    const data = await rbacRequest('audit_list', { limit: 100 }, true);
+    state.auditEntries = (data && data.ok && Array.isArray(data.entries))
+      ? data.entries : null;
+    renderAudit();
+  }
+  function renderAudit() {
+    const box = $('owner-audit-list');
+    if (!box || !isOwnerSession(state.session)) return;
+    if (!state.auditEntries) {
+      box.innerHTML = '<p class="info-muted">' +
+        esc(L('rbac_server_pending')) + '</p>';
+      return;
+    }
+    if (!state.auditEntries.length) {
+      box.innerHTML = '<p class="info-muted">' +
+        esc(L('owner_audit_empty')) + '</p>';
+      return;
+    }
+    box.innerHTML = state.auditEntries.map((e) =>
+      '<div class="admin-login-row owner-application-row">' +
+        '<span class="admin-login-main">' +
+          '<span class="admin-login-name">' +
+            esc(auditActionLabel(e.action, state.lang)) +
+            (e.target ? ' · ' + esc(e.target) : '') + '</span>' +
+          '<span class="admin-login-sub">' +
+            esc([e.actorRole,
+              e.actorBrush
+                ? L('session_rank_brush', { brush: D(e.actorBrush) }) : '',
+              e.detail || '',
+              String(e.at || '').slice(0, 16).replace('T', ' ')
+            ].filter(Boolean).join(' · ')) + '</span>' +
+        '</span>' +
+      '</div>').join('');
+  }
   /* ----- Owner আবেদন ফর্ম manager (owner session only) -----
      List/add/edit/hide/show/delete application forms. Saves go to
      the Apps Script backend (application_template_*); the Sheet
@@ -8507,6 +11199,7 @@ if (typeof document !== 'undefined') {
      server v7 redeploy, saves reply bad_action and the owner sees
      the plain "server update needed" message — nothing crashes. */
   let ownerFormRows = null;      /* raw Sheet rows (active + hidden) */
+  let ownerFormError = '';       /* stage 5 failure class, '' = ok */
   let ownerFormEditing = null;   /* row being edited, or null = new */
   let ownerFormCustom = [];      /* custom fields of the open editor */
   async function ownerTemplateRequest(action, payload) {
@@ -8514,23 +11207,22 @@ if (typeof document !== 'undefined') {
     const url = ownerBackendUrl();
     if (!url) return { ok: false, error: 'not_connected' };
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(Object.assign(
-          { action, k: OWNER_ADMIN_KEY, n: state.session.number }, payload || {}))
-      });
-      const data = await res.json();
-      return data && typeof data === 'object' ? data : { ok: false, error: 'bad_response' };
+      return await backendPost(url, Object.assign(
+        { action, k: OWNER_ADMIN_KEY, n: state.session.number },
+        payload || {}));
     } catch (e) { return { ok: false, error: 'network' }; }
   }
   async function loadOwnerForms() {
     if (!isOwnerSession(state.session)) return;
     const box = $('owner-forms-list');
-    if (box && !ownerFormRows) box.innerHTML = '<p class="info-muted">' + esc(L('owner_form_loading')) + '</p>';
+    if (box && !ownerFormRows) {
+      box.innerHTML = '<p class="info-muted">' + esc(L('owner_form_loading')) + '</p>' +
+        skeletonHtml('admin', 3, L('owner_form_loading'));
+    }
     const data = await ownerTemplateRequest('application_template_list', {});
     if (data && data.ok && Array.isArray(data.templates)) {
       ownerFormRows = data.templates;
+      ownerFormError = '';
     } else {
       /* Server not updated yet / offline: read the Sheet tab CSV
          directly so the list still shows (saves will ask for the
@@ -8538,7 +11230,12 @@ if (typeof document !== 'undefined') {
       try {
         const { objects } = rowsToObjects(parseCSV(await fetchText(SheetConfig.APPLICATIONS_CSV_URL)));
         ownerFormRows = objects.filter((o) => o && String(o.id || '').trim());
-      } catch (e) { ownerFormRows = ownerFormRows || []; }
+        ownerFormError = '';
+      } catch (e) {
+        ownerFormRows = ownerFormRows || [];
+        ownerFormError = classifyError(e,
+          typeof navigator === 'undefined' || navigator.onLine !== false);
+      }
     }
     renderOwnerForms();
   }
@@ -8546,7 +11243,18 @@ if (typeof document !== 'undefined') {
     const box = $('owner-forms-list');
     if (!box || !isOwnerSession(state.session)) return;
     const entries = ownerFormList(ownerFormRows || [], state.abedon.inactiveIds);
-    box.innerHTML = entries.map((e, i) =>
+    if (!entries.length) {
+      box.innerHTML = ownerFormError
+        ? emptyCard('forms', 'empty_forms_title',
+            { error: ownerFormError, compact: true })
+        : emptyCard('forms', 'empty_forms_title', { compact: true });
+      bindEmptyAction(box, { retry: () => loadOwnerForms() });
+      return;
+    }
+    box.innerHTML = (ownerFormError
+      ? '<p class="info-muted">' +
+        esc(L(errorMessageKey(ownerFormError))) + '</p>' : '') +
+      entries.map((e, i) =>
       '<div class="admin-login-row owner-form-row">' +
         '<span class="admin-login-main">' +
           '<span class="admin-login-name">' + esc(e.row.title || e.row.id) + '</span>' +
@@ -8576,7 +11284,7 @@ if (typeof document !== 'undefined') {
     if (!ownerSaveToast(data)) return false;
     ownerFormRows = null;
     await loadOwnerForms();
-    syncApplications();
+    syncApplications(true);
     return true;
   }
   async function setOwnerFormActive(entry, active) {
@@ -8763,7 +11471,7 @@ if (typeof document !== 'undefined') {
   }
   function renderOwnerMemberResults() {
     const box = $('owner-member-results');
-    if (!box || !isOwnerSession(state.session)) return;
+    if (!box || !roleCan(state.role, 'MANAGE_MEMBERS')) return;
     const q = ownerMemberField('owner-member-search').trim();
     if (!q) { box.innerHTML = ''; box.hidden = true; return; }
     const hits = searchMembers(state.data.members, q).slice(0, 8);
@@ -8825,7 +11533,7 @@ if (typeof document !== 'undefined') {
     toast(L('member_add_done'));
   }
   async function ownerMemberSave() {
-    if (!isOwnerSession(state.session)) return;
+    if (!roleCan(state.role, 'MANAGE_MEMBERS')) return;
     const result = validateMemberForm({
       brush: ownerMemberField('owner-m-brush'), fullName: ownerMemberField('owner-m-name'),
       rank: ownerMemberField('owner-m-rank'), phones: ownerMemberField('owner-m-phones'),
@@ -8842,15 +11550,29 @@ if (typeof document !== 'undefined') {
     btn.disabled = true;
     try {
       const m = result.member;
-      const data = await ownerAdminRequest('member', {
+      /* Admin manages member records, never the Owner's own. */
+      if (state.role === 'ADMIN' && brushKey(m.brush) === OWNER_BRUSH) {
+        toast(L('owner_backend_update_needed'));
+        return;
+      }
+      const fields = {
         brush: m.brush, name: m.fullName, rank: m.rank, phones: m.phones,
         blood: m.blood, comp: m.comp, bp: m.bp, join: m.joinDate, batch: m.batchTag
-      });
+      };
+      const data = state.role === 'ADMIN'
+        ? await rbacRequest('member_edit', fields, false)
+        : await ownerAdminRequest('member', fields);
       if (ownerSaveToast(data)) syncNow(false);
     } finally { btn.disabled = false; }
   }
   async function ownerSetControl(key, value) {
-    const data = await ownerAdminRequest('control', { key, value });
+    if (!controlKeyAllowedForRole(state.role, key)) {
+      toast(L('owner_backend_update_needed'));
+      return false;
+    }
+    const data = state.role === 'ADMIN'
+      ? await rbacRequest('notice_set', { key, value }, false)
+      : await ownerAdminRequest('control', { key, value });
     if (ownerSaveToast(data)) {
       state.control[key] = value;
       saveCache();
@@ -8911,12 +11633,12 @@ if (typeof document !== 'undefined') {
     return ok;
   }
   async function ownerNewsDelete(id) {
-    if (!isOwnerSession(state.session)) return;
+    if (!roleCan(state.role, 'MANAGE_NOTICE')) return;
     if (editingNewsId === id) editingNewsId = null;
     await ownerNewsWrite(deleteNewsItem(parseNewsList(state.control.notice_text), id));
   }
   async function ownerNoticeClear() {
-    if (!isOwnerSession(state.session)) return;
+    if (!roleCan(state.role, 'MANAGE_NOTICE')) return;
     const btn = $('owner-notice-clear');
     btn.disabled = true;
     try {
@@ -8927,7 +11649,7 @@ if (typeof document !== 'undefined') {
     } finally { btn.disabled = false; }
   }
   async function ownerNoticeSave() {
-    if (!isOwnerSession(state.session)) return;
+    if (!roleCan(state.role, 'MANAGE_NOTICE')) return;
     const title = $('owner-news-title').value.trim();
     const body = $('owner-notice-input').value.trim();
     if (!title && !body) { toast(L('owner_news_need')); return; }
@@ -9044,7 +11766,10 @@ if (typeof document !== 'undefined') {
           (rest && rest.error === 'not_connected')) {
         toast(L('notif_not_connected'));
       } else {
-        toast(L('owner_save_failed'));
+        toast(L(errorMessageKey(classifyError(
+          (first && first.error) || (rest && rest.error)))) +
+          ' ' + (state.lang === 'en'
+            ? 'Your writing is kept.' : 'আপনার লেখা রয়ে গেছে।'));
       }
     } finally { btn.disabled = false; }
   }
@@ -9058,6 +11783,12 @@ if (typeof document !== 'undefined') {
   async function ownerMaintenanceToggle() {
     if (!isOwnerSession(state.session)) return;
     const next = state.control.app_status === 'maintenance' ? 'active' : 'maintenance';
+    /* Stage 13 re-confirm (system setting). */
+    if (sessionNeedsReconfirm('maintenance') &&
+        typeof confirm === 'function' &&
+        !confirm(L(next === 'maintenance'
+          ? 'confirm_maintenance_on'
+          : 'confirm_maintenance_off'))) return;
     const btn = $('owner-maintenance-btn');
     btn.disabled = true;
     try { await ownerSetControl('app_status', next); } finally { btn.disabled = false; }
@@ -9168,10 +11899,16 @@ if (typeof document !== 'undefined') {
       enableBtn.disabled = false;
     }
     const list = $('notif-list');
-    if (state.notifications.loading && !state.notifications.loaded) {
-      list.innerHTML = '<p class="info-muted">' + esc(L('notif_loading')) + '</p>';
+    if (skeletonDecision(
+          state.notifications.loading && !state.notifications.loaded,
+          mine.length > 0) === 'skeleton') {
+      list.innerHTML = skeletonHtml('notif', 3, L('notif_loading'));
     } else if (!mine.length) {
-      list.innerHTML = '<p class="info-muted">' + esc(L('notif_empty')) + '</p>';
+      list.innerHTML = state.notifications.error
+        ? emptyCard('notifications', 'notif_empty',
+            { error: state.notifications.error, compact: true })
+        : emptyCard('notifications', 'notif_empty', { compact: true });
+      bindEmptyAction(list, { retry: () => syncNotifications() });
     } else {
       const readSet = new Set(read);
       list.innerHTML = mine.map((n) =>
@@ -9199,12 +11936,20 @@ if (typeof document !== 'undefined') {
   }
   async function syncNotifications() {
     if (!SheetConfig.NOTIFICATIONS_CSV_URL || state.notifications.loading) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      state.notifications.error = 'offline';
+      renderNotifications();
+      return;
+    }
     state.notifications.loading = true;
+    state.notifications.error = '';
     renderNotifications();
     try {
       const { headers, objects } = rowsToObjects(parseCSV(await fetchText(SheetConfig.NOTIFICATIONS_CSV_URL)));
-      if (!hasHeaders(headers, ['id', 'created_at', 'recipient_brush', 'title', 'body'])) return;
+      if (!hasHeaders(headers, ['id', 'created_at', 'recipient_brush', 'title', 'body'])) {
+        state.notifications.error = 'bad_response';
+        return;
+      }
       const parsed = mapNotifications(objects);
       const prevKnown = state.notifications.knownIds;
       state.notifications.list = parsed;
@@ -9221,7 +11966,12 @@ if (typeof document !== 'undefined') {
         }
       }
       state.notifications.knownIds = new Set(parsed.map((n) => n.id));
-    } catch (e) { /* keep cache; inbox stays usable offline */ }
+    } catch (e) {
+      /* Keep cache (content wins); with nothing cached the inbox
+         shows the plain reason + Retry, not "no notifications". */
+      state.notifications.error = classifyError(e,
+        typeof navigator === 'undefined' || navigator.onLine !== false);
+    }
     finally {
       state.notifications.loading = false;
       renderNotifications();
@@ -9291,7 +12041,7 @@ if (typeof document !== 'undefined') {
     const input = $('dev-message-input');
     const body = input.value.trim();
     if (!body) { toast(L('dev_message_empty')); return; }
-    const url = (state.control.notifications_url || '').trim();
+    const url = ownerBackendUrl();
     if (!url) { toast(L('notif_not_connected')); return; }
     const sess = state.session || {};
     const btn = $('dev-message-send');
@@ -9315,7 +12065,341 @@ if (typeof document !== 'undefined') {
       btn.textContent = L('notif_send');
     }
   }
-  async function syncTexts() {
+  /* ----- Feedback & bug reports (stage 2) -----
+     Own clear entry (আপডেট tab tile) next to Developer: the
+     developer message box stays for personal information / general
+     messages; this is the tracked app-problem report (category +
+     description + optional screenshot, confirmed with a report ID).
+     Members never see any report list. One reportId per draft,
+     reused on retry — the server dedupes — and on failure the
+     dialog stays open with every input preserved. Until server v8
+     is redeployed, submit/list reply bad_action and the member sees
+     the plain Bengali server-update message. */
+  const feedbackDraft = {
+    category: FEEDBACK_CATEGORIES[0], reportId: '', screenshotBase64: '',
+    sending: false, confirmedId: null, attempted: false
+  };
+  function feedbackResetDraft() {
+    feedbackDraft.category = FEEDBACK_CATEGORIES[0];
+    feedbackDraft.reportId = newFeedbackReportId(
+      Date.now(), Math.floor(Math.random() * 1e9));
+    feedbackDraft.screenshotBase64 = '';
+    feedbackDraft.confirmedId = null;
+    feedbackDraft.attempted = false;
+    const desc = $('feedback-desc');
+    if (desc) desc.value = '';
+    renderFeedbackCategories();
+    renderFeedbackScreenshot();
+    feedbackShowError('');
+    $('feedback-form').hidden = false;
+    $('feedback-done').hidden = true;
+    const btn = $('feedback-submit');
+    if (btn) { btn.disabled = false; btn.textContent = L('feedback_submit'); }
+  }
+  function renderFeedbackCategories() {
+    const box = $('feedback-categories');
+    if (!box) return;
+    box.innerHTML = FEEDBACK_CATEGORIES.map((cat) =>
+      '<button type="button" class="feedback-chip' +
+      (feedbackDraft.category === cat ? ' active' : '') +
+      '" data-feedback-category="' + esc(cat) + '">' +
+      esc(feedbackCategoryLabel(cat, state.lang)) + '</button>').join('');
+    box.querySelectorAll('[data-feedback-category]').forEach((el) => {
+      el.addEventListener('click', () => {
+        feedbackDraft.category = el.getAttribute('data-feedback-category');
+        renderFeedbackCategories();
+      });
+    });
+  }
+  function renderFeedbackScreenshot() {
+    const img = $('feedback-screenshot-preview');
+    const add = $('feedback-screenshot-add');
+    const remove = $('feedback-screenshot-remove');
+    if (!img) return;
+    if (feedbackDraft.screenshotBase64) {
+      img.src = 'data:image/jpeg;base64,' + feedbackDraft.screenshotBase64;
+      img.hidden = false;
+      if (add) add.hidden = true;
+      if (remove) remove.hidden = false;
+    } else {
+      img.removeAttribute('src');
+      img.hidden = true;
+      if (add) add.hidden = false;
+      if (remove) remove.hidden = true;
+    }
+  }
+  function feedbackShowError(text) {
+    const el = $('feedback-error');
+    if (!el) return;
+    el.textContent = text || '';
+    el.hidden = !text;
+  }
+  function openFeedback() {
+    if (!state.session) return;
+    if (!feedbackDraft.reportId || feedbackDraft.confirmedId) {
+      feedbackResetDraft();
+    } else {
+      renderFeedbackCategories();
+      renderFeedbackScreenshot();
+    }
+    openDialog('feedback-overlay');
+  }
+  /* Resize (aspect kept, max 1080px) + JPEG quality/downscale steps
+     until under the 90KB cap; returns base64 or throws. */
+  async function compressFeedbackScreenshot(file) {
+    const bitmap = typeof createImageBitmap === 'function'
+      ? await createImageBitmap(file)
+      : await new Promise((resolve, reject) => {
+          const img = new Image();
+          const objectUrl = URL.createObjectURL(file);
+          img.onload = () => { URL.revokeObjectURL(objectUrl); resolve(img); };
+          img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('bad image'));
+          };
+          img.src = objectUrl;
+        });
+    const width = bitmap.width || bitmap.naturalWidth;
+    const height = bitmap.height || bitmap.naturalHeight;
+    if (!width || !height) throw new Error('bad image');
+    let maxPx = FEEDBACK_SCREENSHOT_MAX_PX;
+    let dataUrl = '';
+    for (let step = 0; step < 4; step++) {
+      const size = feedbackScaledSize(width, height, maxPx);
+      const canvas = document.createElement('canvas');
+      canvas.width = size.width;
+      canvas.height = size.height;
+      canvas.getContext('2d').drawImage(
+        bitmap, 0, 0, size.width, size.height);
+      for (const quality of [0.78, 0.64, 0.5, 0.38, 0.28]) {
+        dataUrl = canvas.toDataURL('image/jpeg', quality);
+        if (dataUrlBytes(dataUrl) <= FEEDBACK_SCREENSHOT_MAX_BYTES) break;
+      }
+      if (dataUrlBytes(dataUrl) <= FEEDBACK_SCREENSHOT_MAX_BYTES) break;
+      maxPx = Math.floor(maxPx * 3 / 4);
+    }
+    if (bitmap.close) bitmap.close();
+    if (!dataUrl ||
+        dataUrlBytes(dataUrl) > FEEDBACK_SCREENSHOT_MAX_BYTES) {
+      throw new Error('too large');
+    }
+    return dataUrl.replace(/^data:[^,]*,/, '');
+  }
+  async function onFeedbackScreenshotChosen(file) {
+    if (!file) return;
+    const invalid = validatePhotoFile(file);
+    if (invalid) { feedbackShowError(L('feedback_screenshot_bad')); return; }
+    try {
+      feedbackDraft.screenshotBase64 =
+        await compressFeedbackScreenshot(file);
+      feedbackShowError('');
+      renderFeedbackScreenshot();
+    } catch (e) {
+      feedbackShowError(L('feedback_screenshot_bad'));
+    }
+  }
+  async function feedbackRequest(payload) {
+    const url = ownerBackendUrl();
+    if (!url) return { ok: false, error: 'not_connected' };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return { ok: false, error: 'offline' };
+    }
+    try {
+      return await backendPost(url, payload);
+    } catch (e) {
+      return { ok: false, error: classifyError(e,
+        typeof navigator === 'undefined' || navigator.onLine !== false) };
+    }
+  }
+  async function submitFeedback() {
+    const sess = state.session;
+    if (!sess) return;
+    if (!feedbackCanSubmit(feedbackDraft.sending,
+        feedbackDraft.confirmedId, feedbackDraft.reportId)) return;
+    const built = buildFeedbackSubmitPayload({
+      reportId: feedbackDraft.reportId,
+      category: feedbackDraft.category,
+      description: $('feedback-desc').value,
+      screenshotBase64: feedbackDraft.screenshotBase64 || undefined,
+      brush: digitsOnly(sess.brush || ''),
+      name: sess.name || '',
+      appVersion: 'Web v' + WEB_VERSION,
+      createdAt: new Date().toISOString()
+    });
+    if (!built.ok) {
+      feedbackShowError(built.error === 'description_short'
+        ? L('feedback_desc_short') : L('feedback_failed'));
+      return;
+    }
+    feedbackDraft.sending = true;
+    feedbackDraft.attempted = true;
+    feedbackShowError('');
+    const btn = $('feedback-submit');
+    btn.disabled = true;
+    btn.textContent = L('notif_sending');
+    const data = await feedbackRequest(built.payload);
+    feedbackDraft.sending = false;
+    btn.disabled = false;
+    if (data && data.ok && data.reportId) {
+      feedbackDraft.confirmedId = data.reportId;
+      $('feedback-form').hidden = true;
+      $('feedback-done').hidden = false;
+      $('feedback-sent-line').textContent =
+        L('feedback_sent_line', { id: data.reportId });
+      return;
+    }
+    /* Input stays exactly as written for an immediate retry with
+       the same reportId (server dedupes if it actually arrived). */
+    btn.textContent = L('feedback_retry');
+    feedbackShowError(
+      data && (data.error === 'bad_action' ||
+        data.error === 'not_connected')
+        ? L('feedback_server_pending')
+        : L(errorMessageKey(classifyError(data && data.error))) +
+          ' ' + (state.lang === 'en'
+            ? 'Your writing is kept.' : 'আপনার লেখা রয়ে গেছে।'));
+  }
+  /* Who may see/change feedback reports (stage 11 RBAC): owner or
+     admin; the server re-checks the same rule per request. */
+  function canManageFeedback() {
+    return roleCan(state.role, 'MANAGE_FEEDBACK');
+  }
+  function feedbackAuthFields() {
+    return state.role === 'ADMIN'
+      ? actorFields(state.session)
+      : { k: OWNER_ADMIN_KEY, n: state.session.number };
+  }
+  let ownerFeedbackReports = null; /* null = not loaded / v8 pending */
+  let ownerFeedbackError = '';    /* stage 5 failure class */
+  function loadOwnerFeedback() {
+    return inFlight.run('owner-feedback', () => loadOwnerFeedbackOnce());
+  }
+  async function loadOwnerFeedbackOnce() {
+    if (!canManageFeedback()) return;
+    const box = $('owner-feedback-list');
+    if (box && !ownerFeedbackReports) {
+      box.innerHTML = '<p class="info-muted">' +
+        esc(L('owner_feedback_loading')) + '</p>' +
+        skeletonHtml('admin', 3, L('owner_feedback_loading'));
+    }
+    const data = await feedbackRequest(Object.assign(
+      { action: 'feedback_list' }, feedbackAuthFields()));
+    if (data && data.ok && Array.isArray(data.reports)) {
+      ownerFeedbackReports = data.reports;
+      ownerFeedbackError = '';
+    } else {
+      /* Keep cached reports on screen; error only replaces an
+         empty/never-loaded list. */
+      ownerFeedbackError = classifyError(data && data.error);
+      if (!ownerFeedbackReports) ownerFeedbackReports = null;
+    }
+    renderOwnerFeedback();
+  }
+  function renderOwnerFeedback() {
+    const box = $('owner-feedback-list');
+    if (!box || !canManageFeedback()) return;
+    if (!ownerFeedbackReports) {
+      box.innerHTML = ownerFeedbackError
+        ? emptyCard('feedback', 'empty_feedback_title',
+            { error: ownerFeedbackError, compact: true })
+        : '<p class="info-muted">' +
+          esc(L('owner_feedback_loading')) + '</p>' +
+          skeletonHtml('admin', 3, L('owner_feedback_loading'));
+      bindEmptyAction(box, { retry: () => loadOwnerFeedback() });
+      return;
+    }
+    if (!ownerFeedbackReports.length) {
+      box.innerHTML = emptyCard('feedback', 'empty_feedback_title',
+        { compact: true });
+      bindEmptyAction(box, { retry: () => loadOwnerFeedback() });
+      return;
+    }
+    box.innerHTML = ownerFeedbackReports.map((r, i) =>
+      '<div class="admin-login-row owner-feedback-row">' +
+        '<span class="admin-login-main">' +
+          '<span class="admin-login-name">' +
+            esc(feedbackCategoryLabel(r.category, state.lang)) +
+            ' · ' + esc(feedbackStatusLabel(r.status, state.lang)) +
+          '</span>' +
+          '<span class="admin-login-sub">' + esc(r.description || '') +
+          '</span>' +
+          '<span class="admin-login-sub">' +
+            esc([r.reportId,
+              (r.name || '—') + ' (' +
+                L('session_rank_brush', { brush: D(r.brush || '') }) + ')',
+              r.appVersion || '',
+              String(r.createdAt || '').slice(0, 16).replace('T', ' ')
+            ].filter(Boolean).join(' · ')) +
+          '</span>' +
+          (r.hasScreenshot
+            ? '<span class="owner-feedback-shot" data-feedback-shot="' +
+              i + '"><button type="button" class="ab-reset-btn" ' +
+              'data-feedback-shot-btn="' + i + '">' +
+              esc(L('owner_feedback_screenshot')) + '</button></span>'
+            : '') +
+          '<span class="owner-form-actions">' +
+            feedbackNextStatuses(r.status).map((next) =>
+              '<button type="button" class="ab-reset-btn" ' +
+              'data-feedback-status="' + i + ':' + esc(next) + '">' +
+              esc(feedbackStatusLabel(next, state.lang)) +
+              '</button>').join('') +
+          '</span>' +
+        '</span>' +
+      '</div>').join('');
+    box.querySelectorAll('[data-feedback-status]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const parts = el.getAttribute('data-feedback-status').split(':');
+        const report = ownerFeedbackReports[Number(parts[0])];
+        if (report) updateOwnerFeedbackStatus(report, parts[1]);
+      });
+    });
+    box.querySelectorAll('[data-feedback-shot-btn]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const report =
+          ownerFeedbackReports[Number(
+            el.getAttribute('data-feedback-shot-btn'))];
+        if (report) loadOwnerFeedbackScreenshot(report, el);
+      });
+    });
+  }
+  async function loadOwnerFeedbackScreenshot(report, btn) {
+    if (!canManageFeedback()) return;
+    btn.disabled = true;
+    const data = await feedbackRequest(Object.assign(
+      { action: 'feedback_list', reportId: report.reportId },
+      feedbackAuthFields()));
+    const full = data && data.ok && Array.isArray(data.reports)
+      ? data.reports[0] : null;
+    const holder = btn.parentNode;
+    if (full && full.screenshotBase64) {
+      holder.innerHTML = '<img class="feedback-screenshot-preview" alt="" ' +
+        'src="data:image/jpeg;base64,' + esc(full.screenshotBase64) + '">';
+    } else {
+      btn.disabled = false;
+      toast(L('owner_feedback_screenshot_failed'));
+    }
+  }
+  async function updateOwnerFeedbackStatus(report, status) {
+    if (!canManageFeedback()) return;
+    if (!feedbackCanTransition(report.status, status)) return;
+    const data = await feedbackRequest(Object.assign(
+      { action: 'feedback_update_status',
+        reportId: report.reportId, status }, feedbackAuthFields()));
+    if (data && data.ok) {
+      report.status = status;
+      renderOwnerFeedback();
+      toast(L('owner_saved'));
+    } else if (data && data.error === 'bad_action') {
+      toast(L('owner_backend_update_needed'));
+    } else {
+      toast(L(errorMessageKey(classifyError(data && data.error))));
+    }
+  }
+  function syncTexts(force) {
+    if (!sideSyncDue('texts', force)) return Promise.resolve();
+    return inFlight.run('texts', () => syncTextsOnce());
+  }
+  async function syncTextsOnce() {
     if (!SheetConfig.TEXTS_CSV_URL) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     try {
@@ -9324,11 +12408,16 @@ if (typeof document !== 'undefined') {
       const parsed = mapTexts(objects);
       if (!Object.keys(parsed).length) return;
       state.texts = parsed;
+      markSideSync('texts');
       try { localStorage.setItem(TEXTS_KEY, JSON.stringify(parsed)); } catch (e) {}
       applyTexts();
     } catch (e) { /* keep cache/fallback texts */ }
   }
-  async function syncEmergency() {
+  function syncEmergency(force) {
+    if (!sideSyncDue('emergency', force)) return Promise.resolve();
+    return inFlight.run('emergency', () => syncEmergencyOnce());
+  }
+  async function syncEmergencyOnce() {
     if (!SheetConfig.EMERGENCY_CSV_URL) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     try {
@@ -9338,74 +12427,9 @@ if (typeof document !== 'undefined') {
       if (!parsed.length) return;
       state.emergency.list = parsed;
       saveEmergencyCache(parsed);
+      markSideSync('emergency');
       if (state.view === 'phonebook') renderPhonebook();
     } catch (e) { /* keep cache/fallback numbers */ }
-  }
-  function emergencyNumberLine(e) {
-    const label = emergencyLabel(e);
-    const note = e.note ? `<span class="em-note">${esc(e.note)}</span>` : '';
-    return `<div class="em-numline">
-      <span class="em-text">
-        ${label ? `<span class="em-title">${esc(label)}</span>` : ''}
-        ${note}
-        <span class="em-number">${esc(D(e.number))}</span>
-      </span>
-      <span class="em-actions">
-        <a class="em-call-btn" href="tel:${esc(e.number)}" aria-label="${esc(L('em_call_aria', { title: e.title }))}">${callSvg}${L('call')}</a>
-        ${copyInfoChip(formatEmergencyCopyInfo(e))}
-      </span>
-    </div>`;
-  }
-  function emergencyUnitCard(u) {
-    const featured = u.items.some((e) => digitsOnly(e.number) === '999');
-    const wide = featured || u.items.length > 1;
-    return `<article class="card em-row em-unit${featured ? ' em-featured' : ''}${wide ? ' em-unit-wide' : ''}">
-      <div class="em-unit-head"><span class="em-icon grad-red">${callSvg}</span><span class="em-unit-name">${esc(u.unit)}</span></div>
-      ${u.items.map(emergencyNumberLine).join('')}
-    </article>`;
-  }
-  function emergencyUnitButton(u) {
-    return `<button type="button" class="card em-unit-btn" data-em-unit="${esc(u.unit)}">
-      <span class="em-icon grad-red">${callSvg}</span>
-      <span class="em-unit-btn-text">
-        <span class="em-unit-name">${esc(u.unit)}</span>
-        <span class="em-unit-count">${esc(L('numbers_count', { n: D(u.items.length) }))}</span>
-      </span>
-    </button>`;
-  }
-  function renderEmergency() {
-    const box = $('emergency-list'); if (!box) return;
-    const all = getEmergencyList();
-    const query = state.phonebook.query;
-    const open = state.emergency.openUnit;
-    if (open && !query) {
-      const group = groupEmergency(all).find((g) => g.category === open.category);
-      const unit = group && group.units.find((u) => u.unit === open.unit);
-      if (unit) {
-        $('emergency-count').textContent = L('numbers_count', { n: D(unit.items.length) });
-        box.innerHTML = `<button type="button" class="em-back-chip" data-em-back="1">${L('em_back')}</button>` +
-          `<h3 class="em-cat-title">${esc(emergencyCategoryLabel(open.category, state.lang))}</h3>` + emergencyUnitCard(unit);
-        $('emergency-empty').hidden = true;
-        bindCopyButtons(box);
-        return;
-      }
-      state.emergency.openUnit = null;
-    }
-    const list = searchEmergency(all, query);
-    $('emergency-count').textContent = list.length ? L('numbers_count', { n: D(list.length) }) : '';
-    if (query) {
-      box.innerHTML = groupEmergency(list).map((g) =>
-        `<h3 class="em-cat-title">${esc(emergencyCategoryLabel(g.category, state.lang))}</h3><div class="em-grid">` + g.units.map(emergencyUnitCard).join('') + '</div>'
-      ).join('');
-    } else {
-      box.innerHTML = groupEmergency(list).map((g) =>
-        `<h3 class="em-cat-title">${esc(emergencyCategoryLabel(g.category, state.lang))}</h3><div class="em-grid">` + g.units.map((u) =>
-          u.items.some((e) => digitsOnly(e.number) === '999') ? emergencyUnitCard(u) : emergencyUnitButton(u)
-        ).join('') + '</div>'
-      ).join('');
-    }
-    $('emergency-empty').hidden = list.length > 0;
-    bindCopyButtons(box);
   }
   /* ----- police phonebook (Sheet-driven, lazy + drill-down) -----
      First open in a session: show the cached Sheet CSV (Cache Storage /
@@ -9634,9 +12658,14 @@ if (typeof document !== 'undefined') {
     if (!pb.data) {
       if (countEl) countEl.textContent = '';
       box.innerHTML = pb.error
-        ? `<div class="empty-card pb-state"><p>${L(pb.error === 'unsupported' ? 'phonebook_unsupported' : 'phonebook_error')}</p>` +
-          (pb.error === 'unsupported' ? '' : `<button type="button" class="more-btn" data-pb-retry="1">${L('retry_btn')}</button>`) + '</div>'
-        : `<div class="empty-card pb-state"><p class="pb-loading">${L('phonebook_loading')}</p></div>`;
+        ? (pb.error === 'unsupported'
+            ? `<div class="empty-card pb-state"><p>${L('phonebook_unsupported')}</p></div>`
+            : emptyCard('phonebook', 'phonebook_empty',
+                { error: classifyError(pb.error === 'load' ? 'network' : pb.error) })
+              .replace('data-empty-action="retry"',
+                'data-empty-action="retry" data-pb-retry="1"'))
+        : skeletonHtml('phonebook', 3, L('phonebook_loading')) +
+          `<p class="pb-loading skel-note">${L('phonebook_loading')}</p>`;
       return;
     }
     const book = pb.data;
@@ -9644,11 +12673,24 @@ if (typeof document !== 'undefined') {
       const found = searchPhonebook(book, query);
       if (countEl) countEl.textContent = found.total ? L('phonebook_results', { n: D(found.total) }) : '';
       if (!found.total) {
-        box.innerHTML = `<div class="empty-card"><p>${L('phonebook_empty')}</p></div>`;
+        box.innerHTML = emptyCard('phonebook', 'phonebook_empty',
+          { hasQuery: true });
+        bindEmptyAction(box, {
+          'clear-search': () => {
+            pb.query = '';
+            const input = $('phonebook-search');
+            if (input) input.value = '';
+            const clearBtn = $('phonebook-search-clear');
+            if (clearBtn) clearBtn.hidden = true;
+            renderPhonebook();
+          }
+        });
       } else {
         box.innerHTML = '<div class="card-list">' + found.results.map((e) => pbEntryCard(e, true)).join('') + '</div>' +
           (found.total > found.results.length
             ? `<p class="pb-refine">${esc(L('phonebook_refine', { n: D(found.total - found.results.length) }))}</p>` : '');
+        applySearchEntrance(box.querySelector('.card-list'),
+          'phonebook:' + query);
       }
       bindCopyButtons(box);
       return;
@@ -9684,7 +12726,7 @@ if (typeof document !== 'undefined') {
               (g.header ? `<h4 class="pb-group-title">${esc(g.header)}</h4>` : '') +
               '<div class="card-list">' + g.items.map((e) => pbEntryCard(e, false)).join('') + '</div>'
             ).join('')
-          : `<div class="empty-card"><p>${L('phonebook_empty')}</p></div>`);
+          : emptyCard('phonebook', 'phonebook_empty', { compact: true }));
         bindCopyButtons(box);
         return;
       }
@@ -9710,6 +12752,13 @@ if (typeof document !== 'undefined') {
       return;
     }
     if (countEl) countEl.textContent = L('phonebook_total', { n: D(book.total) });
+    if (!book.mains.length) {
+      box.innerHTML = emptyCard('phonebook', 'phonebook_empty', {});
+      bindEmptyAction(box, {
+        retry: () => { pb.error = ''; ensurePhonebookData(true); }
+      });
+      return;
+    }
     box.innerHTML = '<div class="pb-cat-grid">' + book.mains.map((m, i) =>
       `<button type="button" class="card pb-cat-card" data-pb-main="${esc(m.key)}">
         <span class="pb-cat-icon ${PB_GRADS[i % PB_GRADS.length]}">${PB_BOOK_SVG}</span>
@@ -9725,7 +12774,14 @@ if (typeof document !== 'undefined') {
   function pbBack() {
     const pb = state.phonebook;
     const h = (location.hash || '').replace(/^#\/?/, '');
-    if (h.startsWith('phonebook/')) { history.back(); return; }
+    /* In-app drill: browser history steps up exactly one level
+       and restores that level's scroll. Deep link / reload into
+       a drill hash has no in-app parent entry — history.back()
+       would leave the app — so step up manually and replace the
+       hash (no duplicate entry) instead (stage 9). */
+    if (h.startsWith('phonebook/') && drillBackSafe) {
+      history.back(); return;
+    }
     if (pb.exact) pb.exact = false;
     else if (pb.trail.length > 1) pb.trail = pb.trail.slice(0, -1);
     else if (pb.trail.length === 1) {
@@ -9733,7 +12789,21 @@ if (typeof document !== 'undefined') {
       pb.trail = [];
       if (!main || main.rootKeys.length === 1) pb.mainKey = null;
     } else pb.mainKey = null;
+    try { history.replaceState(null, '', '#' + pbHashForState()); } catch (e) {}
+    prevRoutedHash = location.hash;
+    drillBackSafe = false;
+    currentScrollKey = scrollKeyNow();
     renderPhonebook();
+  }
+  /* Gallery category back, same deep-link rule as pbBack. */
+  function galleryBack() {
+    if (drillBackSafe) { history.back(); return; }
+    state.gallery.openCategory = null;
+    try { history.replaceState(null, '', '#/gallery'); } catch (e) {}
+    prevRoutedHash = location.hash;
+    drillBackSafe = false;
+    showView('gallery');
+    renderGallery();
   }
   function readApplicant() {
     try { const a = JSON.parse(localStorage.getItem(APPLICANT_KEY) || 'null'); return a && typeof a === 'object' ? a : {}; }
@@ -9741,7 +12811,7 @@ if (typeof document !== 'undefined') {
   }
   function saveApplicant(fields) {
     const keep = {};
-    ['name', 'rank', 'brush', 'bp', 'rationId', 'company', 'mobile', 'borabor1', 'borabor2', 'borabor3'].forEach((k) => { keep[k] = fields[k] || ''; });
+    Object.assign(keep, sanitizeApplicant(fields));
     /* A per-application বরাবর block (হাজির photo block, or a remote
        template's own borabor) must never overwrite the shared
        applicant borabor other letters use. */
@@ -9761,7 +12831,7 @@ if (typeof document !== 'undefined') {
   function saveAppEdit(id, subject, body) {
     const edits = readAppEdits();
     edits[id] = { subject, body };
-    try { localStorage.setItem(APP_EDITS_KEY, JSON.stringify(edits)); } catch (e) {}
+    try { localStorage.setItem(APP_EDITS_KEY, JSON.stringify(sanitizeAppEdits(edits))); } catch (e) {}
   }
   function clearAppEdit(id) {
     const edits = readAppEdits();
@@ -9795,7 +12865,6 @@ if (typeof document !== 'undefined') {
       wrap.style.display = control.value === f.showWhen.value ? '' : 'none';
     });
   }
-  function syncHazirOtherField() { syncShowWhenFields(); }
   /* ----- AI আবেদন (web v51) -----
      New option beside the five Sheet applications. The user picks a
      type (existing types + সাধারণ আবেদন) or just writes the reason
@@ -9994,6 +13063,9 @@ if (typeof document !== 'undefined') {
   function openApplication(id) {
     const list = getApplicationTemplates();
     if (!list.some((t) => t.id === id)) return;
+    /* Double-tap on the already-open form keeps its edits. */
+    if (state.view === 'abedon-form' &&
+        state.abedon.currentId === id) return;
     state.abedon.currentId = id;
     buildAbedonForm();
     goto('abedon-form');
@@ -10365,7 +13437,7 @@ if (typeof document !== 'undefined') {
   function onWelcomeUpdateTap() {
     if (state.welcomeUpdate.worker) {
       state.welcomeUpdate.worker.postMessage({ type: 'SKIP_WAITING' });
-    } else if (state.control && state.control.update_link) {
+    } else if (state.control && isHttpsUrl(state.control.update_link)) {
       window.open(state.control.update_link, '_blank', 'noopener');
     } else {
       location.reload();
@@ -10419,12 +13491,12 @@ if (typeof document !== 'undefined') {
       $('update-dialog-text').textContent = updateMsg;
       const linkBtn = $('update-link-btn');
       const reloadBtn = $('update-reload-btn');
-      if (c.update_link) { linkBtn.href = c.update_link; linkBtn.hidden = false; reloadBtn.hidden = true; }
+      if (isHttpsUrl(c.update_link)) { linkBtn.href = c.update_link; linkBtn.hidden = false; reloadBtn.hidden = true; }
       else { linkBtn.hidden = true; reloadBtn.hidden = false; }
       const nowBtn = $('update-now');
-      if (c.update_link) { nowBtn.href = c.update_link; nowBtn.hidden = false; } else nowBtn.hidden = true;
+      if (isHttpsUrl(c.update_link)) { nowBtn.href = c.update_link; nowBtn.hidden = false; } else nowBtn.hidden = true;
       const mLink = $('manage-update-link');
-      if (c.update_link) { mLink.href = c.update_link; mLink.hidden = false; } else mLink.hidden = true;
+      if (isHttpsUrl(c.update_link)) { mLink.href = c.update_link; mLink.hidden = false; } else mLink.hidden = true;
       if (forcedUpdate && !applyControl._dialogShown) { openDialog('update-dialog'); applyControl._dialogShown = true; }
     } else {
       closeDialog('update-dialog');
@@ -10456,10 +13528,10 @@ if (typeof document !== 'undefined') {
     state.syncing = true;
     $('sync-btn').classList.add('spinning');
     $('sync-status').textContent = L('syncing');
-    syncApplications(); /* independent: template refresh never blocks data sync */
+    syncApplications(manual); /* independent: template refresh never blocks data sync */
     syncProfilePhotos(); /* profile photos refresh with sync */
-    syncEmergency(); /* independent: emergency-number refresh never blocks data sync */
-    syncTexts(); /* independent: text refresh never blocks data sync */
+    syncEmergency(manual); /* independent: emergency-number refresh never blocks data sync */
+    syncTexts(manual); /* independent: text refresh never blocks data sync */
     try {
       let newControl = state.control;
       if (SheetConfig.CONTROL_CSV_URL) {
@@ -10493,6 +13565,7 @@ if (typeof document !== 'undefined') {
       const newHash = await sha256Hex(membersBody + '\n' + driversBody + '\n' + officersBody);
       const unchanged = shouldSkipSync(state.control.data_version || 0, state.hash, newControl.data_version || 0, newHash);
       state.control = newControl;
+      state.dataReady = true;
       state.lastSyncAt = Date.now();
       if (!unchanged) {
         if (newMembers) { state.data.members = newMembers; applyLocalMembers(); }
@@ -10516,8 +13589,14 @@ if (typeof document !== 'undefined') {
       return unchanged ? 'current' : 'updated';
     } catch (e) {
       $('sync-status').textContent = '';
-      if (manual && !quiet) toast(L('sync_failed'));
-      return 'failed';
+      const kind = classifyError(e,
+        typeof navigator === 'undefined' || navigator.onLine !== false);
+      if (manual && !quiet) {
+        toast(L(errorMessageKey(kind)) +
+          (state.data.members.length
+            ? ' ' + L('empty_cached_note') : ''), 4000);
+      }
+      return 'failed:' + kind;
     } finally {
       state.syncing = false;
       $('sync-btn').classList.remove('spinning');
@@ -10672,7 +13751,7 @@ if (typeof document !== 'undefined') {
       const entry = dialogHistoryStack[i];
       if (!entry.closed && !entry.closing && !$(entry.id).hidden) { closeDialog(entry.id); return true; }
     }
-    const ids = ['lightbox', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'faq-overlay', 'officer-overlay', 'install-guide-overlay', 'share-overlay'];
+    const ids = ['lightbox', 'profile-photo-overlay', 'member-add-overlay', 'update-dialog', 'welcome-overlay', 'dev-overlay', 'feedback-overlay', 'faq-overlay', 'officer-overlay', 'install-guide-overlay', 'share-overlay'];
     for (const id of ids) {
       if (!$(id).hidden) { closeDialog(id); return true; }
     }
@@ -10728,14 +13807,19 @@ if (typeof document !== 'undefined') {
     if (dragResetTimer) { clearTimeout(dragResetTimer); dragResetTimer = 0; }
   }
   function showView(view) {
-    if (view === 'owner' && !isOwnerSession(state.session)) {
+    if (view === 'owner' && state.role === 'MEMBER') {
       /* #/owner for a normal member (or logged out) never opens
-         Owner Control — fall back Home and clean the hash. */
+         the Owner/Admin panel — fall back Home, clean the hash. */
       try { history.replaceState(null, '', '#/home'); } catch (e) {}
       view = 'home';
     }
     if (!VIEWS.includes(view)) view = 'home';
+    /* Stage 8: remember the outgoing route's scroll, then the
+       incoming route restores its own (fresh routes start top). */
+    captureScroll();
+    currentScrollKey = scrollKeyNow();
     const tabs = syncPrimaryTabs();
+    if (tabs.includes(view)) lastPrimaryView = view;
     const prev = state.view;
     const prevIdx = tabs.indexOf(prev);
     const nextIdx = tabs.indexOf(view);
@@ -10793,16 +13877,27 @@ if (typeof document !== 'undefined') {
     $('top-subtitle').textContent = subtitleFor(view);
     $('back-home-btn').hidden = view === 'home';
     updateNavIndicator(view);
-    document.querySelectorAll('.nav-tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === view));
-    window.scrollTo(0, 0);
-    if (view === 'manage') { renderNotifications(); syncNotifications(); }
+    const navTab = navTabForView(view, tabs, lastPrimaryView);
+    document.querySelectorAll('.nav-tab').forEach((t) => t.classList.toggle('active', t.getAttribute('data-view') === navTab));
+    if (view === 'manage') {
+      renderNotifications();
+      /* Return to আপডেট keeps the loaded inbox — no refetch
+         (stage 9). First entry / failed load still syncs; the
+         60s interval and inbox-open refresh keep it current. */
+      if (!state.notifications.loaded) syncNotifications();
+    }
     if (view === 'owner') {
-      /* Owner tab tap lands straight on the Owner Control tile grid. */
-      showOwnerView('menu', { scroll: false });
+      /* Owner tab tap lands straight on the Owner Control tile
+         grid; returning via Back/Forward keeps the open panel. */
+      if (prev !== 'owner') showOwnerView('menu', { scroll: false });
       renderOwnerControl();
     }
-    if (view === 'dialer') { renderDialer(); ensurePhonebookData(); }
+    if (view === 'dialer') {
+      if (prev !== 'dialer') renderDialer();
+      ensurePhonebookData();
+    }
     if (view === 'abedon') renderAbedonList();
+    if (view === 'law') { renderLaw(); syncLawData(); }
     if (view === 'abedon-form') ensureAbedonForm();
     if (view === 'phonebook') {
       if (prev !== 'phonebook') {
@@ -10815,10 +13910,459 @@ if (typeof document !== 'undefined') {
       ensurePhonebookData();
       syncEmergency();
     }
+    /* Stage 8: returning to a route restores its scroll;
+       a fresh route has none saved and starts at the top. */
+    restoreSavedScroll();
+    scheduleSaveSavedUi();
   }
+
+  /* ---------------- Law শিখুন (web v64) ----------------
+     Public section for every member. All headings/lessons/MCQs
+     come from the Sheet law_* tabs; cached for offline reading,
+     bundled category fallback so the screen never blanks. */
+  const LAW_ICONS = {
+    scale: 'M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z',
+    list: 'M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z',
+    book: 'M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z',
+    exam: 'M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm-2 14l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z',
+    target: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 8c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
+    history: 'M13 3a9 9 0 0 0-9 9H1l4 4 4-4H5a8 8 0 1 1 8 8 8 8 0 0 1-8-8H3a10 10 0 1 0 10-10zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z',
+    definition: 'M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z',
+    difference: 'M9.01 14H2v2h7.01v3L13 15l-3.99-4v3zm5.98-1v-3H22V8h-7.01V5L11 9l3.99 4z',
+    problem: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.57 4 3.5c0 .88-.35 1.68-.93 2.25z',
+    gavel: 'M1 21h12v2H1v-2zM5.24 8.07l2.83-2.83 7.07 7.07-2.83 2.83-7.07-7.07zM12.32 1l2.83 2.83-2.12 2.12-2.83-2.83L12.32 1zM3.83 9.49l2.83-2.83 7.07 7.07-2.83 2.83-7.07-7.07zM16.73 8.24l1.41-1.41 4.24 4.24-1.41 1.41-4.24-4.24zM21.54 13.88l-2.83 2.83-7.07-7.07 2.83-2.83 7.07 7.07z',
+    shield: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z',
+    evidence: 'M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
+    duty: 'M12 2l2.4 2.4 3.4-.5 1 3.3 3 1.8-1.4 3.1 1.4 3.1-3 1.8-1 3.3-3.4-.5L12 22l-2.4-2.4-3.4.5-1-3.3-3-1.8L3.6 12 2.2 8.9l3-1.8 1-3.3 3.4.5L12 2z',
+    power: 'M7 2v11h3v9l7-12h-4l4-8z',
+    procedure: 'M3 3h6v6H3V3zm12 0h6v6h-6V3zM9 15h6v6H9v-6zM6 9v3h12V9h-2v1H8V9H6zm5 3v3h2v-3h-2z',
+    search: 'M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z',
+    star: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+    bank: 'M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm4 3H4V5h2v2zm-4 7h20v-4H2v4zm2-1h2v2H4v-2z',
+    wrong: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z',
+    unknown: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.57 4 3.5c0 .88-.35 1.68-.93 2.25z',
+    advice: 'M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z',
+    info: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-8h-2v6h2V9z',
+    /* aliases matching the Sheet icon keys */
+    question: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.57 4 3.5c0 .88-.35 1.68-.93 2.25z',
+    check: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z',
+    timer: 'M15 1H9v2h6V1zm-4 13h2V8h-2v6zm8.03-6.61l1.42-1.42c-1.84-1.49-4.16-2.38-6.45-2.45V4h-2v1.52c-4.74.34-8.5 4.29-8.5 9.11C3.5 19.7 7.55 23.75 12.5 23.75s9-4.05 9-9.12c0-2.45-.97-4.67-2.47-6.24zM12.5 21.75c-3.94 0-7-3.06-7-7.12 0-3.94 3.06-7.13 7-7.13s7 3.19 7 7.13c0 4.06-3.06 7.12-7 7.12z',
+    swap: 'M9.01 14H2v2h7.01v3L13 15l-3.99-4v3zm5.98-1v-3H22V8h-7.01V5L11 9l3.99 4z',
+    alert: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
+    eye: 'M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
+    layers: 'M11.99 18.54l-7.37-5.73L3 14.07l9 7 9-7-1.63-1.27-7.38 5.74zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27L12 16z',
+    hand: 'M23 5.5V20c0 2.2-1.8 4-4 4h-7.3c-1.08 0-2.1-.43-2.85-1.19L1 14.83V12.5L6.5 18V4c0-.83.67-1.5 1.5-1.5S9.5 3.17 9.5 4v7.5h1V2.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5V11h1V3.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5V11h1V5.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5z',
+    gear: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94L14.4 2.81c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
+    cross: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z',
+    chat: 'M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z'
+  };
+  const LAW_GRADS = ['grad-indigo', 'grad-emerald', 'grad-amber',
+    'grad-purple', 'grad-cyan', 'grad-gold', 'grad-red'];
+  function lawIconSvg(key, size) {
+    const d = LAW_ICONS[key] || LAW_ICONS.book;
+    return '<svg viewBox="0 0 24 24" width="' + (size || 22) +
+      '" height="' + (size || 22) + '" fill="currentColor" aria-hidden="true">' +
+      '<path d="' + d + '"/></svg>';
+  }
+  function lawData() {
+    if (!state.law.data) {
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem(LAW_CACHE_KEY) || 'null'); } catch (e) {}
+      if (cached && Array.isArray(cached.categories) && cached.categories.length) {
+        state.law.data = cached;
+      } else {
+        state.law.data = { meta: LAW_FALLBACK_META,
+          categories: LAW_FALLBACK_CATEGORIES, lessons: [], mcqs: [] };
+      }
+      try {
+        state.law.history = normalizeLawHistory(
+          JSON.parse(localStorage.getItem(LAW_HISTORY_KEY) || 'null'));
+        const unk = JSON.parse(localStorage.getItem(LAW_UNKNOWN_KEY) || '[]');
+        state.law.unknown = Array.isArray(unk) ? unk.map(String) : [];
+      } catch (e) {}
+    }
+    return state.law.data;
+  }
+  function lawMeta() {
+    const m = (lawData().meta || {});
+    return {
+      home: m.home || LAW_FALLBACK_META.home,
+      disclaimer: m.disclaimer || LAW_FALLBACK_META.disclaimer
+    };
+  }
+  function lawTitle(row) {
+    if (!row) return '';
+    return state.lang === 'en'
+      ? (row.titleEn || row.titleBn || '')
+      : (row.titleBn || row.titleEn || '');
+  }
+  function lawSubtitle(row) {
+    if (!row) return '';
+    return state.lang === 'en'
+      ? (row.subtitleEn || row.subtitleBn || '')
+      : (row.subtitleBn || row.subtitleEn || '');
+  }
+  function applyLawHomeTile() {
+    const t = $('law-tile-title'); const sub = $('law-tile-sub');
+    if (!t || !sub) return;
+    const home = lawMeta().home;
+    t.textContent = lawTitle(home) || 'Law শিখুন';
+    sub.textContent = lawSubtitle(home);
+  }
+  function syncLawData(force) {
+    if (!sideSyncDue('law', force)) return Promise.resolve();
+    return inFlight.run('law', () => syncLawDataOnce());
+  }
+  async function syncLawDataOnce() {
+    if (!SheetConfig.LAW_CATEGORIES_CSV_URL) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    try {
+      const [catCsv, lesCsv, mcqCsv] = await Promise.all([
+        fetchText(SheetConfig.LAW_CATEGORIES_CSV_URL),
+        fetchText(SheetConfig.LAW_LESSONS_CSV_URL),
+        fetchText(SheetConfig.LAW_MCQ_CSV_URL)
+      ]);
+      const cat = rowsToObjects(parseCSV(catCsv));
+      const les = rowsToObjects(parseCSV(lesCsv));
+      const mcq = rowsToObjects(parseCSV(mcqCsv));
+      if (!hasHeaders(cat.headers, ['id', 'kind', 'title_bn'])) return;
+      const mapped = mapLawCategories(cat.objects);
+      if (!mapped.categories.length) return;
+      const data = {
+        meta: {
+          home: mapped.meta.home || LAW_FALLBACK_META.home,
+          disclaimer: mapped.meta.disclaimer || LAW_FALLBACK_META.disclaimer
+        },
+        categories: mapped.categories,
+        lessons: hasHeaders(les.headers, ['id', 'category_id'])
+          ? mapLawLessons(les.objects) : [],
+        mcqs: hasHeaders(mcq.headers, ['id', 'question_bn'])
+          ? mapLawMcq(mcq.objects) : []
+      };
+      state.law.data = data;
+      markSideSync('law');
+      try { localStorage.setItem(LAW_CACHE_KEY, JSON.stringify(data)); } catch (e) {}
+      applyLawHomeTile();
+      if (state.view === 'law') renderLaw();
+    } catch (e) { /* keep cache/fallback law data */ }
+  }
+  function lawSaveHistory() {
+    try { localStorage.setItem(LAW_HISTORY_KEY, JSON.stringify(state.law.history)); } catch (e) {}
+  }
+  function lawSaveUnknown() {
+    try { localStorage.setItem(LAW_UNKNOWN_KEY, JSON.stringify(state.law.unknown)); } catch (e) {}
+  }
+  function lawCountLabel(cat) {
+    const data = lawData();
+    const n = lawCategoryCount(cat, data.lessons, data.mcqs,
+      state.law.history, state.law.unknown);
+    const key = cat.kind === 'lessons' ? 'law_lessons_count' : 'law_questions_count';
+    return L(key).replace('{n}', fmtDigits(n, state.lang));
+  }
+  function lawDisclaimerHtml() {
+    const d = lawMeta().disclaimer;
+    const text = lawTitle(d);
+    return text ? '<div class="law-disclaimer">' + lawIconSvg('info', 16) +
+      '<p>' + esc(text) + '</p></div>' : '';
+  }
+  function lawRefHtml(reference, sourceLabel, sourceUrl) {
+    if (!reference && !sourceUrl) return '';
+    let html = '<div class="law-ref">';
+    if (reference) html += '<span><strong>' + esc(L('law_reference')) +
+      ':</strong> ' + esc(reference) + '</span>';
+    if (sourceUrl) html += '<a href="' + esc(sourceUrl) +
+      '" target="_blank" rel="noopener">' +
+      esc(sourceLabel || L('law_source')) + '</a>';
+    return html + '</div>';
+  }
+  function lawLessonCardHtml(lesson) {
+    return '<button type="button" class="law-row" data-law-lesson="' +
+      esc(lesson.id) + '"><span class="law-row-main"><span class="law-row-title">' +
+      esc(lawTitle(lesson)) + '</span>' +
+      (lesson.reference ? '<span class="law-row-sub">' + esc(lesson.reference) + '</span>' : '') +
+      '</span><span class="law-row-chev" aria-hidden="true">›</span></button>';
+  }
+  function lawMcqCardHtml(m, opts) {
+    const o = opts || {};
+    const revealed = Boolean(o.revealed);
+    const unknown = state.law.unknown.includes(m.id);
+    let html = '<div class="law-card"><p class="law-q">' + esc(m.questionBn) + '</p>';
+    html += '<div class="law-options">' + m.options.map((opt, i) => {
+      let cls = 'law-option';
+      if (revealed && i === m.answerIndex) cls += ' correct';
+      return '<div class="' + cls + '"><span class="law-opt-mark">' +
+        esc(fmtDigits(i + 1, state.lang)) + '</span><span>' + esc(opt) + '</span></div>';
+    }).join('') + '</div>';
+    if (revealed) {
+      html += '<p class="law-answer-line"><strong>' + esc(L('law_correct_answer')) +
+        ':</strong> ' + esc(m.options[m.answerIndex] || '') + '</p>';
+      if (m.explanationBn) html += '<p class="law-explain"><strong>' +
+        esc(L('law_explanation')) + ':</strong> ' + esc(m.explanationBn) + '</p>';
+      html += lawRefHtml(m.reference, '', '');
+    }
+    html += '<div class="law-card-actions">' +
+      '<button type="button" class="law-chip-btn" data-law-reveal="' + esc(m.id) + '">' +
+      esc(revealed ? L('law_hide_answer') : L('law_show_answer')) + '</button>' +
+      '<button type="button" class="law-chip-btn' + (unknown ? ' on' : '') +
+      '" data-law-unknown="' + esc(m.id) + '">' +
+      esc(unknown ? L('law_unknown_marked') : L('law_unknown_mark')) + '</button></div>';
+    return html + '</div>';
+  }
+  function renderLaw() {
+    const body = $('law-body');
+    if (!body) return;
+    const data = lawData();
+    const meta = lawMeta();
+    const titleEl = $('law-hero-title');
+    const subEl = $('law-hero-sub');
+    if (titleEl) titleEl.textContent = lawTitle(meta.home) || L('sub_law');
+    if (subEl) subEl.textContent = lawSubtitle(meta.home);
+    applyLawHomeTile();
+    const searchInput = $('law-search');
+    if (searchInput && searchInput.value !== state.law.query) {
+      searchInput.value = state.law.query;
+    }
+    const clearBtn = $('law-search-clear');
+    if (clearBtn) clearBtn.hidden = !state.law.query;
+    if (state.law.query && state.law.screen === 'home') {
+      const found = searchLaw(state.law.query, data.categories, data.lessons, data.mcqs);
+      let html = '<h3 class="law-section-title">' + esc(L('law_search_results')) + '</h3>';
+      if (!found.categories.length && !found.lessons.length && !found.mcqs.length) {
+        html += '<div class="law-empty">' + esc(L('law_no_result')) + '</div>';
+      }
+      html += found.categories.map((c) => lawCategoryTileHtml(c)).join('');
+      if (found.lessons.length) {
+        html += '<div class="law-list">' + found.lessons.map(lawLessonCardHtml).join('') + '</div>';
+      }
+      html += found.mcqs.map((m) =>
+        lawMcqCardHtml(m, { revealed: Boolean(state.law.revealed[m.id]) })).join('');
+      body.innerHTML = html;
+      return;
+    }
+    if (state.law.screen === 'lesson') { body.innerHTML = lawLessonHtml(); return; }
+    if (state.law.screen === 'category') { body.innerHTML = lawCategoryHtml(); return; }
+    body.innerHTML = '<div class="law-grid">' +
+      data.categories.map((c) => lawCategoryTileHtml(c)).join('') + '</div>' +
+      lawDisclaimerHtml();
+  }
+  function lawCategoryTileHtml(cat) {
+    const idx = Math.max(0, (cat.sort || 1) - 1) % LAW_GRADS.length;
+    const sub = lawSubtitle(cat) || lawCountLabel(cat);
+    return '<button type="button" class="law-tile" data-law-cat="' + esc(cat.id) + '">' +
+      '<span class="law-tile-icon ' + LAW_GRADS[idx] + '">' + lawIconSvg(cat.icon, 22) + '</span>' +
+      '<span class="law-tile-title">' + esc(lawTitle(cat)) + '</span>' +
+      '<span class="law-tile-sub">' + esc(sub) + '</span></button>';
+  }
+  function lawCategoryById(id) {
+    return lawData().categories.find((c) => c.id === id) || null;
+  }
+  function lawCategoryHtml() {
+    const data = lawData();
+    const cat = lawCategoryById(state.law.catId);
+    if (!cat) return '<div class="law-empty">' + esc(L('law_empty')) + '</div>' +
+      lawBackHtml();
+    let html = lawBackHtml() +
+      '<div class="law-cat-head"><span class="law-tile-icon ' +
+      LAW_GRADS[Math.max(0, (cat.sort || 1) - 1) % LAW_GRADS.length] + '">' +
+      lawIconSvg(cat.icon, 22) + '</span><div><h3>' + esc(lawTitle(cat)) +
+      '</h3><p>' + esc(lawSubtitle(cat) || lawCountLabel(cat)) + '</p></div></div>';
+    if (cat.kind === 'lessons') {
+      const lessons = lawLessonsFor(cat.id, data.lessons);
+      html += lessons.length
+        ? '<div class="law-list">' + lessons.map(lawLessonCardHtml).join('') + '</div>'
+        : '<div class="law-empty">' + esc(L('law_empty')) + '</div>';
+      return html + lawDisclaimerHtml();
+    }
+    if (cat.kind === 'quiz') return html + lawQuizHtml(cat);
+    const mcqs = lawMcqFor(cat, data.mcqs, state.law.history, state.law.unknown);
+    if (!mcqs.length) {
+      const key = cat.kind === 'history_wrong' ? 'law_empty_wrong'
+        : cat.kind === 'history_unknown' ? 'law_empty_unknown' : 'law_empty';
+      return html + '<div class="law-empty">' + esc(L(key)) + '</div>' +
+        lawDisclaimerHtml();
+    }
+    return html + mcqs.map((m) =>
+      lawMcqCardHtml(m, { revealed: Boolean(state.law.revealed[m.id]) })).join('') +
+      lawDisclaimerHtml();
+  }
+  function lawBackHtml() {
+    return '<button type="button" class="law-back" data-law-back="1">' +
+      esc(L('law_all_categories')) + '</button>';
+  }
+  function lawLessonHtml() {
+    const lesson = lawData().lessons.find((l) => l.id === state.law.lessonId);
+    if (!lesson) return lawBackHtml() +
+      '<div class="law-empty">' + esc(L('law_empty')) + '</div>';
+    const section = (labelKey, text) => text
+      ? '<div class="law-lesson-sec"><h4>' + esc(L(labelKey)) + '</h4>' +
+        String(text).split('\n').filter(Boolean)
+          .map((line) => '<p>' + esc(line) + '</p>').join('') + '</div>'
+      : '';
+    return '<button type="button" class="law-back" data-law-back-cat="' +
+      esc(lesson.categoryId) + '">' + esc(L('law_back')) + '</button>' +
+      '<article class="law-card law-lesson"><h3>' + esc(lawTitle(lesson)) + '</h3>' +
+      section('law_simple', lesson.simpleBn) +
+      section('law_main', lesson.mainBn) +
+      section('law_example', lesson.exampleBn) +
+      (lesson.rememberBn
+        ? '<div class="law-remember"><h4>' + esc(L('law_remember')) + '</h4><p>' +
+          esc(lesson.rememberBn) + '</p></div>' : '') +
+      lawRefHtml(lesson.reference, lesson.sourceLabel, lesson.sourceUrl) +
+      '</article>' + lawDisclaimerHtml();
+  }
+  function lawQuizHtml(cat) {
+    const data = lawData();
+    if (!state.law.quiz || state.law.quiz.catId !== cat.id) {
+      const pool = lawMcqFor(cat, data.mcqs, state.law.history, state.law.unknown);
+      const picked = lawShuffle(pool).slice(0, lawQuizLimit(cat.id));
+      state.law.quiz = { catId: cat.id, ids: picked.map((m) => m.id),
+        answers: {}, submitted: false, result: null };
+    }
+    const quiz = state.law.quiz;
+    const byId = {};
+    data.mcqs.forEach((m) => { byId[m.id] = m; });
+    const mcqs = quiz.ids.map((id) => byId[id]).filter(Boolean);
+    if (!mcqs.length) {
+      return '<div class="law-empty">' + esc(L('law_empty')) + '</div>' +
+        lawDisclaimerHtml();
+    }
+    let html = '<p class="law-quiz-hint">' + esc(L('law_quiz_hint')) + ' · ' +
+      esc(L('law_questions_count').replace('{n}', fmtDigits(mcqs.length, state.lang))) + '</p>';
+    if (quiz.submitted && quiz.result) {
+      html += '<div class="law-result"><h4>' + esc(L('law_result')) + '</h4><p>' +
+        esc(L('law_score')
+          .replace('{c}', fmtDigits(quiz.result.correct, state.lang))
+          .replace('{t}', fmtDigits(quiz.result.total, state.lang))
+          .replace('{p}', fmtDigits(quiz.result.percent, state.lang))) +
+        '</p><button type="button" class="law-chip-btn" data-law-retry="1">' +
+        esc(L('law_retry')) + '</button></div>';
+    }
+    html += mcqs.map((m, qi) => {
+      const picked = quiz.answers[m.id];
+      const unknown = state.law.unknown.includes(m.id);
+      let card = '<div class="law-card"><p class="law-q">' +
+        esc(fmtDigits(qi + 1, state.lang)) + '. ' + esc(m.questionBn) + '</p>' +
+        '<div class="law-options">' + m.options.map((opt, i) => {
+          let cls = 'law-option law-option-btn';
+          if (picked === i) cls += ' picked';
+          if (quiz.submitted && i === m.answerIndex) cls += ' correct';
+          if (quiz.submitted && picked === i && i !== m.answerIndex) cls += ' wrong';
+          return '<button type="button" class="' + cls + '" data-law-opt="' +
+            esc(m.id) + '" data-law-idx="' + i + '"' +
+            (quiz.submitted ? ' disabled' : '') + '>' +
+            '<span class="law-opt-mark">' + esc(fmtDigits(i + 1, state.lang)) +
+            '</span><span>' + esc(opt) + '</span></button>';
+        }).join('') + '</div>';
+      if (quiz.submitted) {
+        if (picked == null) card += '<p class="law-answer-line">' +
+          esc(L('law_not_answered')) + '</p>';
+        card += '<p class="law-answer-line"><strong>' + esc(L('law_correct_answer')) +
+          ':</strong> ' + esc(m.options[m.answerIndex] || '') + '</p>';
+        if (m.explanationBn) card += '<p class="law-explain"><strong>' +
+          esc(L('law_explanation')) + ':</strong> ' + esc(m.explanationBn) + '</p>';
+        card += lawRefHtml(m.reference, '', '');
+      }
+      card += '<div class="law-card-actions">' +
+        '<button type="button" class="law-chip-btn' + (unknown ? ' on' : '') +
+        '" data-law-unknown="' + esc(m.id) + '">' +
+        esc(unknown ? L('law_unknown_marked') : L('law_unknown_mark')) +
+        '</button></div></div>';
+      return card;
+    }).join('');
+    if (!quiz.submitted) {
+      html += '<button type="button" class="gradient-btn grad-indigo law-submit" ' +
+        'data-law-submit="1">' + esc(L('law_submit')) + '</button>';
+    }
+    return html + lawDisclaimerHtml();
+  }
+  function lawSubmitQuiz() {
+    const quiz = state.law.quiz;
+    if (!quiz || quiz.submitted) return;
+    const byId = {};
+    lawData().mcqs.forEach((m) => { byId[m.id] = m; });
+    const mcqs = quiz.ids.map((id) => byId[id]).filter(Boolean);
+    quiz.result = lawScore(quiz.answers, mcqs);
+    quiz.submitted = true;
+    mcqs.forEach((m) => {
+      state.law.history = recordLawResult(state.law.history, m.id,
+        quiz.answers[m.id] === m.answerIndex);
+    });
+    lawSaveHistory();
+    renderLaw();
+    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+  }
+  function bindLaw() {
+    const body = $('law-body');
+    if (body) body.addEventListener('click', (ev) => {
+      const el = ev.target.closest(
+        '[data-law-cat],[data-law-lesson],[data-law-back],[data-law-back-cat],' +
+        '[data-law-reveal],[data-law-unknown],[data-law-opt],[data-law-submit],[data-law-retry]');
+      if (!el) return;
+      if (el.hasAttribute('data-law-cat')) {
+        state.law.query = '';
+        setHash('#/law/' + encodeURIComponent(el.getAttribute('data-law-cat')));
+      } else if (el.hasAttribute('data-law-lesson')) {
+        setHash('#/law/lesson/' + encodeURIComponent(el.getAttribute('data-law-lesson')));
+      } else if (el.hasAttribute('data-law-back')) {
+        setHash('#/law');
+      } else if (el.hasAttribute('data-law-back-cat')) {
+        setHash('#/law/' + encodeURIComponent(el.getAttribute('data-law-back-cat')));
+      } else if (el.hasAttribute('data-law-reveal')) {
+        const id = el.getAttribute('data-law-reveal');
+        state.law.revealed[id] = !state.law.revealed[id];
+        renderLaw();
+      } else if (el.hasAttribute('data-law-unknown')) {
+        state.law.unknown = toggleLawUnknown(state.law.unknown,
+          el.getAttribute('data-law-unknown'));
+        lawSaveUnknown();
+        renderLaw();
+      } else if (el.hasAttribute('data-law-opt')) {
+        if (state.law.quiz && !state.law.quiz.submitted) {
+          state.law.quiz.answers[el.getAttribute('data-law-opt')] =
+            Number(el.getAttribute('data-law-idx'));
+          renderLaw();
+        }
+      } else if (el.hasAttribute('data-law-submit')) {
+        lawSubmitQuiz();
+      } else if (el.hasAttribute('data-law-retry')) {
+        state.law.quiz = null;
+        renderLaw();
+      }
+    });
+    const input = $('law-search');
+    if (input) input.addEventListener('input', () => {
+      state.law.query = input.value;
+      if (state.law.screen !== 'home') {
+        state.law.screen = 'home';
+        try { history.replaceState(null, '', '#/law'); } catch (e) {}
+      }
+      renderLaw();
+      const again = $('law-search');
+      if (again && document.activeElement !== again) again.focus();
+    });
+    const clear = $('law-search-clear');
+    if (clear) clear.addEventListener('click', () => {
+      state.law.query = '';
+      renderLaw();
+    });
+  }
+
+  /* Routed-hash tracking for drill back safety (stage 9). */
+  let prevRoutedHash = null;
+  let drillBackSafe = false;
   function routeFromHash() {
     const h = (location.hash || '').replace(/^#\/?/, '');
     const pb = state.phonebook;
+    drillBackSafe = drillBackIsSafe(prevRoutedHash, location.hash);
+    prevRoutedHash = location.hash || '#/home';
+    if (!h) {
+      /* No hash: land on Home without adding a history entry, so
+         hash, view, nav state and scroll key all agree. */
+      try { history.replaceState(null, '', '#/home'); } catch (e) {}
+      prevRoutedHash = '#/home';
+      showView('home');
+      return;
+    }
     if (h === 'emergency/unit' || h === 'phonebook/unit' || h === 'phonebook/path') {
       showView('phonebook'); return;
     }
@@ -10868,11 +14412,52 @@ if (typeof document !== 'undefined') {
       showView('phonebook');
       return;
     }
-    if (h === 'gallery/category') { showView('gallery'); renderGallery(); return; }
+    const galCat = parseGalleryCategoryHash(location.hash);
+    if (galCat) {
+      /* Encoded category restores exactly (Forward/deep link);
+         the legacy bare hash keeps the current/saved category. */
+      if (galCat.category) state.gallery.openCategory = galCat.category;
+      showView('gallery'); renderGallery(); return;
+    }
     if (h === 'gallery') { if (state.gallery.openCategory) state.gallery.openCategory = null; showView('gallery'); renderGallery(); return; }
-    showView(h || 'home');
+    if (h === 'law' || h.startsWith('law/')) {
+      const parts = h.split('/');
+      if (parts[1] === 'lesson' && parts[2]) {
+        state.law.screen = 'lesson';
+        try { state.law.lessonId = decodeURIComponent(parts[2]); }
+        catch (e) { state.law.lessonId = parts[2]; }
+      } else if (parts[1]) {
+        state.law.screen = 'category';
+        try { state.law.catId = decodeURIComponent(parts[1]); }
+        catch (e) { state.law.catId = parts[1]; }
+        state.law.quiz = null; state.law.revealed = {};
+      } else {
+        state.law.screen = 'home'; state.law.catId = null;
+        state.law.lessonId = null; state.law.quiz = null;
+      }
+      showView('law'); return;
+    }
+    if (!VIEWS.includes(h)) {
+      /* Unknown hash: Home, with the hash cleaned in place — no
+         duplicate entry, no view/hash mismatch. */
+      try { history.replaceState(null, '', '#/home'); } catch (e) {}
+      prevRoutedHash = '#/home';
+      showView('home');
+      return;
+    }
+    showView(h);
   }
-  function goto(view) { location.hash = '/' + view; }
+  /* Same-hash guard (stage 9): tapping the current view/tab/tile
+     again adds no duplicate history entry and triggers no reload.
+     A drill hash ('#/phonebook/node/…') differs from its tab hash
+     ('#/phonebook'), so tab taps still reset the drill as before. */
+  function setHash(hash) {
+    const target = hash.startsWith('#') ? hash : '#' + hash;
+    if (location.hash === target) return false;
+    location.hash = target;
+    return true;
+  }
+  function goto(view) { return setHash('#/' + view); }
   /* ----- swipe navigation (Android pager feel) ----- */
   const SWIPE_MIN = 55;
   let swipeState = null;
@@ -10882,7 +14467,7 @@ if (typeof document !== 'undefined') {
     return !!t.closest('input, textarea, select, [data-key], .keypad, .dialpad-panel, .filter-row, .chips, .shift-chips, .recent-wrap, [data-no-swipe]');
   }
   function anyOverlayOpen() {
-    return ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog', 'install-guide-overlay', 'share-overlay'].some((id) => !$(id).hidden)
+    return ['officer-overlay', 'faq-overlay', 'dev-overlay', 'feedback-overlay', 'welcome-overlay', 'update-dialog', 'install-guide-overlay', 'share-overlay', 'profile-photo-overlay', 'member-add-overlay'].some((id) => !$(id).hidden)
       || !$('lightbox').hidden || !$('maintenance-overlay').hidden;
   }
   function activeViewEl() { return $('view-' + state.view); }
@@ -11144,6 +14729,8 @@ if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', (e) => {
       const btn = e.target.closest && e.target.closest('button');
       if (!btn || btn.disabled || btn.closest('#keypad')) return;
+      touchHaptic();
+      if (reducedMotion()) return;
       const rect = btn.getBoundingClientRect();
       const ripple = document.createElement('span');
       ripple.className = 'btn-ripple';
@@ -11157,7 +14744,7 @@ if (typeof document !== 'undefined') {
     document.querySelectorAll('.nav-tab').forEach((t) => {
       t.addEventListener('click', () => {
         const icon = t.querySelector('svg');
-        if (icon) {
+        if (icon && !reducedMotion()) {
           icon.classList.remove('tab-bounce');
           void icon.getBoundingClientRect();
           icon.classList.add('tab-bounce');
@@ -11175,11 +14762,13 @@ if (typeof document !== 'undefined') {
     document.querySelectorAll('[data-goto]').forEach((el) => {
       el.addEventListener('click', () => goto(el.getAttribute('data-goto')));
     });
+    bindLaw();
+    applyLawHomeTile();
     window.addEventListener('hashchange', routeFromHash);
     $('back-home-btn').addEventListener('click', () => {
       if (state.view === 'phonebook' &&
           (state.emergency.openUnit || state.phonebook.mainKey)) { pbBack(); return; }
-      if (state.view === 'gallery' && state.gallery.openCategory) { history.back(); return; }
+      if (state.view === 'gallery' && state.gallery.openCategory) { galleryBack(); return; }
       goto(state.view === 'abedon-form' ? 'abedon' : 'home');
     });
     $('abedon-fields').addEventListener('input', onAbedonFieldsInput);
@@ -11219,7 +14808,7 @@ if (typeof document !== 'undefined') {
         /* One root group: open it directly (its sub-options, or its
            numbers when it is a leaf). Several roots: list them first. */
         pb.trail = main && main.rootKeys.length === 1 ? [main.rootKeys[0]] : [];
-        location.hash = pbHashForState();
+        setHash(pbHashForState());
         renderPhonebook();
         window.scrollTo(0, 0);
         return;
@@ -11227,7 +14816,7 @@ if (typeof document !== 'undefined') {
       const exactBtn = ev.target.closest('[data-pb-exact]');
       if (exactBtn) {
         pb.exact = true;
-        location.hash = pbHashForState();
+        setHash(pbHashForState());
         renderPhonebook();
         window.scrollTo(0, 0);
         return;
@@ -11240,7 +14829,7 @@ if (typeof document !== 'undefined') {
         if (node.parentKey !== parentKey) return;
         pb.trail = pb.trail.concat(node.key);
         pb.exact = false;
-        location.hash = pbHashForState();
+        setHash(pbHashForState());
         renderPhonebook();
         window.scrollTo(0, 0);
       }
@@ -11461,8 +15050,21 @@ if (typeof document !== 'undefined') {
         btn.classList.toggle('open', willOpen);
       });
     });
-    ['officer-overlay', 'faq-overlay', 'dev-overlay', 'welcome-overlay', 'update-dialog', 'install-guide-overlay'].forEach((id) => {
+    ['officer-overlay', 'faq-overlay', 'dev-overlay', 'feedback-overlay', 'welcome-overlay', 'update-dialog', 'install-guide-overlay'].forEach((id) => {
       $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeDialog(id); });
+    });
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-profile-expand]');
+      if (btn) { openProfilePhoto(btn); return; }
+      const overlay = $('profile-photo-overlay');
+      if (overlay && !overlay.hidden &&
+          (e.target === overlay || e.target.id === 'profile-photo-close' ||
+           e.target.closest && e.target.closest('#profile-photo-close'))) {
+        closeProfilePhoto();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeProfilePhoto();
     });
     $('lightbox-close').addEventListener('click', closeLightbox);
     $('lightbox').addEventListener('click', (e) => { if (e.target === $('lightbox')) closeLightbox(); });
@@ -11499,6 +15101,21 @@ if (typeof document !== 'undefined') {
     });
     $('notif-send-btn').addEventListener('click', sendNotification);
     $('dev-message-send').addEventListener('click', sendDevMessage);
+    $('tile-feedback').addEventListener('click', openFeedback);
+    $('feedback-submit').addEventListener('click', submitFeedback);
+    $('feedback-cancel').addEventListener('click', () => closeDialog('feedback-overlay'));
+    $('feedback-close').addEventListener('click', () => closeDialog('feedback-overlay'));
+    $('feedback-new').addEventListener('click', feedbackResetDraft);
+    $('feedback-screenshot-add').addEventListener('click', () => $('feedback-screenshot-file').click());
+    $('feedback-screenshot-file').addEventListener('change', (e) => {
+      onFeedbackScreenshotChosen(e.target.files && e.target.files[0]);
+      e.target.value = '';
+    });
+    $('feedback-screenshot-remove').addEventListener('click', () => {
+      feedbackDraft.screenshotBase64 = '';
+      renderFeedbackScreenshot();
+    });
+    $('owner-feedback-refresh').addEventListener('click', loadOwnerFeedback);
     /* Owner Control (buttons re-check isOwnerSession in handlers) */
     document.querySelectorAll('[data-owner-panel]').forEach((panel) => {
       const back = document.createElement('button');
@@ -11518,6 +15135,8 @@ if (typeof document !== 'undefined') {
     });
     $('owner-stats-refresh').addEventListener('click', () => { loadAdminLogins(); renderOwnerControl(); });
     $('owner-member-search').addEventListener('input', renderOwnerMemberResults);
+    $('owner-admin-search').addEventListener('input', renderAdminCandidates);
+    $('owner-audit-refresh').addEventListener('click', loadAudit);
     $('owner-member-new').addEventListener('click', () => fillOwnerMemberForm(null));
     $('owner-member-save').addEventListener('click', ownerMemberSave);
     $('member-add-fab').addEventListener('click', () => openDialog('member-add-overlay'));
@@ -11571,15 +15190,53 @@ if (typeof document !== 'undefined') {
     document.querySelectorAll('[data-theme-choice]').forEach((b) => {
       b.addEventListener('click', () => setTheme(b.getAttribute('data-theme-choice')));
     });
+    document.querySelectorAll('[data-motion-choice]').forEach((b) => {
+      b.addEventListener('click', () =>
+        setReducedMotion(b.getAttribute('data-motion-choice') === 'on'));
+    });
+    document.querySelectorAll('[data-haptic-choice]').forEach((b) => {
+      b.addEventListener('click', () =>
+        setHaptic(b.getAttribute('data-haptic-choice') === 'on'));
+    });
     $('update-reload-btn').addEventListener('click', () => location.reload());
     const setNet = () => {
       const on = navigator.onLine !== false;
       $('net-indicator').classList.toggle('offline', !on);
       $('net-label').textContent = on ? L('online') : L('offline');
+      renderOfflineBanner();
+      return on;
     };
-    window.addEventListener('online', () => { setNet(); syncNow(false); });
-    window.addEventListener('offline', setNet);
-    setNet();
+    /* Reconnect auto-sync (stage 6): debounced, throttled and
+       de-duplicated by the pure OfflineSync rules; a flap back
+       offline cancels the pending sync. Manual Sync always
+       forces and is never blocked by this throttle. */
+    window.addEventListener('online', () => {
+      setNet();
+      const token = reconnectDebouncer.onConnectivity(true);
+      if (token == null) return;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => {
+        if (!reconnectDebouncer.shouldFire(token, navigator.onLine !== false)) return;
+        const now = Date.now();
+        const decision = offlineReconnectDecision({
+          online: navigator.onLine !== false,
+          isSyncing: state.syncing,
+          now, lastReconnectSyncAt, lastSyncAt: state.lastSyncAt
+        });
+        if (decision === 'sync') {
+          lastReconnectSyncAt = now;
+          syncNow(false);
+          syncNotifications();
+        }
+      }, OFFLINE_SYNC.RECONNECT_DEBOUNCE_MS);
+    });
+    window.addEventListener('offline', () => {
+      setNet();
+      reconnectDebouncer.onConnectivity(false);
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    });
+    reconnectDebouncer.onConnectivity(setNet());
     let deferredInstall = null;
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault(); deferredInstall = e;
@@ -11601,9 +15258,23 @@ if (typeof document !== 'undefined') {
   }
   async function init() {
     state.session = readSession();
+    state.role = readCachedRole(state.session);
     state.ai.qa.chat = readAiChat();
+    /* Stage 8: restore queries/filter/expanded/scroll behind a
+       valid same-brush session only. An existing hash (reload /
+       deep link) wins; with no hash, the saved view's hash is
+       restored without adding a history entry. */
+    const restoredUi = restoreSavedUi();
+    if (restoredUi && !location.hash) {
+      try {
+        history.replaceState(null, '', savedUiHashFor(restoredUi));
+      } catch (e) {}
+    }
+    currentScrollKey = scrollKeyNow();
     bindEvents();
+    bindSavedUi();
     applyTheme();
+    applyMotion();
     applyLanguage();
     applyLoginGate();
     refreshLoginLockUi();
@@ -11619,6 +15290,7 @@ if (typeof document !== 'undefined') {
     routeFromHash();
     const cache = readCache();
     if (cache) {
+      state.dataReady = true;
       state.data = { members: cache.members, drivers: cache.drivers || [], officers: cache.officers || [] };
       applyLocalMembers();
       state.control = cache.control || state.control;
@@ -11627,15 +15299,27 @@ if (typeof document !== 'undefined') {
     } else {
       try {
         const fb = await loadFallback();
+        state.dataReady = true;
         state.data = { members: fb.members || [], drivers: fb.drivers || [], officers: fb.officers || [] };
         applyLocalMembers();
         if (fb.control) state.control = fb.control;
         state.source = 'fallback';
         renderAll(); applyControl(); saveCache();
       } catch (e) {
-        $('member-list').innerHTML = '<div class="empty-card"><p>' + L('data_load_failed') + '</p></div>';
+        state.dataReady = true; /* stop skeletons; show the failure */
+        renderDrivers(); renderOfficers(); renderHome();
+        const memberList = $('member-list');
+        memberList.innerHTML = emptyCard('members', 'data_load_failed',
+          { error: classifyError(e,
+              typeof navigator === 'undefined' ||
+                navigator.onLine !== false) });
+        bindEmptyAction(memberList, { retry: () => syncNow(true) });
       }
     }
+    /* Stage 8: standby results + scroll need real content
+       height/data, so both land after the first data render. */
+    applyPendingStandbyRestore();
+    restoreSavedScroll();
     let welcomed = '';
     try { welcomed = localStorage.getItem(WELCOME_KEY) || ''; } catch (e) {}
     if (!welcomed && state.session) openDialog('welcome-overlay');
@@ -11662,12 +15346,15 @@ if (typeof document !== 'undefined') {
         navigator.serviceWorker.addEventListener('controllerchange', () => {
           if (refreshing) return; refreshing = true; location.reload();
         });
-        setInterval(() => { reg.update().catch(() => {}); }, 30 * 60 * 1000);
+        setInterval(() => {
+          if (!document.hidden) reg.update().catch(() => {});
+        }, 30 * 60 * 1000);
       }).catch(() => {});
     }
     syncNow(false);
     syncApplications();
     syncEmergency();
+    syncLawData();
     applyTexts();
     syncTexts();
     try {
@@ -11677,9 +15364,23 @@ if (typeof document !== 'undefined') {
     renderNotifications();
     syncNotifications();
     loadStandbyLists();
-    setInterval(syncNotifications, 60000);
+    /* Stage 14 (battery/data): the minute polls pause while
+       the tab/app is hidden and refresh once on return, instead
+       of waking the radio every minute in the background. */
+    setInterval(() => {
+      if (!document.hidden) syncNotifications();
+    }, 60000);
     /* Live Dashboard auto-refresh (owner session only). */
-    setInterval(() => { if (isOwnerSession(state.session)) loadAdminLogins(); }, 60000);
+    setInterval(() => {
+      if (!document.hidden && isOwnerSession(state.session)) {
+        loadAdminLogins();
+      }
+    }, 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      syncNotifications();
+      if (isOwnerSession(state.session)) loadAdminLogins();
+    });
     pingStats();
     pingLoginDaily();
     loadCachedProfilePhotos();

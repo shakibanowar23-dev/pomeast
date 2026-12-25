@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F7F9FF">
-<script>try{var __l=localStorage.getItem('pomeast_lang_v1');document.documentElement.lang=__l==='en'?'en':'bn';var __t=localStorage.getItem('pomeast_theme_v1');var __th=__t==='dark'?'dark':'light';document.documentElement.setAttribute('data-theme',__th);var __mc=document.querySelector('meta[name="theme-color"]');if(__mc)__mc.setAttribute('content',__th==='light'?'#F7F9FF':'#151730');}catch(e){}</script>
+<script>try{var __l=localStorage.getItem('pomeast_lang_v1');document.documentElement.lang=__l==='en'?'en':'bn';var __t=localStorage.getItem('pomeast_theme_v1');var __th=__t==='dark'?'dark':(__t==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.setAttribute('data-theme',__th);if(localStorage.getItem('pomeast_reduced_motion_v1')==='1')document.documentElement.classList.add('reduced-motion');var __mc=document.querySelector('meta[name="theme-color"]');if(__mc)__mc.setAttribute('content',__th==='light'?'#F7F9FF':'#151730');}catch(e){}</script>
 <meta name="description" content="DMP Directory — contacts for members, drivers and senior officers, plus the police phonebook. Works offline.">
 <title>DMP Directory</title>
 <link rel="manifest" href="manifest.json">
@@ -16,6 +16,9 @@
 
 <!-- ================= LOGIN ================= -->
 <div id="login-screen" class="login-screen" hidden>
+  <div id="offline-banner-login" class="banner banner-offline" role="status" hidden>
+    <span id="offline-banner-login-text" class="banner-text">No internet — showing saved data</span>
+  </div>
   <div class="login-lang-toggle" role="group" aria-label="Language / ভাষা">
     <button type="button" data-lang-choice="en">English</button>
     <button type="button" data-lang-choice="bn">বাংলা</button>
@@ -90,6 +93,10 @@
   <span class="banner-text" data-i18n="sw_banner_text">A new version is available — refresh to update.</span>
   <button id="sw-guide-btn" class="banner-btn banner-guide-btn" type="button" data-i18n="guide_banner_btn">Having trouble installing? See how</button>
   <button id="sw-refresh-btn" class="banner-btn" type="button" data-i18n="refresh_btn">Refresh</button>
+</div>
+
+<div id="offline-banner" class="banner banner-offline" role="status" hidden>
+  <span id="offline-banner-text" class="banner-text">No internet — showing saved data</span>
 </div>
 
 <div id="notice-banner" class="banner banner-notice" hidden>
@@ -207,6 +214,16 @@
           </span>
           <span class="tile-title" data-text-key="tile_abedon_title">Applications</span>
           <span class="tile-sub" data-text-key="tile_abedon_sub">Create application letters</span>
+        </button>
+        <button class="squircle-tile law-home-tile" type="button" data-goto="law">
+          <span class="tile-icon grad-purple">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M4 10v7h3v-7H4zm6 0v7h3v-7h-3zM2 22h19v-3H2v3zm14-12v7h3v-7h-3zm-4.5-9L2 6v2h19V6l-9.5-5z"/></svg>
+          </span>
+          <span class="big-search-text">
+            <span class="tile-title" id="law-tile-title">Law শিখুন</span>
+            <span class="tile-sub" id="law-tile-sub">আইন শিখুন, পরীক্ষা দিন</span>
+          </span>
+          <span class="big-search-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6z"/></svg></span>
         </button>
       </div>
       <button class="emergency-home-btn" type="button" data-goto="phonebook">
@@ -444,6 +461,25 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
     </div>
   </section>
 
+  <!-- ================= LAW শিখুন (Sheet-driven law learning, web v64) ================= -->
+  <section id="view-law" class="view" aria-label="Learn Law" data-i18n-aria="sub_law">
+    <div class="hero">
+      <div class="hero-title-block">
+        <h2 id="law-hero-title">Law শিখুন</h2>
+        <p id="law-hero-sub">আইন শিখুন, পরীক্ষা দিন</p>
+      </div>
+      <div class="search-box dark law-search-box">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+        <input id="law-search" type="search" placeholder="আইন, ধারা বা প্রশ্ন খুঁজুন" data-i18n-ph="law_search_placeholder" autocomplete="off">
+        <button id="law-search-clear" class="search-clear" type="button" aria-label="Clear search" data-i18n-aria="aria_clear_search" hidden>✕</button>
+      </div>
+      <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
+    </div>
+    <div class="view-body">
+      <div id="law-body"></div>
+    </div>
+  </section>
+
   <!-- ================= POLICE PHONEBOOK (previous numbers merged into imported categories) ================= -->
   <section id="view-phonebook" class="view" aria-label="Police Phonebook" data-i18n-aria="sub_phonebook">
     <div class="hero">
@@ -591,7 +627,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
         </button>
         <div id="favourites-panel" hidden>
           <input id="favourites-search" type="search" data-i18n-ph="favourites_search_ph" placeholder="Search within favourites" autocomplete="off" hidden>
-          <p id="favourites-empty" class="info-muted" data-i18n="favourites_empty">No favourites yet. Tap the star (★) on a member card and they will be added here.</p>
+          <div id="favourites-empty" hidden></div>
           <div id="favourites-list" class="card-list"></div>
         </div>
       </div>
@@ -618,6 +654,21 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
           <span class="seg-control" role="group" aria-label="Theme / থিম">
             <button type="button" data-theme-choice="dark" data-i18n="theme_dark">Dark</button>
             <button type="button" data-theme-choice="light" data-i18n="theme_light">Light</button>
+            <button type="button" data-theme-choice="system" data-i18n="theme_system">System</button>
+          </span>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label" data-i18n="settings_reduced_motion">কম অ্যানিমেশন</span>
+          <span class="seg-control" role="group" aria-label="Reduced motion / কম অ্যানিমেশন">
+            <button type="button" data-motion-choice="on" data-i18n="settings_on">চালু</button>
+            <button type="button" data-motion-choice="off" data-i18n="settings_off">বন্ধ</button>
+          </span>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label" data-i18n="settings_haptic">স্পর্শ কম্পন</span>
+          <span class="seg-control" role="group" aria-label="Touch vibration / স্পর্শ কম্পন">
+            <button type="button" data-haptic-choice="on" data-i18n="settings_on">চালু</button>
+            <button type="button" data-haptic-choice="off" data-i18n="settings_off">বন্ধ</button>
           </span>
         </div>
       </div>
@@ -641,6 +692,13 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
         <button class="manage-tile" type="button" id="tile-developer">
           <span class="tile-icon grad-indigo"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></svg></span>
           <span class="tile-title" data-i18n="developer_tile">Developer</span><span class="tile-sub">Anowar Hossain</span>
+        </button>
+        <!-- Feedback & bug reports (stage 2): its own entry next to
+             Developer — Developer stays for personal information /
+             general messages, this is the tracked app-problem report. -->
+        <button class="manage-tile" type="button" id="tile-feedback">
+          <span class="tile-icon grad-amber"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-9 9H7V9h4v2zm6 0h-4V9h4v2zm0-4H7V5h10v2z"/></svg></span>
+          <span class="tile-title" data-i18n="feedback_tile">Report a problem / feedback</span><span class="tile-sub" data-i18n="feedback_tile_sub">App problem or a new idea</span>
         </button>
         <button class="manage-tile" type="button" id="tile-share">
           <span class="tile-icon grad-cyan"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M18 16.08a2.92 2.92 0 0 0-1.96.77L8.91 12.7a3.27 3.27 0 0 0 0-1.39l7.12-4.11A2.99 2.99 0 1 0 15 5c0 .24.04.48.1.69l-7.1 4.11a2.99 2.99 0 1 0 0 4.4l7.12 4.16c-.05.21-.08.43-.08.66a2.92 2.92 0 1 0 2.96-2.94z"/></svg></span>
@@ -672,7 +730,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
     <div class="view-body">
-      <div id="owner-control" class="info-card owner-control" data-owner-only hidden>
+      <div id="owner-control" class="info-card owner-control" data-panel-only hidden>
         <button id="owner-entry" class="owner-entry" type="button" aria-expanded="false">
           <span class="owner-entry-text">
             <span class="owner-entry-title" data-i18n="owner_control_title">Owner Control</span>
@@ -713,6 +771,10 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
             <span class="tile-icon grad-gold"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg></span>
             <span class="tile-title" data-i18n="owner_applications_title">Applications</span><span class="tile-sub" data-i18n="owner_applications_sub">See submitted applications</span>
           </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="feedback">
+            <span class="tile-icon grad-amber"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-9 9H7V9h4v2zm6 0h-4V9h4v2zm0-4H7V5h10v2z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_feedback_title">Feedback &amp; bug reports</span><span class="tile-sub" data-i18n="owner_feedback_sub">See member reports &amp; change status</span>
+          </button>
           <button class="manage-tile owner-tile" type="button" data-owner-menu="forms">
             <span class="tile-icon grad-gold"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-9 14H7v-2h3v2zm0-4H7v-2h3v2zm7 4h-5v-2h5v2zm0-4h-5v-2h5v2zm0-4H7V7h10v2z"/></svg></span>
             <span class="tile-title" data-i18n="owner_forms_title">Application forms</span><span class="tile-sub" data-i18n="owner_forms_sub">Add / edit / hide forms — no update needed</span>
@@ -728,6 +790,14 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
           <button class="manage-tile owner-tile" type="button" data-owner-menu="logins">
             <span class="tile-icon grad-indigo"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-3.34 0-10 1.67-10 5v3h20v-3c0-3.33-6.66-5-10-5z"/></svg></span>
             <span class="tile-title" data-text-key="login_list_title">Login List</span><span class="tile-sub" data-i18n="owner_logins_sub">Who logged in</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="admins">
+            <span class="tile-icon grad-indigo"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_admins_title">Manage admins</span><span class="tile-sub" data-i18n="owner_admins_sub">Appoint or remove admins</span>
+          </button>
+          <button class="manage-tile owner-tile" type="button" data-owner-menu="audit">
+            <span class="tile-icon grad-amber"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-9 14H7v-2h3v2zm0-4H7v-2h3v2zm7 4h-5v-2h5v2zm0-4h-5v-2h5v2zm0-4H7V7h10v2z"/></svg></span>
+            <span class="tile-title" data-i18n="owner_audit_title">Audit log</span><span class="tile-sub" data-i18n="owner_audit_sub">Who changed what, when</span>
           </button>
         </div>
         <div class="owner-section" data-owner-panel="dashboard" hidden>
@@ -797,6 +867,11 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
           <div id="owner-applications"></div>
           <button id="owner-applications-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
         </div>
+        <div class="owner-section" data-owner-panel="feedback" hidden>
+          <h4 data-i18n="owner_feedback_title">Feedback &amp; bug reports</h4>
+          <div id="owner-feedback-list"></div>
+          <button id="owner-feedback-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
+        </div>
         <div class="owner-section" data-owner-panel="forms" hidden>
           <h4 data-i18n="owner_forms_title">Application forms</h4>
           <div id="owner-forms-list-wrap">
@@ -843,6 +918,19 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
         <div id="admin-logins-list"></div>
         <button id="admin-logins-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
       </div>
+        <div class="owner-section" data-owner-panel="admins" hidden>
+          <h4 data-i18n="owner_admins_title">Manage admins</h4>
+          <p class="info-muted" data-i18n="owner_admins_note">Admins can manage members, the notice and reports. Sending notifications and application forms stay Owner-only.</p>
+          <div id="owner-admins-list"></div>
+          <h4 data-i18n="owner_admins_appoint">Appoint an admin</h4>
+          <input id="owner-admin-search" type="search" data-i18n-ph="owner_member_search_ph" placeholder="Search member name or constable number" autocomplete="off">
+          <div id="owner-admin-results" class="notif-recipient-results" hidden></div>
+        </div>
+        <div class="owner-section" data-owner-panel="audit" hidden>
+          <h4 data-i18n="owner_audit_title">Audit log</h4>
+          <div id="owner-audit-list"></div>
+          <button id="owner-audit-refresh" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="refresh">Refresh</button>
+        </div>
       </div>
     </div>
   </section>
@@ -871,9 +959,9 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
     <em id="notif-tab-badge" class="notif-tab-badge" hidden>0</em>
     <span data-i18n="nav_manage">Update</span>
   </button>
-  <button type="button" class="nav-tab" data-view="owner" data-owner-only hidden>
+  <button type="button" class="nav-tab" data-view="owner" data-panel-only hidden>
     <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
-    <span data-i18n="nav_owner">Owner</span>
+    <span id="nav-panel-label" data-i18n="nav_owner">Owner</span>
   </button>
 </nav>
 
@@ -970,7 +1058,7 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
           <div class="dev-mobile-btns">
             <button id="dev-copy" class="dev-copy-btn" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg><span data-i18n="copy">Copy</span></button>
             <a id="dev-whatsapp" class="dev-whatsapp-btn" href="https://wa.me/8801847808803" target="_blank" rel="noopener" aria-label="WhatsApp"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M17.47 14.38c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.4-1.47-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.6.13-.14.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.5 0 1.47 1.07 2.9 1.22 3.1.15.2 2.11 3.22 5.1 4.51.71.31 1.27.49 1.7.63.72.23 1.37.2 1.88.12.58-.09 1.76-.72 2.01-1.42.25-.7.25-1.29.17-1.42-.07-.13-.27-.2-.57-.35zM12.05 21.79h-.01a9.87 9.87 0 0 1-5.03-1.38l-.36-.21-3.74.98 1-3.65-.24-.37a9.82 9.82 0 0 1-1.51-5.26c0-5.45 4.44-9.88 9.9-9.88a9.82 9.82 0 0 1 6.99 2.9 9.82 9.82 0 0 1 2.9 7c0 5.45-4.44 9.87-9.9 9.87zm8.42-18.3A11.82 11.82 0 0 0 12.05 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.14 1.59 5.95L.06 24l6.3-1.65a11.9 11.9 0 0 0 5.68 1.45h.01c6.55 0 11.89-5.34 11.89-11.9 0-3.18-1.24-6.16-3.47-8.41z"/></svg><span>WhatsApp</span></a>
-            <a id="dev-call" class="dev-call-btn" href="#"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg><span data-i18n="call">Call</span></a>
+            <a id="dev-call" class="dev-call-btn" href="tel:01847808803"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg><span data-i18n="call">Call</span></a>
           </div>
         </div>
       </div>
@@ -983,6 +1071,33 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
         <textarea id="dev-message-input" rows="3" maxlength="1000" data-i18n-ph="dev_message_ph" placeholder="Write your message"></textarea>
         <button id="dev-message-send" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="notif_send">Send</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- Feedback & bug report dialog (stage 2; any logged-in member) -->
+<div id="feedback-overlay" class="overlay" hidden>
+  <div class="dialog-card feedback-dialog" role="dialog" aria-modal="true" aria-labelledby="feedback-title">
+    <h2 id="feedback-title" data-i18n="feedback_title">Report a problem / feedback</h2>
+    <div id="feedback-form">
+      <p class="dialog-body" data-i18n="feedback_intro">Tell us about an app problem or a feature you want. To change your own information, message from the Developer tile instead.</p>
+      <p class="dev-mobile-label" data-i18n="feedback_category">What kind of problem?</p>
+      <div id="feedback-categories" class="feedback-categories"></div>
+      <p class="dev-mobile-label" data-i18n="feedback_desc_label">Describe it</p>
+      <textarea id="feedback-desc" rows="4" maxlength="2000" data-i18n-ph="feedback_desc_ph" placeholder="What happens, and on which page"></textarea>
+      <input id="feedback-screenshot-file" type="file" accept="image/*" hidden>
+      <button id="feedback-screenshot-add" class="dark-outline-btn logout-btn" type="button" data-i18n="feedback_screenshot_add">Add a screenshot (optional)</button>
+      <img id="feedback-screenshot-preview" class="feedback-screenshot-preview" alt="" hidden>
+      <button id="feedback-screenshot-remove" class="dark-outline-btn logout-btn" type="button" data-i18n="feedback_screenshot_remove" hidden>Remove screenshot</button>
+      <p id="feedback-error" class="feedback-error" hidden></p>
+      <button id="feedback-submit" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="feedback_submit">Send report</button>
+      <button id="feedback-cancel" class="dark-outline-btn logout-btn" type="button" data-i18n="profile_photo_cancel">Cancel</button>
+    </div>
+    <div id="feedback-done" hidden>
+      <p class="feedback-sent-title" data-i18n="feedback_sent_title">Report sent ✓</p>
+      <p id="feedback-sent-line" class="dialog-body"></p>
+      <button id="feedback-new" class="dark-outline-btn logout-btn" type="button" data-i18n="feedback_new_report">Another report</button>
+      <button id="feedback-close" class="gradient-btn grad-indigo logout-btn" type="button" data-i18n="guide_close">Got it</button>
     </div>
   </div>
 </div>
@@ -1014,6 +1129,17 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
     <img id="lightbox-img" src="" alt="">
     <figcaption id="lightbox-cap"></figcaption>
   </figure>
+</div>
+
+<!-- Smart Profile Card photo expand (stage 1) -->
+<div id="profile-photo-overlay" hidden>
+  <div class="profile-photo-big-card" role="dialog" aria-modal="true" aria-labelledby="profile-photo-big-name">
+    <img id="profile-photo-big-img" class="profile-photo-big" src="" alt="" hidden>
+    <div id="profile-photo-big-initials" class="profile-photo-big-initials" hidden></div>
+    <div id="profile-photo-big-name" class="profile-photo-big-name"></div>
+    <div id="profile-photo-big-sub" class="profile-photo-big-sub"></div>
+    <button id="profile-photo-close" class="profile-photo-close" type="button" aria-label="Close" data-i18n-aria="aria_close">✕</button>
+  </div>
 </div>
 
 <!-- Maintenance overlay -->
