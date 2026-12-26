@@ -3,7 +3,7 @@
    cached, except the phonebook tab CSV: network-first with a runtime-cache
    fallback so the Sheet phonebook also opens offline (app reads/writes the
    same entry; bundled phonebook.json.gz remains the first-run fallback). */
-const CACHE_NAME = 'pomeast-v70';
+const CACHE_NAME = 'pomeast-v71';
 const PRECACHE = [
   './',
   'index.html',
@@ -22,6 +22,8 @@ const PRECACHE = [
   'images/gallery_demra_campus.jpg',
   'images/dev_anowar.jpg',
   'images/img_welcome_example.jpg',
+  'images/profile-bg.png',
+  'images/profile-bg-dark.png',
   'fonts/noto_sans_bengali.ttf',
   'fonts/noto_serif_bengali_regular.ttf',
   'fonts/noto_serif_bengali_bold.ttf',

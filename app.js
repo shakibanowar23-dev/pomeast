@@ -45,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 70; /* kept in sync with sw.js CACHE_NAME 'pomeast-v70' */
+const WEB_VERSION = 71; /* kept in sync with sw.js CACHE_NAME 'pomeast-v71' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -4532,10 +4532,22 @@ const UI_TEXTS = {
     admin_control_sub: 'সদস্য, নোটিস ও রিপোর্ট — শুধু Admin-এর জন্য।',
     owner_admins_title: 'Admin ব্যবস্থাপনা',
     owner_admins_sub: 'Admin বানান বা সরিয়ে দিন',
-    owner_admins_note: 'Admin সদস্যের তথ্য, নোটিস ও রিপোর্ট দেখতে/বদলাতে পারবে। সবার কাছে নোটিফিকেশন পাঠানো ও আবেদন ফর্ম শুধু আপনারই থাকবে।',
+    owner_admins_note: 'কে Admin হবে আর সে কি কি করতে পারবে — সব আপনি ঠিক করবেন। যেটা OFF থাকবে, সে সেটা করতে পারবে না। সবার কাছে নোটিফিকেশন পাঠানো ও আবেদন ফর্ম শুধু আপনারই থাকবে।',
     owner_admins_empty: 'এখনো কোনো Admin নেই।',
     owner_admins_appoint: 'নতুন Admin বানান',
     owner_admins_make: 'Admin বানান', owner_admins_remove: 'সরিয়ে দিন',
+    owner_admins_perm_title: 'কি কি করতে পারবে',
+    owner_admins_perm_edit: 'Permission বদলান',
+    owner_admins_perm_save: 'সেভ করুন',
+    owner_admins_perm_cancel: 'বাতিল',
+    owner_admins_perm_none: 'কোনো permission নেই',
+    owner_admins_made: 'Admin বানানো হয়েছে ✓',
+    owner_admins_perm_saved: 'Permission সেভ হয়েছে ✓',
+    owner_admins_removed: 'Admin সরিয়ে দেওয়া হয়েছে ✓',
+    owner_admins_perm_server: 'Admin হয়েছে, কিন্তু permission সেভ হয়নি — server update (v10) লাগবে।',
+    owner_admins_not_owner: 'হয়নি — Owner হিসেবে লগইন আছে কিনা দেখে আবার চেষ্টা করুন।',
+    owner_admins_failed: 'হয়নি — ইন্টারনেট দেখে আবার চেষ্টা করুন।',
+    perm_denied: 'এই কাজের permission Owner বন্ধ করে রেখেছেন।',
     owner_audit_title: 'অডিট লগ', owner_audit_sub: 'কে কখন কী বদলেছে',
     owner_audit_empty: 'এখনো কোনো বদলের রেকর্ড নেই।',
     rbac_loading: 'লোড হচ্ছে…',
@@ -4980,10 +4992,22 @@ owner_dashboard_title: 'Live Dashboard',
     admin_control_sub: 'Members, notice & reports — Admin only.',
     owner_admins_title: 'Manage admins',
     owner_admins_sub: 'Appoint or remove admins',
-    owner_admins_note: 'Admins can manage members, the notice and reports. Sending notifications and application forms stay Owner-only.',
+    owner_admins_note: 'You decide who is an admin and what they can do. Anything OFF is blocked for them. Sending notifications and application forms stay Owner-only.',
     owner_admins_empty: 'No admins yet.',
     owner_admins_appoint: 'Appoint an admin',
     owner_admins_make: 'Make admin', owner_admins_remove: 'Remove',
+    owner_admins_perm_title: 'What they can do',
+    owner_admins_perm_edit: 'Edit permissions',
+    owner_admins_perm_save: 'Save',
+    owner_admins_perm_cancel: 'Cancel',
+    owner_admins_perm_none: 'No permissions',
+    owner_admins_made: 'Admin appointed ✓',
+    owner_admins_perm_saved: 'Permissions saved ✓',
+    owner_admins_removed: 'Admin removed ✓',
+    owner_admins_perm_server: 'Admin appointed, but permissions were not saved — server update (v10) needed.',
+    owner_admins_not_owner: 'Failed — check you are logged in as Owner and try again.',
+    owner_admins_failed: 'Failed — check the internet and try again.',
+    perm_denied: 'The Owner has turned off permission for this.',
     owner_audit_title: 'Audit log', owner_audit_sub: 'Who changed what, when',
     owner_audit_empty: 'No changes recorded yet.',
     rbac_loading: 'Loading…',
@@ -5546,24 +5570,109 @@ function isOwnerSession(sess) {
 const ADMIN_PANELS = ['member', 'notice', 'feedback'];
 const OWNER_EXTRA_PANELS = ['admins', 'audit'];
 const ADMIN_CONTROL_KEYS = ['notice_text'];
+/* Per-admin permissions (2026-12-26, owner order): only REAL
+   admin capabilities are grantable. Owner-only areas (compose to
+   all, আবেদন ফর্ম manager, admin appointment, audit, system
+   settings) are never in this list. Missing/empty/invalid stored
+   flags = ALL ON, so admins appointed before this (Rakib) keep
+   every ability until the owner turns something OFF. The server
+   (v10) enforces the same flags; the client only hides sections. */
+const ADMIN_PERMISSION_KEYS = ['member_add', 'member_edit',
+  'notice', 'feedback_view', 'feedback_status'];
+const ADMIN_PERMISSION_LABELS = {
+  member_add: { bn: 'নতুন সদস্য যোগ করা', en: 'Add new members' },
+  member_edit: { bn: 'সদস্যের তথ্য বদলানো', en: 'Edit member info' },
+  notice: { bn: 'নোটিস বদলানো', en: 'Change the notice' },
+  feedback_view: { bn: 'রিপোর্ট দেখা', en: 'View reports' },
+  feedback_status: { bn: 'রিপোর্টের স্ট্যাটাস বদলানো',
+    en: 'Change report status' }
+};
+function defaultAdminPermissions() {
+  const out = {};
+  ADMIN_PERMISSION_KEYS.forEach((k) => { out[k] = true; });
+  return out;
+}
+function normalizeAdminPermissions(raw) {
+  let obj = raw;
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return defaultAdminPermissions();
+    try { obj = JSON.parse(raw); } catch (e) {
+      return defaultAdminPermissions();
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    return defaultAdminPermissions();
+  }
+  const out = {};
+  ADMIN_PERMISSION_KEYS.forEach((k) => {
+    out[k] = Object.prototype.hasOwnProperty.call(obj, k)
+      ? obj[k] === true : true;
+  });
+  return out;
+}
+function adminPermissionAllowed(role, permissions, key) {
+  if (role === 'OWNER') return true;
+  if (role !== 'ADMIN') return false;
+  return normalizeAdminPermissions(permissions)[key] === true;
+}
+function adminPermissionsSummary(permissions, lang) {
+  const p = normalizeAdminPermissions(permissions);
+  const on = ADMIN_PERMISSION_KEYS.filter((k) => p[k])
+    .map((k) => ADMIN_PERMISSION_LABELS[k][lang === 'en' ? 'en' : 'bn']);
+  return on.length ? on.join(' · ')
+    : (lang === 'en' ? 'No permissions' : 'কোনো permission নেই');
+}
+/* True when a role_set reply proves the live server did not store
+   the owner's OFF switches (old server ignores the field and
+   returns admins without permissions) — client then tells the
+   owner a server update is needed instead of claiming success. */
+function roleSetNeedsServerUpdate(admins, brush, wanted) {
+  const w = normalizeAdminPermissions(wanted);
+  if (ADMIN_PERMISSION_KEYS.every((k) => w[k])) return false;
+  const entry = (admins || []).find(
+    (a) => brushKey(a.brush) === brushKey(brush));
+  if (!entry || !entry.permissions) return true;
+  const got = normalizeAdminPermissions(entry.permissions);
+  return ADMIN_PERMISSION_KEYS.some((k) => got[k] !== w[k]);
+}
 function parseRole(raw) {
   const r = String(raw == null ? '' : raw).trim().toUpperCase();
   return (r === 'OWNER' || r === 'ADMIN') ? r : 'MEMBER';
 }
-function roleCan(role, permission) {
+function roleCan(role, permission, permissions) {
   if (role === 'OWNER') return true;
   if (role !== 'ADMIN') return false;
-  return ['MANAGE_MEMBERS', 'MANAGE_NOTICE', 'MANAGE_FEEDBACK']
-    .includes(permission);
-}
-function panelAllowedForRole(role, panel) {
-  if (role === 'OWNER') return true;
-  if (role === 'ADMIN') return ADMIN_PANELS.includes(panel);
+  if (ADMIN_PERMISSION_KEYS.includes(permission)) {
+    return adminPermissionAllowed(role, permissions, permission);
+  }
+  if (permission === 'MANAGE_MEMBERS') {
+    return adminPermissionAllowed(role, permissions, 'member_add') ||
+      adminPermissionAllowed(role, permissions, 'member_edit');
+  }
+  if (permission === 'MANAGE_NOTICE') {
+    return adminPermissionAllowed(role, permissions, 'notice');
+  }
+  if (permission === 'MANAGE_FEEDBACK') {
+    return adminPermissionAllowed(role, permissions, 'feedback_view');
+  }
   return false;
 }
-function controlKeyAllowedForRole(role, key) {
+function panelAllowedForRole(role, panel, permissions) {
   if (role === 'OWNER') return true;
-  if (role === 'ADMIN') return ADMIN_CONTROL_KEYS.includes(key);
+  if (role !== 'ADMIN') return false;
+  if (panel === 'member') return roleCan(role, 'MANAGE_MEMBERS', permissions);
+  if (panel === 'notice') return roleCan(role, 'MANAGE_NOTICE', permissions);
+  if (panel === 'feedback') {
+    return roleCan(role, 'MANAGE_FEEDBACK', permissions);
+  }
+  return false;
+}
+function controlKeyAllowedForRole(role, key, permissions) {
+  if (role === 'OWNER') return true;
+  if (role === 'ADMIN') {
+    return ADMIN_CONTROL_KEYS.includes(key) &&
+      adminPermissionAllowed(role, permissions, 'notice');
+  }
   return false;
 }
 /* Role before/without a server answer: owner session is OWNER,
@@ -7244,7 +7353,7 @@ function lawRouteParent(screen, opts) {
 
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, parseOwnerHash, ownerHashFor, lawParentHash, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+  module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, parseOwnerHash, ownerHashFor, lawParentHash, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, ADMIN_PERMISSION_KEYS, ADMIN_PERMISSION_LABELS, defaultAdminPermissions, normalizeAdminPermissions, adminPermissionAllowed, adminPermissionsSummary, roleSetNeedsServerUpdate, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
     SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, RECENT_KEY, APPLICANT_KEY, APP_EDITS_KEY, aiConfig,
     romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
     normalizeBloodValue, normalizeCompanyValue, companyMatches,
@@ -7322,6 +7431,7 @@ if (typeof document !== 'undefined') {
     /* Stage 11 RBAC: server-decided role (cached per brush until
        whoami confirms). Gates panels only; server re-checks acts. */
     role: 'MEMBER', admins: null, auditEntries: null,
+    adminPermissions: defaultAdminPermissions(),
     ai: {
       member: { query: '', intent: null, results: [], note: '', loading: false, timer: null, localResults: [], failed: false },
       dialer: { query: '', intent: null, results: [], note: '', loading: false, timer: null, localResults: [], failed: false },
@@ -8380,7 +8490,8 @@ if (typeof document !== 'undefined') {
       memberAvatar(m, sizeClass, { initials: true }) + '</button>';
   }
   /* Profile card option 4 (owner-chosen 2026-12-26): centred
-     circular photo / initials avatar over soft pastel circles.
+     circular photo / initials avatar over the profile background
+     image (v71, .profile4-main in styles.css).
      Same tap-to-expand overlay as before. */
   function profile4Avatar(m) {
     const url = profilePhotoUrl(state.profilePhotos.map, m.brush);
@@ -8395,9 +8506,10 @@ if (typeof document !== 'undefined') {
       ` aria-label="${esc(L('profile_photo_expand'))}">${inner}</button>`;
   }
   function profile4Circles() {
-    return '<span class="profile4-circle c-lav" aria-hidden="true"></span>' +
-      '<span class="profile4-circle c-pink" aria-hidden="true"></span>' +
-      '<span class="profile4-circle c-mint" aria-hidden="true"></span>';
+    /* v71: pastel circles removed — the profile background image
+       on .profile4-main replaces them (officer modal's static
+       circle spans are hidden by the same CSS). */
+    return '';
   }
   function profile4Tiles(list) {
     const tiles = list.filter(Boolean);
@@ -9768,8 +9880,8 @@ if (typeof document !== 'undefined') {
   }
   function memberCard(m) {
     /* Profile card option 4 (owner-chosen 2026-12-26, demo
-       dmp-profile-phone-demos.jpg rightmost phone): soft pastel
-       circles behind a centred circular photo/initials avatar, big
+       dmp-profile-phone-demos.jpg rightmost phone; v71 profile
+       background image): centred circular photo/initials avatar, big
        name, কং line in indigo, four soft pastel info tiles
        (কোম্পানী lavender / রক্তের গ্রুপ soft pink / মোবাইল soft
        mint / যোগদান soft cream; বিপি নম্বর soft blue tile when
@@ -10559,7 +10671,7 @@ if (typeof document !== 'undefined') {
               sessionTokenUsable(sessionTokenRec, state.session.brush)) {
             const data = await backendPost(url, {
               action: 'standby_delete', k: OWNER_ADMIN_KEY,
-              n: state.session.number, id: list.id,
+              n: normalizeMobileInput(state.session.number), id: list.id,
               by_brush: brushKey(state.session.brush)
             });
             done = Boolean(data && data.ok);
@@ -10961,11 +11073,24 @@ if (typeof document !== 'undefined') {
     } catch (e) {}
     return 'MEMBER';
   }
-  function saveCachedRole(sess, role) {
+  function saveCachedRole(sess, role, permissions) {
     try {
       localStorage.setItem(ROLE_CACHE_KEY, JSON.stringify(
-        { brush: brushKey(sess && sess.brush), role }));
+        { brush: brushKey(sess && sess.brush), role,
+          permissions: normalizeAdminPermissions(permissions) }));
     } catch (e) {}
+  }
+  function readCachedPermissions(sess) {
+    if (!sess || isOwnerSession(sess)) {
+      return defaultAdminPermissions();
+    }
+    try {
+      const v = JSON.parse(localStorage.getItem(ROLE_CACHE_KEY) || 'null');
+      if (v && v.brush === brushKey(sess.brush)) {
+        return normalizeAdminPermissions(v.permissions);
+      }
+    } catch (e) {}
+    return defaultAdminPermissions();
   }
   /* Stage 12: server session token. sessionStorage ONLY
      (tab-scoped) — see the pure-section honesty note. */
@@ -11082,6 +11207,7 @@ if (typeof document !== 'undefined') {
   function saveSession(sess) {
     state.session = sess;
     state.role = readCachedRole(sess);
+    state.adminPermissions = readCachedPermissions(sess);
     roleAttemptedBrush = null;
     try { localStorage.setItem(SESSION_KEY, JSON.stringify(minimizeSession(sess))); } catch (e) {}
   }
@@ -11089,6 +11215,7 @@ if (typeof document !== 'undefined') {
     revokeSessionToken(); /* stage 12, best effort */
     state.session = null;
     state.role = 'MEMBER';
+    state.adminPermissions = defaultAdminPermissions();
     state.admins = null; state.auditEntries = null;
     roleAttemptedBrush = null;
     /* Stage 13: personal caches die with the session (search
@@ -11589,7 +11716,7 @@ if (typeof document !== 'undefined') {
       list.innerHTML = skeletonHtml('admin', 3, L('admin_loading'));
     }
     try {
-      const url = LOGINS_URL + '?a=list&n=' + encodeURIComponent(state.session.number) + '&k=' + OWNER_ADMIN_KEY;
+      const url = LOGINS_URL + '?a=list&n=' + encodeURIComponent(normalizeMobileInput(state.session.number)) + '&k=' + OWNER_ADMIN_KEY;
       const res = await fetch(url, { cache: 'no-store' });
       const data = await res.json();
       if (!data || !data.ok || !Array.isArray(data.rows)) throw new Error('bad list');
@@ -11637,7 +11764,10 @@ if (typeof document !== 'undefined') {
       if (!data || !data.ok) return; /* keep cache */
       if (!state.session || brushKey(state.session.brush) !== brush) return;
       state.role = reconcileRole(sess, data.role);
-      saveCachedRole(sess, state.role);
+      /* Old server: no permissions field = all ON (today's caps). */
+      state.adminPermissions = normalizeAdminPermissions(
+        data.permissions);
+      saveCachedRole(sess, state.role, state.adminPermissions);
       /* Stage 13: confirmed ADMIN = 7-day privileged lifetime
          from the login stamp; an older member session signs
          out with the expiry prompt instead of gaining the
@@ -11649,6 +11779,12 @@ if (typeof document !== 'undefined') {
       if (state.role === 'ADMIN') ensureSessionToken();
       else clearSessionToken();
       applyOwnerGating();
+      /* A permission just turned OFF closes its open panel. */
+      if (ownerView !== 'closed' && ownerView !== 'menu' &&
+          !panelAllowedForRole(state.role, ownerView,
+            state.adminPermissions)) {
+        showOwnerView('menu', { scroll: false });
+      }
       renderOwnerControl();
     } catch (e) { /* offline: keep cached role */ }
   }
@@ -11657,7 +11793,7 @@ if (typeof document !== 'undefined') {
     const url = ownerBackendUrl();
     if (!url) return { ok: false, error: 'not_connected' };
     const auth = asOwner
-      ? { k: OWNER_ADMIN_KEY, n: state.session.number }
+      ? { k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) }
       : actorFields(state.session);
     try {
       return await backendPost(url,
@@ -11685,7 +11821,8 @@ if (typeof document !== 'undefined') {
     document.querySelectorAll('[data-panel-only]').forEach((el) => { el.hidden = !panel; });
     document.querySelectorAll('[data-owner-menu]').forEach((el) => {
       el.hidden = !panelAllowedForRole(
-        state.role, el.getAttribute('data-owner-menu'));
+        state.role, el.getAttribute('data-owner-menu'),
+        state.adminPermissions);
     });
     const admin = state.role === 'ADMIN';
     const navLabel = $('nav-panel-label');
@@ -11719,7 +11856,7 @@ if (typeof document !== 'undefined') {
   let ownerView = 'closed'; /* closed | menu | panel key */
   function showOwnerView(view, opts) {
     if (view !== 'closed' && view !== 'menu' &&
-        !panelAllowedForRole(state.role, view)) view = 'closed';
+        !panelAllowedForRole(state.role, view, state.adminPermissions)) view = 'closed';
     if (view === 'menu' && state.role === 'MEMBER') view = 'closed';
     ownerView = view;
     const menu = $('owner-menu');
@@ -11762,7 +11899,7 @@ if (typeof document !== 'undefined') {
      the editor has no form loaded, so it lands on the list. */
   function applyOwnerRoute(parsed) {
     if (!parsed || !parsed.panel ||
-        !panelAllowedForRole(state.role, parsed.panel)) {
+        !panelAllowedForRole(state.role, parsed.panel, state.adminPermissions)) {
       closeOwnerFormEditor();
       showOwnerView('menu', { scroll: false });
       return;
@@ -11815,13 +11952,13 @@ if (typeof document !== 'undefined') {
     if (sessionTokenUsable(sessionTokenRec, state.session.brush)) {
       try {
         const data = await backendPost(url, Object.assign(
-          { action, k: OWNER_ADMIN_KEY, n: state.session.number },
+          { action, k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) },
           params || {}));
         if (!isSessionAuthRefusal(data)) return data;
       } catch (e) { return { ok: false, error: 'network' }; }
     }
     const q = new URLSearchParams(Object.assign(
-      { a: action, k: OWNER_ADMIN_KEY, n: state.session.number }, params || {}));
+      { a: action, k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) }, params || {}));
     try {
       const res = await fetch(url + '?' + q.toString(), { cache: 'no-store' });
       const data = await res.json();
@@ -11830,7 +11967,8 @@ if (typeof document !== 'undefined') {
   }
   function ownerSaveToast(data) {
     if (data && data.ok) { toast(L('owner_saved')); return true; }
-    if (data && data.error === 'not_connected') toast(L('notif_not_connected'));
+    if (data && data.error === 'permission_denied') toast(L('perm_denied'));
+    else if (data && data.error === 'not_connected') toast(L('notif_not_connected'));
     else if (data && data.error === 'bad_action') toast(L('owner_backend_update_needed'));
     else toast(L(errorMessageKey(classifyError(data && data.error))) +
       ' ' + (state.lang === 'en'
@@ -11848,14 +11986,14 @@ if (typeof document !== 'undefined') {
       try {
         const data = await backendPost(url, {
           action: 'send', k: OWNER_ADMIN_KEY,
-          n: state.session.number,
+          n: normalizeMobileInput(state.session.number),
           sender: state.session.name || 'Owner', to,
           name: name || '', title, body
         });
         if (!isSessionAuthRefusal(data)) return data;
       } catch (e) { return { ok: false, error: 'network' }; }
     }
-    const q = '?a=send&n=' + encodeURIComponent(state.session.number) +
+    const q = '?a=send&n=' + encodeURIComponent(normalizeMobileInput(state.session.number)) +
       '&k=' + OWNER_ADMIN_KEY +
       '&sender=' + encodeURIComponent(state.session.name || 'Owner') +
       '&to=' + encodeURIComponent(to) +
@@ -11968,6 +12106,9 @@ if (typeof document !== 'undefined') {
      (role_set/role_list/audit_list) re-checks Owner. Until the
      server redeploy these reply bad_action and the panel shows the
      plain server-update message — the admin list stays empty. */
+  /* Per-admin permission editor state (owner only): the member
+     being appointed / edited + the ON/OFF draft. Null = closed. */
+  let adminPermDraft = null;
   async function loadAdmins() {
     if (!isOwnerSession(state.session)) return;
     const box = $('owner-admins-list');
@@ -11979,12 +12120,74 @@ if (typeof document !== 'undefined') {
       ? data.admins : null;
     renderAdmins();
   }
+  function renderAdminPermEditor() {
+    const box = $('owner-admin-perm-editor');
+    if (!box) return;
+    if (!adminPermDraft || !isOwnerSession(state.session)) {
+      box.innerHTML = ''; box.hidden = true; return;
+    }
+    const d = adminPermDraft;
+    box.hidden = false;
+    box.innerHTML =
+      '<div class="admin-perm-card">' +
+        '<p class="admin-perm-name">' + esc(d.name || '—') +
+          ' <span class="admin-login-sub">' +
+          esc(L('session_rank_brush', { brush: D(d.brush) })) +
+          '</span></p>' +
+        '<p class="admin-perm-title">' +
+          esc(L('owner_admins_perm_title')) + '</p>' +
+        ADMIN_PERMISSION_KEYS.map((k) =>
+          '<label class="admin-perm-row">' +
+            '<span>' + esc(ADMIN_PERMISSION_LABELS[k][
+              state.lang === 'en' ? 'en' : 'bn']) + '</span>' +
+            '<input type="checkbox" class="admin-perm-switch" ' +
+              'data-admin-perm="' + k + '"' +
+              (d.permissions[k] ? ' checked' : '') + '>' +
+          '</label>').join('') +
+        '<div class="admin-perm-actions">' +
+          '<button type="button" class="owner-news-btn" ' +
+            'id="owner-admin-perm-cancel">' +
+            esc(L('owner_admins_perm_cancel')) + '</button>' +
+          '<button type="button" class="owner-news-btn admin-perm-save" ' +
+            'id="owner-admin-perm-save">' +
+            esc(L('owner_admins_perm_save')) + '</button>' +
+        '</div>' +
+      '</div>';
+    box.querySelectorAll('[data-admin-perm]').forEach((el) => {
+      el.addEventListener('change', () => {
+        adminPermDraft.permissions[el.getAttribute('data-admin-perm')] =
+          el.checked;
+      });
+    });
+    $('owner-admin-perm-cancel').addEventListener('click', () => {
+      adminPermDraft = null; renderAdminPermEditor();
+    });
+    $('owner-admin-perm-save').addEventListener('click', async () => {
+      const draft = adminPermDraft;
+      const ok = await setAdmin(draft.brush, draft.name, true,
+        draft.permissions, draft.isNew);
+      if (ok) { adminPermDraft = null; renderAdminPermEditor(); }
+    });
+    if (box.scrollIntoView) {
+      box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }
+  function openAdminPermEditor(brush, name, permissions, isNew) {
+    adminPermDraft = { brush: digitsOnly(brush), name: name || '',
+      permissions: normalizeAdminPermissions(permissions),
+      isNew: Boolean(isNew) };
+    renderAdminPermEditor();
+  }
   function renderAdmins() {
     const box = $('owner-admins-list');
     if (!box || !isOwnerSession(state.session)) return;
     if (!state.admins) {
       box.innerHTML = '<p class="info-muted">' +
-        esc(L('rbac_server_pending')) + '</p>';
+        esc(L('rbac_server_pending')) + '</p>' +
+        '<button type="button" class="owner-news-btn" ' +
+          'id="owner-admins-retry">' + esc(L('refresh')) + '</button>';
+      const retry = $('owner-admins-retry');
+      if (retry) retry.addEventListener('click', loadAdmins);
       return;
     }
     if (!state.admins.length) {
@@ -11999,7 +12202,13 @@ if (typeof document !== 'undefined') {
           '<span class="admin-login-sub">' +
             esc(L('session_rank_brush', { brush: D(a.brush || '') })) +
           '</span>' +
+          '<span class="admin-login-sub">' +
+            esc(adminPermissionsSummary(a.permissions, state.lang)) +
+          '</span>' +
         '</span>' +
+        '<button type="button" class="owner-news-btn" ' +
+          'data-admin-perm-edit="' + esc(a.brush) + '">' +
+          esc(L('owner_admins_perm_edit')) + '</button>' +
         '<button type="button" class="owner-news-btn danger" ' +
           'data-admin-remove="' + esc(a.brush) + '">' +
           esc(L('owner_admins_remove')) + '</button>' +
@@ -12009,6 +12218,13 @@ if (typeof document !== 'undefined') {
         const a = state.admins.find(
           (x) => x.brush === btn.getAttribute('data-admin-remove'));
         if (a) setAdmin(a.brush, a.name, false);
+      });
+    });
+    box.querySelectorAll('[data-admin-perm-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const a = state.admins.find(
+          (x) => x.brush === btn.getAttribute('data-admin-perm-edit'));
+        if (a) openAdminPermEditor(a.brush, a.name, a.permissions, false);
       });
     });
   }
@@ -12039,21 +12255,29 @@ if (typeof document !== 'undefined') {
       btn.addEventListener('click', () => {
         const m = state.data.members.find(
           (x) => digitsOnly(x.brush) === btn.getAttribute('data-admin-make'));
-        if (m) setAdmin(digitsOnly(m.brush), m.fullName, true);
+        /* "Admin বানান" opens the permission switches first;
+           Save appoints with exactly those ON/OFF choices. */
+        if (m) openAdminPermEditor(m.brush, m.fullName,
+          defaultAdminPermissions(), true);
       });
     });
   }
-  async function setAdmin(brush, name, appoint) {
-    if (!isOwnerSession(state.session)) return;
+  async function setAdmin(brush, name, appoint, permissions, isNew) {
+    if (!isOwnerSession(state.session)) return false;
     /* Stage 13 re-confirm (role change), existing confirm
-       style as the form-delete flow — no password re-entry. */
-    if (sessionNeedsReconfirm('role_set') &&
+       style as the form-delete flow — no password re-entry.
+       Appointing/editing already went through the permission
+       editor + Save, so only removal asks once more. */
+    if (!appoint && sessionNeedsReconfirm('role_set') &&
         typeof confirm === 'function' &&
-        !confirm(L(appoint
-          ? 'confirm_admin_appoint' : 'confirm_admin_remove',
-          { name: name || brush }))) return;
-    const data = await rbacRequest('role_set',
-      { brush, name: name || '', role: appoint ? 'ADMIN' : 'MEMBER' }, true);
+        !confirm(L('confirm_admin_remove',
+          { name: name || brush }))) return false;
+    const payload = { brush, name: name || '',
+      role: appoint ? 'ADMIN' : 'MEMBER' };
+    if (appoint && permissions) {
+      payload.permissions = normalizeAdminPermissions(permissions);
+    }
+    const data = await rbacRequest('role_set', payload, true);
     if (data && data.ok && Array.isArray(data.admins)) {
       state.admins = data.admins;
       const search = $('owner-admin-search');
@@ -12061,13 +12285,27 @@ if (typeof document !== 'undefined') {
       const box = $('owner-admin-results');
       if (box) { box.innerHTML = ''; box.hidden = true; }
       renderAdmins();
-      toast(L('owner_saved'));
-    } else if (data && data.error === 'bad_action') {
-      toast(L('owner_backend_update_needed'));
-    } else {
-      toast(L(errorMessageKey(classifyError(data && data.error))));
+      if (!appoint) toast(L('owner_admins_removed'));
+      else if (roleSetNeedsServerUpdate(data.admins, brush,
+          payload.permissions)) {
+        /* Old server stored the admin but not the OFF switches. */
+        toast(L('owner_admins_perm_server'));
+      } else {
+        toast(L(isNew ? 'owner_admins_made'
+          : 'owner_admins_perm_saved'));
+      }
+      return true;
     }
+    if (data && data.error === 'bad_action') {
+      toast(L('owner_backend_update_needed'));
+    } else if (data && data.error === 'not_owner') {
+      toast(L('owner_admins_not_owner'));
+    } else {
+      toast(L('owner_admins_failed'));
+    }
+    return false;
   }
+
   async function loadAudit() {
     if (!isOwnerSession(state.session)) return;
     const box = $('owner-audit-list');
@@ -12125,7 +12363,7 @@ if (typeof document !== 'undefined') {
     if (!url) return { ok: false, error: 'not_connected' };
     try {
       return await backendPost(url, Object.assign(
-        { action, k: OWNER_ADMIN_KEY, n: state.session.number },
+        { action, k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) },
         payload || {}));
     } catch (e) { return { ok: false, error: 'network' }; }
   }
@@ -12389,7 +12627,13 @@ if (typeof document !== 'undefined') {
   }
   function renderOwnerMemberResults() {
     const box = $('owner-member-results');
-    if (!box || !roleCan(state.role, 'MANAGE_MEMBERS')) return;
+    if (!box || !roleCan(state.role, 'MANAGE_MEMBERS', state.adminPermissions)) return;
+    /* Search-to-edit needs member_edit; add-only admins use the
+       blank form (server enforces the same split). */
+    if (state.role === 'ADMIN' && !adminPermissionAllowed(
+        state.role, state.adminPermissions, 'member_edit')) {
+      box.innerHTML = ''; box.hidden = true; return;
+    }
     const q = ownerMemberField('owner-member-search').trim();
     if (!q) { box.innerHTML = ''; box.hidden = true; return; }
     const hits = searchMembers(state.data.members, q).slice(0, 8);
@@ -12451,7 +12695,7 @@ if (typeof document !== 'undefined') {
     toast(L('member_add_done'));
   }
   async function ownerMemberSave() {
-    if (!roleCan(state.role, 'MANAGE_MEMBERS')) return;
+    if (!roleCan(state.role, 'MANAGE_MEMBERS', state.adminPermissions)) return;
     const result = validateMemberForm({
       brush: ownerMemberField('owner-m-brush'), fullName: ownerMemberField('owner-m-name'),
       rank: ownerMemberField('owner-m-rank'), phones: ownerMemberField('owner-m-phones'),
@@ -12470,8 +12714,18 @@ if (typeof document !== 'undefined') {
       const m = result.member;
       /* Admin manages member records, never the Owner's own. */
       if (state.role === 'ADMIN' && brushKey(m.brush) === OWNER_BRUSH) {
-        toast(L('owner_backend_update_needed'));
+        toast(L('perm_denied'));
         return;
+      }
+      if (state.role === 'ADMIN') {
+        const exists = state.data.members.some(
+          (x) => brushKey(x.brush) === brushKey(m.brush));
+        if (!adminPermissionAllowed(state.role,
+            state.adminPermissions,
+            exists ? 'member_edit' : 'member_add')) {
+          toast(L('perm_denied'));
+          return;
+        }
       }
       const fields = {
         brush: m.brush, name: m.fullName, rank: m.rank, phones: m.phones,
@@ -12484,7 +12738,7 @@ if (typeof document !== 'undefined') {
     } finally { btn.disabled = false; }
   }
   async function ownerSetControl(key, value) {
-    if (!controlKeyAllowedForRole(state.role, key)) {
+    if (!controlKeyAllowedForRole(state.role, key, state.adminPermissions)) {
       toast(L('owner_backend_update_needed'));
       return false;
     }
@@ -12551,12 +12805,12 @@ if (typeof document !== 'undefined') {
     return ok;
   }
   async function ownerNewsDelete(id) {
-    if (!roleCan(state.role, 'MANAGE_NOTICE')) return;
+    if (!roleCan(state.role, 'MANAGE_NOTICE', state.adminPermissions)) return;
     if (editingNewsId === id) editingNewsId = null;
     await ownerNewsWrite(deleteNewsItem(parseNewsList(state.control.notice_text), id));
   }
   async function ownerNoticeClear() {
-    if (!roleCan(state.role, 'MANAGE_NOTICE')) return;
+    if (!roleCan(state.role, 'MANAGE_NOTICE', state.adminPermissions)) return;
     const btn = $('owner-notice-clear');
     btn.disabled = true;
     try {
@@ -12567,7 +12821,7 @@ if (typeof document !== 'undefined') {
     } finally { btn.disabled = false; }
   }
   async function ownerNoticeSave() {
-    if (!roleCan(state.role, 'MANAGE_NOTICE')) return;
+    if (!roleCan(state.role, 'MANAGE_NOTICE', state.adminPermissions)) return;
     const title = $('owner-news-title').value.trim();
     const body = $('owner-notice-input').value.trim();
     if (!title && !body) { toast(L('owner_news_need')); return; }
@@ -13180,12 +13434,12 @@ if (typeof document !== 'undefined') {
   /* Who may see/change feedback reports (stage 11 RBAC): owner or
      admin; the server re-checks the same rule per request. */
   function canManageFeedback() {
-    return roleCan(state.role, 'MANAGE_FEEDBACK');
+    return roleCan(state.role, 'MANAGE_FEEDBACK', state.adminPermissions);
   }
   function feedbackAuthFields() {
     return state.role === 'ADMIN'
       ? actorFields(state.session)
-      : { k: OWNER_ADMIN_KEY, n: state.session.number };
+      : { k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) };
   }
   let ownerFeedbackReports = null; /* null = not loaded / v8 pending */
   let ownerFeedbackError = '';    /* stage 5 failure class */
@@ -13256,7 +13510,9 @@ if (typeof document !== 'undefined') {
               esc(L('owner_feedback_screenshot')) + '</button></span>'
             : '') +
           '<span class="owner-form-actions">' +
-            feedbackNextStatuses(r.status).map((next) =>
+            (adminPermissionAllowed(state.role,
+                state.adminPermissions, 'feedback_status')
+              ? feedbackNextStatuses(r.status) : []).map((next) =>
               '<button type="button" class="ab-reset-btn" ' +
               'data-feedback-status="' + i + ':' + esc(next) + '">' +
               esc(feedbackStatusLabel(next, state.lang)) +
@@ -13299,6 +13555,8 @@ if (typeof document !== 'undefined') {
   }
   async function updateOwnerFeedbackStatus(report, status) {
     if (!canManageFeedback()) return;
+    if (!adminPermissionAllowed(state.role, state.adminPermissions,
+        'feedback_status')) { toast(L('perm_denied')); return; }
     if (!feedbackCanTransition(report.status, status)) return;
     const data = await feedbackRequest(Object.assign(
       { action: 'feedback_update_status',
@@ -13307,6 +13565,8 @@ if (typeof document !== 'undefined') {
       report.status = status;
       renderOwnerFeedback();
       toast(L('owner_saved'));
+    } else if (data && data.error === 'permission_denied') {
+      toast(L('perm_denied'));
     } else if (data && data.error === 'bad_action') {
       toast(L('owner_backend_update_needed'));
     } else {
