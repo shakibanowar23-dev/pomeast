@@ -45,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 66; /* kept in sync with sw.js CACHE_NAME 'pomeast-v66' */
+const WEB_VERSION = 67; /* kept in sync with sw.js CACHE_NAME 'pomeast-v67' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -4404,8 +4404,8 @@ const UI_TEXTS = {
     sub_home: 'হোম', sub_dialer: 'ডায়ালার', sub_standby: 'স্ট্যান্ডবাই লিস্ট', sub_search: 'সার্চ',
     sub_drivers: 'ড্রাইভার', sub_officers: 'সিনিয়র অফিসার', sub_gallery: 'গ্যালারি', sub_manage: 'তথ্য যোগ ও আপডেট',
     sub_abedon: 'আবেদন', sub_abedon_form: 'আবেদনপত্র', sub_law: 'Law শিখুন',
-    law_search_placeholder: 'আইন, ধারা বা প্রশ্ন খুঁজুন', law_back: '← ফিরে যান', law_all_categories: '← সব বিভাগ',
-    law_simple: 'সহজ মানে', law_main: 'মূল কথা', law_example: 'উদাহরণ', law_remember: 'মনে রাখুন',
+    law_search_placeholder: 'আইন, ধারা বা প্রশ্ন খুঁজুন… ৩০২ ধারা কী?', law_back: '← ফিরে যান', law_all_categories: '← সব বিভাগ',
+    law_simple: 'সহজ বাংলা ব্যাখ্যা', law_main: 'মূল কথা', law_example: 'বাস্তব উদাহরণ', law_remember: 'মনে রাখুন',
     law_reference: 'রেফারেন্স', law_source: 'সরকারি source দেখুন', law_lessons_count: '{n}টি পাঠ',
     law_questions_count: '{n}টি প্রশ্ন', law_show_answer: 'উত্তর দেখুন', law_hide_answer: 'উত্তর লুকান',
     law_correct_answer: 'সঠিক উত্তর', law_explanation: 'ব্যাখ্যা', law_unknown_mark: 'অজানা হিসেবে রাখুন',
@@ -4851,8 +4851,8 @@ owner_dashboard_title: 'Live Dashboard',
     sub_home: 'Home', sub_dialer: 'Dialer', sub_standby: 'Standby List', sub_search: 'Search',
     sub_drivers: 'Drivers', sub_officers: 'Senior Officers', sub_gallery: 'Gallery', sub_manage: 'Data & Updates',
     sub_abedon: 'Applications', sub_abedon_form: 'Application Letter', sub_law: 'Learn Law',
-    law_search_placeholder: 'Search law, section or question', law_back: '← Back', law_all_categories: '← All categories',
-    law_simple: 'In simple words', law_main: 'Main points', law_example: 'Example', law_remember: 'Remember',
+    law_search_placeholder: 'Search law, section or question… e.g. section 302?', law_back: '← Back', law_all_categories: '← All categories',
+    law_simple: 'Simple explanation', law_main: 'Main points', law_example: 'Real example', law_remember: 'Remember',
     law_reference: 'Reference', law_source: 'See official source', law_lessons_count: '{n} lessons',
     law_questions_count: '{n} questions', law_show_answer: 'Show answer', law_hide_answer: 'Hide answer',
     law_correct_answer: 'Correct answer', law_explanation: 'Explanation', law_unknown_mark: 'Mark as unknown',
@@ -6515,6 +6515,442 @@ function lawCategoryCount(category, lessons, mcqs, history, unknownIds) {
   return lawMcqFor(category, mcqs, history, unknownIds).length;
 }
 
+/* ---- Law rearrangement (web v67): grouped categories ----
+   The Sheet keeps its original category_ids; the dashboard groups
+   them for reading (owner-approved demo, existing DMP colours).
+   A দণ্ডবিধি 35 · B ফৌজদারি কার্যবিধি 40 (crpc+investigation+
+   procedure) · C সাক্ষ্য 18 · D পুলিশ আইন ও PRB 35 (police-act+
+   prb+duty+power) · E বিশেষ আইন 111 (minor-act) · F সংবিধান 3
+   (constitution/rights lessons inside law-index) · G অন্যান্য 44
+   (definition+difference+real-problem+advice+rest of law-index).
+   Every lesson lands in exactly one group; counts are always
+   computed from the live Sheet data, never hardcoded in the UI. */
+const LAW_PROGRESS_KEY = 'dmp_law_progress_v1';
+const LAW_CONSTITUTION_IDS = ['hb-constitution', 'hb-udhr', 'hb-uncrc'];
+const LAW_GROUPS = [
+  { id: 'penal', icon: 'scale', grad: 'grad-indigo', accent: '#5D6BFF',
+    titleBn: 'বাংলাদেশ দণ্ডবিধি', titleEn: 'Penal Code',
+    subBn: 'Penal Code, 1860', subEn: 'Penal Code, 1860',
+    cats: ['penal'],
+    subs: [
+      ['offence', 'অপরাধ ও শাস্তি', 'Offences & punishment'],
+      ['hurt', 'হত্যা ও আঘাত', 'Homicide & hurt'],
+      ['theft', 'চুরি ও ডাকাতি', 'Theft & robbery'],
+      ['cheating', 'প্রতারণা', 'Cheating'],
+      ['trust', 'বিশ্বাসভঙ্গ', 'Criminal breach of trust'],
+      ['conspiracy', 'ষড়যন্ত্র', 'Conspiracy'],
+      ['other', 'অন্যান্য', 'Other']] },
+  { id: 'crpc', icon: 'gavel', grad: 'grad-cyan', accent: '#0EA5C6',
+    titleBn: 'ফৌজদারি কার্যবিধি', titleEn: 'Criminal Procedure',
+    subBn: 'CrPC, 1898 • গ্রেফতার, তদন্ত, বিচার', subEn: 'CrPC, 1898',
+    cats: ['crpc', 'investigation', 'procedure'],
+    subs: [
+      ['arrest', 'গ্রেফতার', 'Arrest'],
+      ['search', 'তল্লাশি', 'Search'],
+      ['seizure', 'জব্দ', 'Seizure'],
+      ['investigation', 'তদন্ত', 'Investigation'],
+      ['bail', 'জামিন', 'Bail'],
+      ['power', 'পুলিশি ক্ষমতা', 'Police powers'],
+      ['court', 'আদালত', 'Court'],
+      ['other', 'অন্যান্য', 'Other']] },
+  { id: 'evidence', icon: 'evidence', grad: 'grad-purple', accent: '#8B5CF6',
+    titleBn: 'সাক্ষ্য আইন', titleEn: 'Evidence Act',
+    subBn: 'Evidence Act, 1872 • প্রমাণের নিয়ম', subEn: 'Evidence Act, 1872',
+    cats: ['evidence'],
+    subs: [
+      ['basics', 'সংজ্ঞা ও প্রাসঙ্গিকতা', 'Basics & relevancy'],
+      ['confession', 'স্বীকারোক্তি', 'Confession'],
+      ['document', 'দালিলিক ও ডিজিটাল', 'Documentary & digital'],
+      ['burden', 'প্রমাণের দায়', 'Burden of proof'],
+      ['witness', 'সাক্ষী ও জেরা', 'Witness & cross-examination'],
+      ['other', 'অন্যান্য', 'Other']] },
+  { id: 'police', icon: 'shield', grad: 'grad-emerald', accent: '#10B981',
+    titleBn: 'পুলিশ আইন ও PRB', titleEn: 'Police Act & PRB',
+    subBn: 'Police Act, 1861 • PRB, 1943', subEn: 'Police Act, 1861 • PRB, 1943',
+    cats: ['police-act', 'prb', 'duty', 'power'],
+    subs: [
+      ['police-act', 'পুলিশ আইন', 'Police Act'],
+      ['prb', 'পিআরবি', 'PRB'],
+      ['duty', 'দায়িত্ব ও কর্তব্য', 'Duties'],
+      ['power', 'ক্ষমতা', 'Powers']] },
+  { id: 'special', icon: 'layers', grad: 'grad-red', accent: '#E5484D',
+    titleBn: 'বিশেষ আইন', titleEn: 'Special Acts',
+    subBn: 'মাদক, নারী ও শিশু, সাইবারসহ বিশেষ আইনসমূহ', subEn: 'Special acts',
+    cats: ['minor-act'],
+    subs: [
+      ['drugs', 'মাদক', 'Narcotics'],
+      ['women-children', 'নারী ও শিশু', 'Women & children'],
+      ['cyber', 'সাইবার', 'Cyber'],
+      ['trafficking', 'মানব পাচার', 'Human trafficking'],
+      ['road', 'সড়ক পরিবহন', 'Road transport'],
+      ['arms', 'অস্ত্র ও বিস্ফোরক', 'Arms & explosives'],
+      ['other', 'অন্যান্য', 'Other']] },
+  { id: 'constitution', icon: 'book', grad: 'grad-amber', accent: '#F59E0B',
+    titleBn: 'সংবিধান', titleEn: 'Constitution',
+    subBn: 'সংবিধান ও মৌলিক অধিকার', subEn: 'Constitution & fundamental rights',
+    cats: [],
+    subs: [
+      ['constitution', 'সংবিধান', 'Constitution'],
+      ['rights', 'মানবাধিকার', 'Human rights'],
+      ['child-rights', 'শিশু অধিকার', 'Child rights']] },
+  { id: 'other', icon: 'list', grad: 'grad-indigo', accent: '#5D6BFF',
+    titleBn: 'অন্যান্য গুরুত্বপূর্ণ আইন', titleEn: 'Other Important Law',
+    subBn: 'সংজ্ঞা • পার্থক্য • বাস্তব সমস্যা', subEn: 'Definitions • differences • real problems',
+    cats: ['definition', 'difference', 'real-problem', 'advice', 'law-index'],
+    subs: [
+      ['definition', 'সংজ্ঞা', 'Definitions'],
+      ['difference', 'পার্থক্য', 'Differences'],
+      ['real-problem', 'বাস্তব সমস্যা', 'Real problems'],
+      ['advice', 'পরামর্শ', 'Guidance'],
+      ['law-index', 'আইনের সূচি', 'Index of laws']] }
+];
+function lawGroupById(id) {
+  return LAW_GROUPS.find((g) => g.id === id) || null;
+}
+function lawIsConstitutionLesson(lesson) {
+  if (!lesson) return false;
+  if (LAW_CONSTITUTION_IDS.includes(lesson.id)) return true;
+  return lesson.categoryId === 'law-index' &&
+    /সংবিধান|মানবাধিকার সনদ|শিশু অধিকার সনদ/.test(lesson.titleBn || '');
+}
+function lawGroupForLesson(lesson) {
+  if (!lesson) return 'other';
+  if (lawIsConstitutionLesson(lesson)) return 'constitution';
+  const g = LAW_GROUPS.find((x) => x.cats.includes(lesson.categoryId));
+  return g ? g.id : 'other';
+}
+/* Subtopic by title keywords (Sheet text itself is untouched).
+   Order matters: specific topics are checked before broad ones. */
+function lawSubtopicForLesson(lesson) {
+  if (!lesson) return 'other';
+  const group = lawGroupForLesson(lesson);
+  const t = String(lesson.titleBn || '');
+  const has = (re) => re.test(t);
+  if (group === 'penal') {
+    if (has(/ষড়যন্ত্র|প্ররোচনা|সাধারণ অভিপ্রায়|যৌথ দায়/)) return 'conspiracy';
+    if (has(/বিশ্বাসভঙ্গ|আত্মসাৎ/)) return 'trust';
+    if (has(/প্রতারণা|জালিয়াতি|জাল মুদ্রা/)) return 'cheating';
+    if (has(/খুন|নরহত্যা|আঘাত|অপহরণ|হরণ|ধর্ষণ|অন্যায় বাধা|অন্যায় আটক|অপরাধমূলক বল|আক্রমণ/)) return 'hurt';
+    if (has(/চুরি|ডাকাতি|দস্যুতা|চাঁদাবাজি|অপকর্ম|অনধিকার প্রবেশ/)) return 'theft';
+    if (has(/দণ্ডবিধি কী|শাস্তির প্রকার|তথ্যের ভুল|অপ্রকৃতিস্থ|সম্মতি|আত্মরক্ষা|অপরাধের চেষ্টা|বর্ধিত শাস্তি/)) return 'offence';
+    return 'other';
+  }
+  if (group === 'crpc') {
+    if (has(/জামিন/)) return 'bail';
+    if (has(/তল্লাশি/)) return 'search';
+    if (has(/জব্দ|ক্রোক|সম্পত্তির নিষ্পত্তি|উদ্ধার/)) return 'seizure';
+    if (has(/তদন্ত|এজাহার|সুরতহাল|সাক্ষী পরীক্ষা|শনাক্তকরণ|অভিযোগপত্র|পুলিশ প্রতিবেদন|ঘটনাস্থল|বক্তব্যের ব্যবহার|ডাক্তারি পরীক্ষা|মামলার ধাপ/)) return 'investigation';
+    if (has(/গ্রেপ্তার|গ্রেফতার|রিমান্ড|হাজত|পরোয়ানা|ওয়ারেন্ট|হাজির/)) return 'arrest';
+    if (has(/ক্ষমতা|ছত্রভঙ্গ|বেআইনি সমাবেশ|মুচলেকা|জনউপদ্রব/)) return 'power';
+    if (has(/আদালত|প্রসিকিউটর|চার্জ|আপিল|আপস|প্রত্যাহার|সমন|মুচলেকা|জনউপদ্রব|আমল|অভিযোগ|হাইকোর্ট/)) return 'court';
+    return 'other';
+  }
+  if (group === 'evidence') {
+    if (has(/স্বীকারোক্তি|দোষস্বীকার|স্বীকৃতি|মৃত্যুকালীন/)) return 'confession';
+    if (has(/দালিলিক|ডিজিটাল|সরকারি দলিল|অনুমান/)) return 'document';
+    if (has(/প্রমাণের দা|প্রমাণের ভার/)) return 'burden';
+    if (has(/জেরা|সাক্ষী|ইস্টপেল|বিশেষজ্ঞ|চরিত্র/)) return 'witness';
+    if (has(/সাক্ষ্য আইন কী|সংজ্ঞা|প্রাসঙ্গিক|মৌখিক|প্রমাণ করতে হয় না|সাক্ষ্য নেওয়া/)) return 'basics';
+    return 'other';
+  }
+  if (group === 'police') return lesson.categoryId;
+  if (group === 'special') {
+    if (has(/মাদকদ্রব্য/)) return 'drugs';
+    if (has(/মানব পাচার/)) return 'trafficking';
+    if (has(/সাইবার|তথ্য ও যোগাযোগ প্রযুক্তি/)) return 'cyber';
+    if (has(/সড়ক পরিবহন|মেট্রোরেল/)) return 'road';
+    if (has(/অস্ত্র আইন|বিস্ফোরক/)) return 'arms';
+    if (has(/নারী ও শিশু|যৌতুক|বাল্যবিবাহ|শিশু আইন|পারিবারিক সহিংসতা|পর্নোগ্রাফি|এসিড অপরাধ/)) return 'women-children';
+    return 'other';
+  }
+  if (group === 'constitution') {
+    if (has(/শিশু অধিকার/)) return 'child-rights';
+    if (has(/মানবাধিকার/)) return 'rights';
+    return 'constitution';
+  }
+  return ['definition', 'difference', 'real-problem', 'advice', 'law-index']
+    .includes(lesson.categoryId) ? lesson.categoryId : 'law-index';
+}
+function lawLessonsForGroup(lessons, groupId, subId) {
+  return (lessons || []).filter((l) => lawGroupForLesson(l) === groupId &&
+    (!subId || lawSubtopicForLesson(l) === subId));
+}
+function lawGroupCounts(lessons) {
+  const counts = {};
+  LAW_GROUPS.forEach((g) => { counts[g.id] = 0; });
+  (lessons || []).forEach((l) => { counts[lawGroupForLesson(l)]++; });
+  counts.total = (lessons || []).length;
+  return counts;
+}
+function lawSubtopicCounts(lessons, groupId) {
+  const counts = {};
+  lawLessonsForGroup(lessons, groupId).forEach((l) => {
+    const s = lawSubtopicForLesson(l);
+    counts[s] = (counts[s] || 0) + 1;
+  });
+  return counts;
+}
+function lawOneLine(lesson) {
+  const text = String((lesson && (lesson.simpleBn || lesson.mainBn)) || '')
+    .replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  const first = (text.match(/^[^।.!?]+[।.!?]?/) || [text])[0].trim() || text;
+  return first.length > 110 ? first.slice(0, 107).trim() + '…' : first;
+}
+/* Deterministic day rotation (same lesson all day, changes daily). */
+function lawDayNumber(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return 0;
+  return Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 86400000);
+}
+function lawTodayLesson(lessons, dateStr) {
+  const pool = (lessons || []).filter((l) =>
+    !['advice', 'law-index'].includes(l.categoryId) && l.reference);
+  if (!pool.length) return null;
+  return pool[Math.abs(lawDayNumber(dateStr)) % pool.length];
+}
+function lawSeededShuffle(arr, seed) {
+  const out = (arr || []).slice();
+  let s = (Number(seed) || 1) >>> 0 || 1;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    const t = out[i]; out[i] = out[j]; out[j] = t;
+  }
+  return out;
+}
+function lawDailyChallenge(mcqs, dateStr) {
+  return lawSeededShuffle(mcqs || [], lawDayNumber(dateStr) * 7 + 11).slice(0, 5);
+}
+/* Section-identification questions built only from Sheet lessons:
+   the correct option is the lesson's own reference. */
+function lawSectionQuestions(lessons, seed, limit) {
+  const pool = (lessons || []).filter((l) => l.titleBn && l.reference);
+  const picked = lawSeededShuffle(pool, seed).slice(0, limit || 10);
+  return picked.map((lesson, i) => {
+    const sameGroup = pool.filter((l) => l.id !== lesson.id &&
+      lawGroupForLesson(l) === lawGroupForLesson(lesson) &&
+      l.reference !== lesson.reference);
+    const others = lawSeededShuffle(
+      sameGroup.length >= 3 ? sameGroup : pool.filter((l) => l.id !== lesson.id),
+      (Number(seed) || 1) + i * 13).slice(0, 3);
+    const options = lawSeededShuffle(
+      [lesson.reference, ...others.map((l) => l.reference)],
+      (Number(seed) || 1) + i * 29);
+    return {
+      id: 'sec-' + lesson.id,
+      questionBn: '“' + lesson.titleBn.replace(/\s*—.*$/, '') + '” — কোন ধারা/রেফারেন্স?',
+      options, answerIndex: options.indexOf(lesson.reference),
+      explanationBn: lawOneLine(lesson), reference: lesson.reference
+    };
+  }).filter((q) => q.options.length >= 2 && q.answerIndex >= 0);
+}
+/* True/false statements built only from the MCQ bank itself. */
+function lawTrueFalseQuestions(mcqs, seed, limit) {
+  const pool = (mcqs || []).filter((m) => m.options && m.options.length >= 2);
+  return lawSeededShuffle(pool, seed).slice(0, limit || 10).map((m, i) => {
+    const truthful = i % 2 === 0;
+    const shown = truthful ? m.options[m.answerIndex]
+      : m.options[(m.answerIndex + 1) % m.options.length];
+    return {
+      id: 'tf-' + m.id,
+      questionBn: m.questionBn + ' উত্তর: ' + shown + ' — এই উত্তরটি কি সঠিক?',
+      options: ['সত্য (সঠিক)', 'মিথ্যা (ভুল)'],
+      answerIndex: truthful ? 0 : 1,
+      explanationBn: (m.explanationBn || '') +
+        (m.explanationBn ? ' ' : '') + 'সঠিক উত্তর: ' + m.options[m.answerIndex],
+      reference: m.reference || ''
+    };
+  });
+}
+function lawRelatedLessons(lesson, lessons, limit) {
+  if (!lesson) return [];
+  const group = lawGroupForLesson(lesson);
+  const sub = lawSubtopicForLesson(lesson);
+  const score = (l) => (lawSubtopicForLesson(l) === sub ? 2 : 0) +
+    (l.tags || []).filter((t) => (lesson.tags || []).includes(t) &&
+      !['possible', 'past'].includes(t)).length;
+  return (lessons || [])
+    .filter((l) => l.id !== lesson.id && lawGroupForLesson(l) === group)
+    .map((l) => ({ l, s: score(l) }))
+    .sort((a, b) => b.s - a.s || a.l.sort - b.l.sort)
+    .slice(0, limit || 4).map((x) => x.l);
+}
+/* Penalty / police-action lines are only ever quoted from the
+   lesson's own Sheet text; nothing is invented. Exam info comes
+   from the Sheet tags. Missing pieces stay "যাচাই প্রয়োজন". */
+function lawVerifiedBits(lesson) {
+  const text = [lesson && lesson.mainBn, lesson && lesson.simpleBn]
+    .filter(Boolean).join(' ');
+  const sentences = text.split('।').map((s) => s.trim()).filter(Boolean)
+    .map((s) => s + '।');
+  const pick = (re) => sentences.find((s) => re.test(s) && s.length <= 220) || '';
+  const tags = (lesson && lesson.tags) || [];
+  return {
+    penalty: pick(/শাস্তি|কারাদণ্ড|জরিমানা|মৃত্যুদণ্ড|যাবজ্জীবন/),
+    police: pick(/পুলিশ.{0,40}(করবে|করণীয়|দায়িত্ব|ক্ষমতা|পারবে|পারে)/),
+    exam: tags.includes('past')
+      ? 'বিগত পরীক্ষার ধরনের বিষয় (Sheet-এ past tag দেওয়া)।'
+      : tags.includes('possible')
+        ? 'সম্ভাব্য পরীক্ষার বিষয় (Sheet-এ possible tag দেওয়া)।' : ''
+  };
+}
+/* ---- personal progress (this phone only) ---- */
+function normalizeLawProgress(raw) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const arr = (v, max) => Array.isArray(v)
+    ? [...new Set(v.map(String).filter(Boolean))].slice(0, max || 500) : [];
+  const studied = {};
+  if (r.studied && typeof r.studied === 'object') {
+    Object.keys(r.studied).slice(0, 1000).forEach((k) => {
+      if (k) studied[k] = String(r.studied[k] || '');
+    });
+  }
+  const cards = {};
+  if (r.cards && typeof r.cards === 'object') {
+    Object.keys(r.cards).slice(0, 1000).forEach((k) => {
+      const c = r.cards[k] || {};
+      cards[k] = { level: Math.min(5, Math.max(0, Number(c.level) || 0)),
+        due: String(c.due || '') };
+    });
+  }
+  const scores = Array.isArray(r.scores) ? r.scores.slice(-50)
+    .filter((s) => s && Number.isFinite(Number(s.total)))
+    .map((s) => ({ mode: String(s.mode || ''), correct: Number(s.correct) || 0,
+      total: Number(s.total) || 0, at: String(s.at || '') })) : [];
+  return { studied, recent: arr(r.recent, 30), days: arr(r.days, 400),
+    bookmarks: arr(r.bookmarks, 500), scores, cards,
+    searches: arr(r.searches, 12) };
+}
+function lawAddDay(progress, dateStr) {
+  const p = normalizeLawProgress(progress);
+  if (dateStr && !p.days.includes(dateStr)) p.days.push(dateStr);
+  p.days.sort();
+  return p;
+}
+function lawRecordView(progress, lessonId, dateStr) {
+  let p = lawAddDay(progress, dateStr);
+  if (!lessonId) return p;
+  p.studied[lessonId] = dateStr || p.studied[lessonId] || '';
+  p.recent = [lessonId, ...p.recent.filter((x) => x !== lessonId)].slice(0, 30);
+  return p;
+}
+function lawStreak(progress, todayStr) {
+  const days = new Set(normalizeLawProgress(progress).days);
+  let cursor = lawDayNumber(todayStr);
+  const fmt = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
+  if (!days.has(fmt(cursor))) cursor -= 1; /* streak survives until today ends */
+  let streak = 0;
+  while (days.has(fmt(cursor))) { streak++; cursor -= 1; }
+  return streak;
+}
+function lawToggleBookmark(progress, lessonId) {
+  const p = normalizeLawProgress(progress);
+  if (!lessonId) return p;
+  p.bookmarks = p.bookmarks.includes(lessonId)
+    ? p.bookmarks.filter((x) => x !== lessonId)
+    : [lessonId, ...p.bookmarks];
+  return p;
+}
+function lawRecordScore(progress, mode, correct, total, dateStr) {
+  const p = lawAddDay(progress, dateStr);
+  p.scores = [...p.scores, { mode: String(mode || ''),
+    correct: Number(correct) || 0, total: Number(total) || 0,
+    at: dateStr || '' }].slice(-50);
+  return p;
+}
+const LAW_CARD_INTERVALS = [1, 3, 7, 14, 30, 60];
+function lawRecordCard(progress, mcqId, known, dateStr) {
+  const p = lawAddDay(progress, dateStr);
+  if (!mcqId) return p;
+  const cur = p.cards[mcqId] || { level: 0, due: '' };
+  const level = known ? Math.min(5, cur.level + 1) : 0;
+  const dueDay = lawDayNumber(dateStr) +
+    (known ? LAW_CARD_INTERVALS[level] : 1);
+  p.cards[mcqId] = { level,
+    due: new Date(dueDay * 86400000).toISOString().slice(0, 10) };
+  return p;
+}
+function lawRevisionDue(progress, todayStr) {
+  const p = normalizeLawProgress(progress);
+  return Object.keys(p.cards).filter((id) =>
+    p.cards[id].due && p.cards[id].due <= String(todayStr || ''));
+}
+function lawRecordSearch(progress, query) {
+  const p = normalizeLawProgress(progress);
+  const q = String(query || '').trim();
+  if (q.length < 2) return p;
+  p.searches = [q, ...p.searches.filter((x) => x !== q)].slice(0, 12);
+  return p;
+}
+function lawWeakTopics(history, mcqs) {
+  const wrong = new Set((history && history.wrong) || []);
+  const counts = {};
+  (mcqs || []).forEach((m) => {
+    if (wrong.has(m.id)) counts[m.categoryId] = (counts[m.categoryId] || 0) + 1;
+  });
+  return Object.keys(counts).map((id) => ({ id, count: counts[id] }))
+    .sort((a, b) => b.count - a.count);
+}
+/* Smart search: local first; AI only for weak results or a
+   natural-language question. */
+function lawSearchNeedsAi(query, resultCount) {
+  const q = String(query || '').trim();
+  if (!q) return false;
+  if ((resultCount || 0) < 3) return true;
+  return q.length >= 12 && /কী|কেন|কীভাবে|কিভাবে|what|how|why|\?/i.test(q);
+}
+function lawSearchSuggestions(query, lessons, mcqs) {
+  const q = normalizeSearchText(query || '');
+  if (q.length < 2) return [];
+  const out = [];
+  (lessons || []).forEach((l) => {
+    if (out.length < 6 && normalizeSearchText(l.titleBn).includes(q)) {
+      out.push({ kind: 'lesson', id: l.id, label: l.titleBn });
+    }
+  });
+  return out;
+}
+/* AI Tutor prompt: only the question (plus lesson title/reference
+   for Ask AI) ever leaves the phone. References are mandatory and
+   uncertainty must be admitted, never papered over. */
+function lawAiPrompt(query, lesson, lang) {
+  const en = normalizeLang(lang) === 'en';
+  const lines = [en
+    ? 'You are the Law Tutor inside a Bangladesh Police member app. Answer in simple English.'
+    : 'তুমি বাংলাদেশ পুলিশ সদস্যদের অ্যাপের Law টিউটর। সহজ বাংলায় উত্তর দাও।',
+  en
+    ? 'Rules: always cite the act name and section/article number for every legal point. Never invent a section, penalty or procedure. If you are not sure, clearly write "যাচাই প্রয়োজন" and tell the reader to check the official source (bdlaws.minlaw.gov.bd). Keep it short: simple meaning, main points, one example if helpful. This is study help, not legal advice.'
+    : 'নিয়ম: প্রতিটি আইনি কথায় আইনের নাম ও ধারা/অনুচ্ছেদ নম্বর অবশ্যই উল্লেখ করবে। ধারা, শাস্তি বা পদ্ধতি কখনো বানিয়ে বলবে না। নিশ্চিত না হলে স্পষ্ট লিখবে "যাচাই প্রয়োজন" এবং সরকারি source (bdlaws.minlaw.gov.bd) দেখতে বলবে। ছোট করে লিখবে: সহজ মানে, মূল কথা, দরকার হলে একটি উদাহরণ। এটি পড়ার সাহায্য, আইনি পরামর্শ নয়।'];
+  if (lesson && (lesson.titleBn || lesson.reference)) {
+    lines.push((en ? 'Lesson: ' : 'পাঠ: ') +
+      String(lesson.titleBn || '') +
+      (lesson.reference ? ' (' + lesson.reference + ')' : ''));
+  }
+  lines.push((en ? 'Question: ' : 'প্রশ্ন: ') + String(query || '').trim());
+  return lines.join('\n');
+}
+function lawRouteParent(screen, opts) {
+  const o = opts || {};
+  if (screen === 'subtopic' && o.groupId) return '#/law/group/' + o.groupId;
+  if (screen === 'lesson' && o.lesson) {
+    return '#/law/group/' + lawGroupForLesson(o.lesson) + '/' +
+      lawSubtopicForLesson(o.lesson);
+  }
+  if (screen === 'ai' && o.lessonId) {
+    return '#/law/lesson/' + encodeURIComponent(o.lessonId);
+  }
+  if (screen === 'practice') return '#/law/exam';
+  if (screen === 'category' && o.catId) {
+    return ['mcq-study', 'mcq-exam', 'model-test', 'past-exam',
+      'definition-exam', 'possible', 'question-bank', 'wrong',
+      'unknown', 'advice'].includes(o.catId)
+      ? '#/law/exam' : '#/law';
+  }
+  return '#/law';
+}
+
+
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, parseOwnerHash, ownerHashFor, lawParentHash, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
@@ -6550,7 +6986,15 @@ if (typeof module !== 'undefined' && module.exports) {
     LAW_FALLBACK_CATEGORIES, mapLawCategories, mapLawLessons, mapLawMcq,
     lawLessonsFor, lawMcqFor, lawQuizLimit, lawShuffle, lawScore,
     normalizeLawHistory, recordLawResult, toggleLawUnknown, searchLaw,
-    lawCategoryCount };
+    lawCategoryCount, LAW_GROUPS, LAW_PROGRESS_KEY, lawGroupById,
+    lawIsConstitutionLesson, lawGroupForLesson, lawSubtopicForLesson,
+    lawLessonsForGroup, lawGroupCounts, lawSubtopicCounts, lawOneLine,
+    lawDayNumber, lawTodayLesson, lawSeededShuffle, lawDailyChallenge,
+    lawSectionQuestions, lawTrueFalseQuestions, lawRelatedLessons,
+    lawVerifiedBits, normalizeLawProgress, lawRecordView, lawStreak,
+    lawToggleBookmark, lawRecordScore, lawRecordCard, lawRevisionDue,
+    lawRecordSearch, lawWeakTopics, lawSearchNeedsAi,
+    lawSearchSuggestions, lawAiPrompt, lawRouteParent };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -6572,6 +7016,9 @@ if (typeof document !== 'undefined') {
     abedon: { templates: null, inactiveIds: [], currentId: null, manualEdit: false, lastAutoBrush: '', fieldValues: {}, fontsReady: false },
     emergency: { list: null, openUnit: null },
     law: { data: null, screen: 'home', catId: null, lessonId: null,
+      groupId: null, subId: null, practiceMode: null, practice: null,
+      aiLessonId: null, aiChat: [], aiLoading: false, aiLastQuestion: '',
+      pendingAiQuestion: null, progress: null, syncError: false, timer: null,
       query: '', quiz: null, revealed: {}, history: { wrong: [] }, unknown: [] },
     phonebook: { data: null, loading: false, refreshing: false, error: '', query: '', mainKey: null, trail: [], exact: false, source: '', stale: true, promise: null },
     gallery: { openCategory: null },
@@ -14102,7 +14549,10 @@ if (typeof document !== 'undefined') {
   }
   async function syncLawDataOnce() {
     if (!SheetConfig.LAW_CATEGORIES_CSV_URL) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (!lawData().lessons.length) state.law.syncError = true;
+      return;
+    }
     try {
       const [catCsv, lesCsv, mcqCsv] = await Promise.all([
         fetchText(SheetConfig.LAW_CATEGORIES_CSV_URL),
@@ -14127,11 +14577,16 @@ if (typeof document !== 'undefined') {
           ? mapLawMcq(mcq.objects) : []
       };
       state.law.data = data;
+      state.law.syncError = false;
       markSideSync('law');
       try { localStorage.setItem(LAW_CACHE_KEY, JSON.stringify(data)); } catch (e) {}
       applyLawHomeTile();
       if (state.view === 'law') renderLaw();
-    } catch (e) { /* keep cache/fallback law data */ }
+    } catch (e) {
+      /* keep cache/fallback law data; surface the failure honestly */
+      state.law.syncError = true;
+      if (state.view === 'law') renderLaw();
+    }
   }
   function lawSaveHistory() {
     try { localStorage.setItem(LAW_HISTORY_KEY, JSON.stringify(state.law.history)); } catch (e) {}
@@ -14162,12 +14617,384 @@ if (typeof document !== 'undefined') {
       esc(sourceLabel || L('law_source')) + '</a>';
     return html + '</div>';
   }
+  /* ---- Law rearrangement (web v67) UI ----
+     Dashboard / grouped categories / lesson detail / exam hub /
+     AI Tutor / practice, in the existing DMP light UI. Every
+     screen is a hash level, so Back pops exactly one level. */
+  function lawT(bn, en) { return state.lang === 'en' ? en : bn; }
+  function lawToday() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function lawProgress() {
+    if (!state.law.progress) {
+      let raw = null;
+      try { raw = JSON.parse(localStorage.getItem(LAW_PROGRESS_KEY) || 'null'); } catch (e) {}
+      state.law.progress = normalizeLawProgress(raw);
+    }
+    return state.law.progress;
+  }
+  function lawSaveProgress() {
+    try {
+      localStorage.setItem(LAW_PROGRESS_KEY, JSON.stringify(state.law.progress));
+    } catch (e) {}
+  }
+  function lawNumLabel(n) { return fmtDigits(n, state.lang); }
+  function lawGroupTitle(g) { return lawT(g.titleBn, g.titleEn); }
+  function lawGroupSub(g) { return lawT(g.subBn, g.subEn); }
+  function lawSubTitle(group, subId) {
+    const s = (group.subs || []).find((x) => x[0] === subId);
+    return s ? lawT(s[1], s[2]) : subId;
+  }
+  function lawLessonById(id) {
+    return lawData().lessons.find((l) => l.id === id) || null;
+  }
+  function lawCurrentParentHash() {
+    const s = state.law;
+    if (s.screen === 'lesson') {
+      const lesson = lawLessonById(s.lessonId);
+      if (lesson) return lawRouteParent('lesson', { lesson });
+      return '#/law';
+    }
+    if (s.screen === 'ai') {
+      return lawRouteParent('ai', { lessonId: s.aiLessonId });
+    }
+    return lawRouteParent(s.screen,
+      { groupId: s.groupId, catId: s.catId });
+  }
+  function lawBackButtonHtml(label) {
+    return '<button type="button" class="law-back" data-law-back="1">' +
+      esc(label || L('law_back')) + '</button>';
+  }
+  function lawLoadingHtml() {
+    return '<div class="law-empty law-loading" role="status">' +
+      esc(lawT('আইনের পাঠ লোড হচ্ছে…', 'Loading law lessons…')) + '</div>';
+  }
+  function lawErrorHtml() {
+    return '<div class="law-empty law-error" role="alert"><p>' +
+      esc(lawT('পাঠ লোড করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন। আগের সেভ করা পাঠ থাকলে তা-ই দেখানো হচ্ছে।',
+        'Could not load lessons. Check your connection and retry. Saved lessons are shown if available.')) +
+      '</p><button type="button" class="law-chip-btn" data-law-retry-sync="1">' +
+      esc(lawT('আবার চেষ্টা করুন', 'Retry')) + '</button></div>';
+  }
+
+  function renderLaw() {
+    const body = $('law-body');
+    if (!body) return;
+    const data = lawData();
+    lawProgress();
+    const meta = lawMeta();
+    const titleEl = $('law-hero-title');
+    const subEl = $('law-hero-sub');
+    if (titleEl) titleEl.textContent = lawTitle(meta.home) || L('sub_law');
+    if (subEl) subEl.textContent = lawSubtitle(meta.home);
+    applyLawHomeTile();
+    const searchInput = $('law-search');
+    if (searchInput && searchInput.value !== state.law.query) {
+      searchInput.value = state.law.query;
+    }
+    const clearBtn = $('law-search-clear');
+    if (clearBtn) clearBtn.hidden = !state.law.query;
+    if (state.law.query && state.law.screen === 'home') {
+      body.innerHTML = lawSearchHtml();
+      return;
+    }
+    switch (state.law.screen) {
+      case 'lesson': body.innerHTML = lawLessonHtml(); return;
+      case 'group':
+      case 'subtopic': body.innerHTML = lawGroupHtml(); return;
+      case 'category': body.innerHTML = lawCategoryHtml(); return;
+      case 'exam': body.innerHTML = lawExamHubHtml(); return;
+      case 'ai': body.innerHTML = lawAiHtml(); return;
+      case 'practice': body.innerHTML = lawPracticeHtml(); return;
+      case 'progress': body.innerHTML = lawProgressHtml(); return;
+      case 'saved': body.innerHTML = lawSavedHtml(); return;
+      default: body.innerHTML = lawDashboardHtml();
+    }
+  }
+
+  /* ---------- dashboard ---------- */
+  function lawDashboardHtml() {
+    const data = lawData();
+    const progress = lawProgress();
+    const today = lawToday();
+    const counts = lawGroupCounts(data.lessons);
+    let html = '<div class="law-dash-head"><h3>' +
+      esc(lawT('স্বাগতম, আইন শিখুন', 'Welcome, learn law')) + '</h3><p>' +
+      esc(lawT('পুলিশ সদস্যদের জন্য সহজ বাংলায় আইন',
+        'Law in simple language for police members')) + '</p></div>';
+    if (state.law.syncError && !data.lessons.length) html += lawErrorHtml();
+    else if (!data.lessons.length) html += lawLoadingHtml();
+    /* আজকের আইন */
+    const todayLesson = lawTodayLesson(data.lessons, today);
+    if (todayLesson) {
+      html += '<div class="law-today"><div class="law-today-main">' +
+        '<span class="law-today-kicker">★ ' +
+        esc(lawT('আজকের আইন', "Today's law")) + '</span>' +
+        '<strong>' + esc(lawTitle(todayLesson)) + '</strong>' +
+        '<span>' + esc(todayLesson.reference || '') + '</span></div>' +
+        '<button type="button" class="law-today-btn" data-law-lesson="' +
+        esc(todayLesson.id) + '">' + esc(lawT('পড়ুন', 'Read')) +
+        '</button></div>';
+    }
+    /* continue + streak */
+    const last = progress.recent.map(lawLessonById).find(Boolean);
+    const studiedCount = Object.keys(progress.studied)
+      .filter((id) => lawLessonById(id)).length;
+    const total = data.lessons.length;
+    const pct = total ? Math.round((studiedCount / total) * 100) : 0;
+    const streak = lawStreak(progress, today);
+    html += '<div class="law-dash-row">' +
+      '<button type="button" class="law-mini-card"' +
+      (last ? ' data-law-lesson="' + esc(last.id) + '"' : ' data-law-goto="group/penal"') + '>' +
+      '<span class="law-mini-kicker indigo">' +
+      esc(lawT('যেখানে থেমেছিলেন', 'Continue learning')) + '</span>' +
+      '<strong>' + esc(last ? lawTitle(last)
+        : lawT('এখনো পড়া শুরু হয়নি', 'Not started yet')) + '</strong>' +
+      '<span class="law-mini-sub">' + esc(last
+        ? lawNumLabel(studiedCount) + '/' + lawNumLabel(total) + ' ' +
+          lawT('পাঠ পড়া হয়েছে', 'lessons studied')
+        : lawT('একটি পাঠ খুললেই এখানে আসবে', 'Open a lesson and it will appear here')) +
+      '</span><span class="law-progress-bar"><span style="width:' + pct +
+      '%"></span></span></button>' +
+      '<button type="button" class="law-mini-card" data-law-goto="progress">' +
+      '<span class="law-mini-kicker orange">' +
+      esc(lawT('টানা শেখা (Streak)', 'Learning streak')) + '</span>' +
+      '<strong>' + esc(lawNumLabel(streak) + ' ' + lawT('দিন', 'days')) + '</strong>' +
+      '<span class="law-mini-sub">' +
+      esc(streak ? lawT('প্রতিদিন একটু করে শিখুন', 'Learn a little every day')
+        : lawT('আজ একটি পাঠ পড়লেই শুরু হবে', 'Read one lesson today to start')) +
+      '</span></button></div>';
+    /* recent searches */
+    let recentHtml = '';
+    if (progress.searches.length) {
+      recentHtml += '<div class="law-recent-search"><span>' +
+        esc(lawT('সাম্প্রতিক খোঁজ', 'Recent searches')) + '</span>' +
+        progress.searches.slice(0, 6).map((q) =>
+          '<button type="button" class="law-chip-btn" data-law-search-q="' +
+          esc(q) + '">' + esc(q) + '</button>').join('') + '</div>';
+    }
+    /* recently viewed */
+    const recent = progress.recent.map(lawLessonById).filter(Boolean).slice(0, 5);
+    recentHtml += '<h3 class="law-section-title law-dash-title">' +
+      esc(lawT('সম্প্রতি দেখা', 'Recently viewed')) + '</h3>';
+    recentHtml += recent.length
+      ? '<div class="law-list">' + recent.map(lawLessonCardHtml).join('') + '</div>'
+      : '<div class="law-empty law-empty-small">' +
+        esc(lawT('এখনো কোনো পাঠ দেখা হয়নি।', 'No lessons viewed yet.')) + '</div>';
+    /* বিভাগসমূহ */
+    html += '<h3 class="law-section-title law-dash-title">' +
+      esc(lawT('বিভাগসমূহ', 'Categories')) + '</h3><div class="law-group-grid">' +
+      LAW_GROUPS.map((g) => {
+        const wide = g.id === 'other' ? ' wide' : '';
+        return '<button type="button" class="law-group-card' + wide +
+          '" data-law-goto="group/' + g.id + '">' +
+          '<span class="law-tile-icon ' + g.grad + '">' +
+          lawIconSvg(g.icon, 22) + '</span><span class="law-group-main">' +
+          '<strong>' + esc(lawGroupTitle(g)) + '</strong><span>' +
+          esc(g.id === 'other'
+            ? lawGroupSub(g) + ' — ' + lawNumLabel(counts[g.id]) + lawT('টি পাঠ', ' lessons')
+            : lawNumLabel(counts[g.id]) + lawT('টি পাঠ', ' lessons')) +
+          '</span></span><span class="law-row-chev" aria-hidden="true">›</span></button>';
+      }).join('') + '</div>';
+    /* পরীক্ষা ও অনুশীলন */
+    html += '<div class="law-dash-head-row"><h3 class="law-section-title">' +
+      esc(lawT('পরীক্ষা ও অনুশীলন', 'Exams & practice')) + '</h3>' +
+      '<button type="button" class="law-more" data-law-goto="exam">' +
+      esc(lawT('সব দেখুন →', 'See all →')) + '</button></div>' +
+      '<div class="law-chip-row">' +
+      [['mcq-exam', 'এমসিকিউ পরীক্ষা', 'MCQ exam'],
+       ['model-test', 'মডেল টেস্ট', 'Model test'],
+       ['past-exam', 'বিগত পরীক্ষা', 'Past exams'],
+       ['practice/flashcards', 'ফ্ল্যাশকার্ড', 'Flashcards'],
+       ['wrong', 'ভুল উত্তর', 'Wrong answers']]
+        .map((c) => '<button type="button" class="law-practice-chip" data-law-goto="' +
+          c[0] + '">' + esc(lawT(c[1], c[2])) + '</button>').join('') +
+      '</div>';
+    /* AI টিউটর */
+    html += '<button type="button" class="law-ai-card" data-law-goto="ai">' +
+      '<span class="law-tile-icon grad-indigo">' + lawIconSvg('star', 22) +
+      '</span><span class="law-group-main"><strong>' +
+      esc(lawT('AI টিউটরকে জিজ্ঞেস করুন', 'Ask the AI Tutor')) +
+      '</strong><span>' +
+      esc(lawT('যেকোনো ধারা সহজ বাংলায় বুঝুন',
+        'Understand any section in simple words')) +
+      '</span></span><span class="law-row-chev" aria-hidden="true">›</span></button>';
+    return html + recentHtml + lawDisclaimerHtml();
+  }
+
+  /* ---------- grouped category page ---------- */
   function lawLessonCardHtml(lesson) {
-    return '<button type="button" class="law-row" data-law-lesson="' +
-      esc(lesson.id) + '"><span class="law-row-main"><span class="law-row-title">' +
+    const group = lawGroupById(lawGroupForLesson(lesson));
+    const accent = group ? group.accent : '#5D6BFF';
+    const one = lawOneLine(lesson);
+    return '<button type="button" class="law-row law-lesson-row" data-law-lesson="' +
+      esc(lesson.id) + '"><span class="law-row-accent" style="background:' +
+      accent + '"></span><span class="law-row-main"><span class="law-row-title">' +
       esc(lawTitle(lesson)) + '</span>' +
-      (lesson.reference ? '<span class="law-row-sub">' + esc(lesson.reference) + '</span>' : '') +
+      (lesson.reference ? '<span class="law-ref-chip">' +
+        esc(lesson.reference) + '</span>' : '') +
+      (one ? '<span class="law-row-sub law-one-line">' + esc(one) + '</span>' : '') +
       '</span><span class="law-row-chev" aria-hidden="true">›</span></button>';
+  }
+  function lawGroupHtml() {
+    const data = lawData();
+    const group = lawGroupById(state.law.groupId);
+    if (!group) return lawBackButtonHtml() +
+      '<div class="law-empty">' + esc(L('law_empty')) + '</div>';
+    const subId = state.law.screen === 'subtopic' ? state.law.subId : null;
+    const all = lawLessonsForGroup(data.lessons, group.id);
+    const subCounts = lawSubtopicCounts(data.lessons, group.id);
+    let html = lawBackButtonHtml(lawT('← সব বিভাগ', '← All categories')) +
+      '<div class="law-cat-head"><span class="law-tile-icon ' + group.grad + '">' +
+      lawIconSvg(group.icon, 22) + '</span><div><h3>' +
+      esc(lawGroupTitle(group)) + '</h3><p>' + esc(lawGroupSub(group)) +
+      ' • ' + esc(lawNumLabel(all.length)) + esc(lawT('টি পাঠ', ' lessons')) + '</p></div></div>';
+    html += '<div class="law-sub-chips">' +
+      '<button type="button" class="law-sub-chip' + (!subId ? ' on' : '') +
+      '" data-law-goto="group/' + group.id + '">' +
+      esc(lawT('সব', 'All')) + '</button>' +
+      group.subs.filter((s) => subCounts[s[0]])
+        .map((s) => '<button type="button" class="law-sub-chip' +
+          (subId === s[0] ? ' on' : '') + '" data-law-goto="group/' +
+          group.id + '/' + s[0] + '">' + esc(lawT(s[1], s[2])) +
+          '</button>').join('') + '</div>';
+    if (!all.length) {
+      return html + (state.law.syncError ? lawErrorHtml() : lawLoadingHtml()) +
+        lawDisclaimerHtml();
+    }
+    const sections = subId ? [[subId, lawSubTitle(group, subId)]]
+      : group.subs.filter((s) => subCounts[s[0]])
+          .map((s) => [s[0], lawT(s[1], s[2])]);
+    sections.forEach(([sid, title]) => {
+      const lessons = lawLessonsForGroup(data.lessons, group.id, sid);
+      if (!lessons.length) return;
+      html += '<div class="law-dash-head-row"><h3 class="law-section-title">' +
+        esc(title) + '</h3><span class="law-count-note">' +
+        esc(lawNumLabel(lessons.length)) + esc(lawT('টি পাঠ', ' lessons')) + '</span></div>' +
+        '<div class="law-list">' + lessons.map(lawLessonCardHtml).join('') +
+        '</div>';
+    });
+    return html + lawDisclaimerHtml();
+  }
+
+  /* ---------- lesson detail ---------- */
+  function lawLessonHtml() {
+    const lesson = lawLessonById(state.law.lessonId);
+    if (!lesson) {
+      return lawBackButtonHtml() + (lawData().lessons.length
+        ? '<div class="law-empty">' + esc(L('law_empty')) + '</div>'
+        : lawLoadingHtml());
+    }
+    const group = lawGroupById(lawGroupForLesson(lesson));
+    const progress = lawProgress();
+    const bookmarked = progress.bookmarks.includes(lesson.id);
+    const bits = lawVerifiedBits(lesson);
+    const section = (label, text, cls) => text
+      ? '<div class="law-detail-card ' + (cls || '') + '"><h4>' +
+        esc(label) + '</h4>' + String(text).split('\n').filter(Boolean)
+          .map((line) => '<p>' + esc(line) + '</p>').join('') + '</div>'
+      : '';
+    const verifyLine = '<span class="law-verify">' +
+      esc(lawT('যাচাই প্রয়োজন', 'Verification needed')) + '</span>' +
+      (lesson.sourceUrl ? ' <a href="' + esc(lesson.sourceUrl) +
+        '" target="_blank" rel="noopener">' +
+        esc(lesson.sourceLabel || L('law_source')) + '</a>' : '');
+    const bitRow = (label, value) =>
+      '<div class="law-bit-row"><strong>' + esc(label) + '</strong><span>' +
+      (value ? esc(value) : verifyLine) + '</span></div>';
+    const related = lawRelatedLessons(lesson, lawData().lessons, 4);
+    let html = lawBackButtonHtml() +
+      '<article class="law-detail">' +
+      '<div class="law-detail-head"><span class="law-ref-chip big">' +
+      esc((group ? lawGroupTitle(group) : '') +
+        (lesson.reference ? ' • ' + lesson.reference : '')) + '</span>' +
+      '<h3>' + esc(lawTitle(lesson)) + '</h3>' +
+      (lesson.reference ? '<p>' + esc(lesson.reference) + ' — ' +
+        esc(lawT('ধাপে ধাপে সহজ করে', 'step by step, made simple')) +
+        '</p>' : '') + '</div>' +
+      '<div class="law-action-row">' +
+      '<button type="button" class="law-action' + (bookmarked ? ' on' : '') +
+      '" data-law-bookmark="' + esc(lesson.id) + '">' +
+      esc(bookmarked ? lawT('সেভ করা', 'Saved')
+        : lawT('বুকমার্ক', 'Bookmark')) + '</button>' +
+      '<button type="button" class="law-action" data-law-share="' +
+      esc(lesson.id) + '">' + esc(lawT('শেয়ার', 'Share')) + '</button>' +
+      '<button type="button" class="law-action" data-law-listen="' +
+      esc(lesson.id) + '">' + esc(lawT('শুনুন', 'Listen')) + '</button>' +
+      '<button type="button" class="law-action primary" data-law-goto="ai/' +
+      esc(encodeURIComponent(lesson.id)) + '">Ask AI</button></div>' +
+      section(lawT('সহজ বাংলা ব্যাখ্যা', 'Simple explanation'),
+        lesson.simpleBn, 'accent-cyan') +
+      section(L('law_main'), lesson.mainBn, 'accent-indigo') +
+      section(lawT('বাস্তব উদাহরণ', 'Real example'),
+        lesson.exampleBn, 'accent-emerald') +
+      section(L('law_remember'), lesson.rememberBn, 'accent-amber') +
+      '<div class="law-detail-card accent-red"><h4>' +
+      esc(lawT('শাস্তি • পুলিশের করণীয় • পরীক্ষার তথ্য',
+        'Penalty • police action • exam info')) + '</h4>' +
+      bitRow(lawT('শাস্তি', 'Penalty'), bits.penalty) +
+      bitRow(lawT('পুলিশের করণীয়', 'Police action'), bits.police) +
+      bitRow(lawT('পরীক্ষার তথ্য', 'Exam info'), bits.exam) + '</div>';
+    if (related.length) {
+      html += '<h3 class="law-section-title law-dash-title">' +
+        esc(lawT('সম্পর্কিত পাঠ', 'Related lessons')) + '</h3>' +
+        '<div class="law-list">' + related.map(lawLessonCardHtml).join('') +
+        '</div>';
+    }
+    html += '<div class="law-source-line">' +
+      esc(lawT('সূত্র: ', 'Source: ')) +
+      esc(lesson.sourceLabel || lawT('আইন মন্ত্রণালয় (bdlaws)', 'Ministry of Law (bdlaws)')) +
+      (lesson.sourceUrl ? ' • <a href="' + esc(lesson.sourceUrl) +
+        '" target="_blank" rel="noopener">' +
+        esc(lawT('মূল পাঠ সরকারি source-এ', 'Original text at the official source')) +
+        '</a>' : '') + '</div></article>';
+    return html + lawDisclaimerHtml();
+  }
+
+  /* ---------- legacy categories (exam hub entries) ---------- */
+  function lawCategoryTileHtml(cat) {
+    const idx = Math.max(0, (cat.sort || 1) - 1) % LAW_GRADS.length;
+    const sub = lawSubtitle(cat) || lawCountLabel(cat);
+    return '<button type="button" class="law-tile" data-law-cat="' + esc(cat.id) + '">' +
+      '<span class="law-tile-icon ' + LAW_GRADS[idx] + '">' + lawIconSvg(cat.icon, 22) + '</span>' +
+      '<span class="law-tile-title">' + esc(lawTitle(cat)) + '</span>' +
+      '<span class="law-tile-sub">' + esc(sub) + '</span></button>';
+  }
+  function lawCategoryById(id) {
+    return lawData().categories.find((c) => c.id === id) ||
+      LAW_FALLBACK_CATEGORIES.find((c) => c.id === id) || null;
+  }
+  function lawCategoryHtml() {
+    const data = lawData();
+    const cat = lawCategoryById(state.law.catId);
+    if (!cat) return lawBackButtonHtml() +
+      '<div class="law-empty">' + esc(L('law_empty')) + '</div>';
+    let html = lawBackButtonHtml() +
+      '<div class="law-cat-head"><span class="law-tile-icon ' +
+      LAW_GRADS[Math.max(0, (cat.sort || 1) - 1) % LAW_GRADS.length] + '">' +
+      lawIconSvg(cat.icon, 22) + '</span><div><h3>' + esc(lawTitle(cat)) +
+      '</h3><p>' + esc(lawSubtitle(cat) || lawCountLabel(cat)) +
+      ' • ' + esc(lawCountLabel(cat)) + '</p></div></div>';
+    if (cat.kind === 'lessons') {
+      const lessons = lawLessonsFor(cat.id, data.lessons);
+      html += lessons.length
+        ? '<div class="law-list">' + lessons.map(lawLessonCardHtml).join('') + '</div>'
+        : '<div class="law-empty">' + esc(L('law_empty')) + '</div>';
+      return html + lawDisclaimerHtml();
+    }
+    if (cat.kind === 'quiz') return html + lawQuizHtml(cat);
+    const mcqs = lawMcqFor(cat, data.mcqs, state.law.history, state.law.unknown);
+    if (!mcqs.length) {
+      const key = cat.kind === 'history_wrong' ? 'law_empty_wrong'
+        : cat.kind === 'history_unknown' ? 'law_empty_unknown' : 'law_empty';
+      return html + '<div class="law-empty">' + esc(L(key)) + '</div>' +
+        lawDisclaimerHtml();
+    }
+    return html + mcqs.map((m) =>
+      lawMcqCardHtml(m, { revealed: Boolean(state.law.revealed[m.id]) })).join('') +
+      lawDisclaimerHtml();
   }
   function lawMcqCardHtml(m, opts) {
     const o = opts || {};
@@ -14195,108 +15022,75 @@ if (typeof document !== 'undefined') {
       esc(unknown ? L('law_unknown_marked') : L('law_unknown_mark')) + '</button></div>';
     return html + '</div>';
   }
-  function renderLaw() {
-    const body = $('law-body');
-    if (!body) return;
+
+  /* ---------- exam & practice hub ---------- */
+  function lawExamHubHtml() {
     const data = lawData();
-    const meta = lawMeta();
-    const titleEl = $('law-hero-title');
-    const subEl = $('law-hero-sub');
-    if (titleEl) titleEl.textContent = lawTitle(meta.home) || L('sub_law');
-    if (subEl) subEl.textContent = lawSubtitle(meta.home);
-    applyLawHomeTile();
-    const searchInput = $('law-search');
-    if (searchInput && searchInput.value !== state.law.query) {
-      searchInput.value = state.law.query;
+    const progress = lawProgress();
+    const due = lawRevisionDue(progress, lawToday()).length;
+    const catRow = (id) => {
+      const cat = lawCategoryById(id);
+      if (!cat) return '';
+      return '<button type="button" class="law-row" data-law-cat="' + id + '">' +
+        '<span class="law-tile-icon small ' +
+        LAW_GRADS[Math.max(0, (cat.sort || 1) - 1) % LAW_GRADS.length] + '">' +
+        lawIconSvg(cat.icon, 20) + '</span><span class="law-row-main">' +
+        '<span class="law-row-title">' + esc(lawTitle(cat)) + '</span>' +
+        '<span class="law-row-sub">' + esc(lawSubtitle(cat)) + ' • ' +
+        esc(lawCountLabel(cat)) + '</span></span>' +
+        '<span class="law-row-chev" aria-hidden="true">›</span></button>';
+    };
+    const modeRow = (route, icon, grad, title, sub) =>
+      '<button type="button" class="law-row" data-law-goto="' + route + '">' +
+      '<span class="law-tile-icon small ' + grad + '">' +
+      lawIconSvg(icon, 20) + '</span><span class="law-row-main">' +
+      '<span class="law-row-title">' + esc(title) + '</span>' +
+      '<span class="law-row-sub">' + esc(sub) + '</span></span>' +
+      '<span class="law-row-chev" aria-hidden="true">›</span></button>';
+    let html = lawBackButtonHtml() +
+      '<div class="law-dash-head"><h3>' +
+      esc(lawT('পরীক্ষা ও অনুশীলন', 'Exams & practice')) + '</h3><p>' +
+      esc(lawT('প্রশ্ন ব্যাংক থেকে অনুশীলন করুন — উত্তর ও রেফারেন্সসহ',
+        'Practise from the question bank, with answers and references')) +
+      '</p></div><div class="law-list">' +
+      modeRow('practice/daily', 'star', 'grad-amber',
+        lawT('আজকের চ্যালেঞ্জ', 'Daily challenge'),
+        lawT('প্রতিদিন ৫টি প্রশ্ন', '5 questions every day')) +
+      catRow('mcq-study') + catRow('mcq-exam') + catRow('model-test') +
+      catRow('past-exam') + catRow('definition-exam') +
+      catRow('possible') + catRow('question-bank') +
+      modeRow('practice/section', 'scale', 'grad-indigo',
+        lawT('ধারা চেনা', 'Section identification'),
+        lawT('পাঠ দেখে সঠিক ধারা বাছুন', 'Pick the right section for a lesson')) +
+      modeRow('practice/truefalse', 'check', 'grad-emerald',
+        lawT('সত্য / মিথ্যা', 'True / false'),
+        lawT('উত্তরটি সঠিক কি না বলুন', 'Say whether the answer is correct')) +
+      modeRow('practice/timed', 'timer', 'grad-cyan',
+        lawT('সময় বেঁধে পরীক্ষা', 'Timed test'),
+        lawT('১৫টি প্রশ্ন, ১০ মিনিট', '15 questions, 10 minutes')) +
+      modeRow('practice/flashcards', 'book', 'grad-purple',
+        lawT('ফ্ল্যাশকার্ড', 'Flashcards'),
+        lawT('প্রশ্ন দেখে উত্তর মনে করুন', 'Recall the answer from the question')) +
+      modeRow('practice/revision', 'history', 'grad-amber',
+        lawT('রিভিশন', 'Revision'),
+        due ? lawNumLabel(due) + lawT('টি কার্ড আজ রিভিশনের জন্য তৈরি', ' cards due for revision today')
+          : lawT('ভুল ও বাকি কার্ড আবার পড়ুন', 'Revisit wrong and due cards')) +
+      catRow('wrong') + catRow('unknown') + catRow('advice') +
+      modeRow('saved', 'star', 'grad-indigo',
+        lawT('সেভ করা পাঠ', 'Saved lessons'),
+        lawNumLabel(progress.bookmarks.length) + lawT('টি বুকমার্ক', ' bookmarks')) +
+      modeRow('progress', 'target', 'grad-emerald',
+        lawT('আমার অগ্রগতি', 'My progress'),
+        lawT('পড়া, স্কোর, স্ট্রিক ও দুর্বল বিষয়',
+          'Studied, scores, streak and weak topics')) +
+      '</div>';
+    if (!data.mcqs.length && !data.lessons.length) {
+      html += state.law.syncError ? lawErrorHtml() : lawLoadingHtml();
     }
-    const clearBtn = $('law-search-clear');
-    if (clearBtn) clearBtn.hidden = !state.law.query;
-    if (state.law.query && state.law.screen === 'home') {
-      const found = searchLaw(state.law.query, data.categories, data.lessons, data.mcqs);
-      let html = '<h3 class="law-section-title">' + esc(L('law_search_results')) + '</h3>';
-      if (!found.categories.length && !found.lessons.length && !found.mcqs.length) {
-        html += '<div class="law-empty">' + esc(L('law_no_result')) + '</div>';
-      }
-      html += found.categories.map((c) => lawCategoryTileHtml(c)).join('');
-      if (found.lessons.length) {
-        html += '<div class="law-list">' + found.lessons.map(lawLessonCardHtml).join('') + '</div>';
-      }
-      html += found.mcqs.map((m) =>
-        lawMcqCardHtml(m, { revealed: Boolean(state.law.revealed[m.id]) })).join('');
-      body.innerHTML = html;
-      return;
-    }
-    if (state.law.screen === 'lesson') { body.innerHTML = lawLessonHtml(); return; }
-    if (state.law.screen === 'category') { body.innerHTML = lawCategoryHtml(); return; }
-    body.innerHTML = '<div class="law-grid">' +
-      data.categories.map((c) => lawCategoryTileHtml(c)).join('') + '</div>' +
-      lawDisclaimerHtml();
+    return html + lawDisclaimerHtml();
   }
-  function lawCategoryTileHtml(cat) {
-    const idx = Math.max(0, (cat.sort || 1) - 1) % LAW_GRADS.length;
-    const sub = lawSubtitle(cat) || lawCountLabel(cat);
-    return '<button type="button" class="law-tile" data-law-cat="' + esc(cat.id) + '">' +
-      '<span class="law-tile-icon ' + LAW_GRADS[idx] + '">' + lawIconSvg(cat.icon, 22) + '</span>' +
-      '<span class="law-tile-title">' + esc(lawTitle(cat)) + '</span>' +
-      '<span class="law-tile-sub">' + esc(sub) + '</span></button>';
-  }
-  function lawCategoryById(id) {
-    return lawData().categories.find((c) => c.id === id) || null;
-  }
-  function lawCategoryHtml() {
-    const data = lawData();
-    const cat = lawCategoryById(state.law.catId);
-    if (!cat) return '<div class="law-empty">' + esc(L('law_empty')) + '</div>' +
-      lawBackHtml();
-    let html = lawBackHtml() +
-      '<div class="law-cat-head"><span class="law-tile-icon ' +
-      LAW_GRADS[Math.max(0, (cat.sort || 1) - 1) % LAW_GRADS.length] + '">' +
-      lawIconSvg(cat.icon, 22) + '</span><div><h3>' + esc(lawTitle(cat)) +
-      '</h3><p>' + esc(lawSubtitle(cat) || lawCountLabel(cat)) + '</p></div></div>';
-    if (cat.kind === 'lessons') {
-      const lessons = lawLessonsFor(cat.id, data.lessons);
-      html += lessons.length
-        ? '<div class="law-list">' + lessons.map(lawLessonCardHtml).join('') + '</div>'
-        : '<div class="law-empty">' + esc(L('law_empty')) + '</div>';
-      return html + lawDisclaimerHtml();
-    }
-    if (cat.kind === 'quiz') return html + lawQuizHtml(cat);
-    const mcqs = lawMcqFor(cat, data.mcqs, state.law.history, state.law.unknown);
-    if (!mcqs.length) {
-      const key = cat.kind === 'history_wrong' ? 'law_empty_wrong'
-        : cat.kind === 'history_unknown' ? 'law_empty_unknown' : 'law_empty';
-      return html + '<div class="law-empty">' + esc(L(key)) + '</div>' +
-        lawDisclaimerHtml();
-    }
-    return html + mcqs.map((m) =>
-      lawMcqCardHtml(m, { revealed: Boolean(state.law.revealed[m.id]) })).join('') +
-      lawDisclaimerHtml();
-  }
-  function lawBackHtml() {
-    return '<button type="button" class="law-back" data-law-back="1">' +
-      esc(L('law_all_categories')) + '</button>';
-  }
-  function lawLessonHtml() {
-    const lesson = lawData().lessons.find((l) => l.id === state.law.lessonId);
-    if (!lesson) return lawBackHtml() +
-      '<div class="law-empty">' + esc(L('law_empty')) + '</div>';
-    const section = (labelKey, text) => text
-      ? '<div class="law-lesson-sec"><h4>' + esc(L(labelKey)) + '</h4>' +
-        String(text).split('\n').filter(Boolean)
-          .map((line) => '<p>' + esc(line) + '</p>').join('') + '</div>'
-      : '';
-    return '<button type="button" class="law-back" data-law-back-cat="' +
-      esc(lesson.categoryId) + '">' + esc(L('law_back')) + '</button>' +
-      '<article class="law-card law-lesson"><h3>' + esc(lawTitle(lesson)) + '</h3>' +
-      section('law_simple', lesson.simpleBn) +
-      section('law_main', lesson.mainBn) +
-      section('law_example', lesson.exampleBn) +
-      (lesson.rememberBn
-        ? '<div class="law-remember"><h4>' + esc(L('law_remember')) + '</h4><p>' +
-          esc(lesson.rememberBn) + '</p></div>' : '') +
-      lawRefHtml(lesson.reference, lesson.sourceLabel, lesson.sourceUrl) +
-      '</article>' + lawDisclaimerHtml();
-  }
+
+  /* ---------- quiz (legacy categories) ---------- */
   function lawQuizHtml(cat) {
     const data = lawData();
     if (!state.law.quiz || state.law.quiz.catId !== cat.id) {
@@ -14305,42 +15099,47 @@ if (typeof document !== 'undefined') {
       state.law.quiz = { catId: cat.id, ids: picked.map((m) => m.id),
         answers: {}, submitted: false, result: null };
     }
-    const quiz = state.law.quiz;
+    return lawQuestionSetHtml(state.law.quiz, data.mcqs, 'quiz');
+  }
+  function lawQuestionSetHtml(session, bank, kind) {
     const byId = {};
-    data.mcqs.forEach((m) => { byId[m.id] = m; });
-    const mcqs = quiz.ids.map((id) => byId[id]).filter(Boolean);
-    if (!mcqs.length) {
+    (bank || []).forEach((m) => { byId[m.id] = m; });
+    const items = session.items ||
+      session.ids.map((id) => byId[id]).filter(Boolean);
+    if (!items.length) {
       return '<div class="law-empty">' + esc(L('law_empty')) + '</div>' +
         lawDisclaimerHtml();
     }
     let html = '<p class="law-quiz-hint">' + esc(L('law_quiz_hint')) + ' · ' +
-      esc(L('law_questions_count').replace('{n}', fmtDigits(mcqs.length, state.lang))) + '</p>';
-    if (quiz.submitted && quiz.result) {
+      esc(L('law_questions_count').replace('{n}', fmtDigits(items.length, state.lang))) +
+      (session.deadline && !session.submitted
+        ? ' · <span id="law-timer" class="law-timer"></span>' : '') + '</p>';
+    if (session.submitted && session.result) {
       html += '<div class="law-result"><h4>' + esc(L('law_result')) + '</h4><p>' +
         esc(L('law_score')
-          .replace('{c}', fmtDigits(quiz.result.correct, state.lang))
-          .replace('{t}', fmtDigits(quiz.result.total, state.lang))
-          .replace('{p}', fmtDigits(quiz.result.percent, state.lang))) +
+          .replace('{c}', fmtDigits(session.result.correct, state.lang))
+          .replace('{t}', fmtDigits(session.result.total, state.lang))
+          .replace('{p}', fmtDigits(session.result.percent, state.lang))) +
         '</p><button type="button" class="law-chip-btn" data-law-retry="1">' +
         esc(L('law_retry')) + '</button></div>';
     }
-    html += mcqs.map((m, qi) => {
-      const picked = quiz.answers[m.id];
+    html += items.map((m, qi) => {
+      const picked = session.answers[m.id];
       const unknown = state.law.unknown.includes(m.id);
       let card = '<div class="law-card"><p class="law-q">' +
         esc(fmtDigits(qi + 1, state.lang)) + '. ' + esc(m.questionBn) + '</p>' +
         '<div class="law-options">' + m.options.map((opt, i) => {
           let cls = 'law-option law-option-btn';
           if (picked === i) cls += ' picked';
-          if (quiz.submitted && i === m.answerIndex) cls += ' correct';
-          if (quiz.submitted && picked === i && i !== m.answerIndex) cls += ' wrong';
+          if (session.submitted && i === m.answerIndex) cls += ' correct';
+          if (session.submitted && picked === i && i !== m.answerIndex) cls += ' wrong';
           return '<button type="button" class="' + cls + '" data-law-opt="' +
             esc(m.id) + '" data-law-idx="' + i + '"' +
-            (quiz.submitted ? ' disabled' : '') + '>' +
+            (session.submitted ? ' disabled' : '') + '>' +
             '<span class="law-opt-mark">' + esc(fmtDigits(i + 1, state.lang)) +
             '</span><span>' + esc(opt) + '</span></button>';
         }).join('') + '</div>';
-      if (quiz.submitted) {
+      if (session.submitted) {
         if (picked == null) card += '<p class="law-answer-line">' +
           esc(L('law_not_answered')) + '</p>';
         card += '<p class="law-answer-line"><strong>' + esc(L('law_correct_answer')) +
@@ -14349,40 +15148,392 @@ if (typeof document !== 'undefined') {
           esc(L('law_explanation')) + ':</strong> ' + esc(m.explanationBn) + '</p>';
         card += lawRefHtml(m.reference, '', '');
       }
-      card += '<div class="law-card-actions">' +
-        '<button type="button" class="law-chip-btn' + (unknown ? ' on' : '') +
-        '" data-law-unknown="' + esc(m.id) + '">' +
-        esc(unknown ? L('law_unknown_marked') : L('law_unknown_mark')) +
-        '</button></div></div>';
-      return card;
+      if (kind === 'quiz') {
+        card += '<div class="law-card-actions">' +
+          '<button type="button" class="law-chip-btn' + (unknown ? ' on' : '') +
+          '" data-law-unknown="' + esc(m.id) + '">' +
+          esc(unknown ? L('law_unknown_marked') : L('law_unknown_mark')) +
+          '</button></div>';
+      }
+      return card + '</div>';
     }).join('');
-    if (!quiz.submitted) {
+    if (!session.submitted) {
       html += '<button type="button" class="gradient-btn grad-indigo law-submit" ' +
         'data-law-submit="1">' + esc(L('law_submit')) + '</button>';
     }
     return html + lawDisclaimerHtml();
   }
-  function lawSubmitQuiz() {
-    const quiz = state.law.quiz;
-    if (!quiz || quiz.submitted) return;
-    const byId = {};
-    lawData().mcqs.forEach((m) => { byId[m.id] = m; });
-    const mcqs = quiz.ids.map((id) => byId[id]).filter(Boolean);
-    quiz.result = lawScore(quiz.answers, mcqs);
-    quiz.submitted = true;
-    mcqs.forEach((m) => {
-      state.law.history = recordLawResult(state.law.history, m.id,
-        quiz.answers[m.id] === m.answerIndex);
+  function lawFinishSession(session, items, mode) {
+    session.result = lawScore(session.answers, items);
+    session.submitted = true;
+    const bankIds = new Set(lawData().mcqs.map((m) => m.id));
+    items.forEach((m) => {
+      if (bankIds.has(m.id)) {
+        state.law.history = recordLawResult(state.law.history, m.id,
+          session.answers[m.id] === m.answerIndex);
+      }
     });
     lawSaveHistory();
-    renderLaw();
-    try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+    state.law.progress = lawRecordScore(lawProgress(), mode,
+      session.result.correct, session.result.total, lawToday());
+    lawSaveProgress();
   }
-  /* In-app Law back: exactly one level up — lesson to the
-     category (or search) it came from, category to Law home.
-     Browser history does the pop when the member came from
-     inside Law; a deep link steps up manually instead. */
+  function lawSubmitQuiz() {
+    const session = state.law.screen === 'practice'
+      ? state.law.practice : state.law.quiz;
+    if (!session || session.submitted) return;
+    const byId = {};
+    lawData().mcqs.forEach((m) => { byId[m.id] = m; });
+    const items = session.items ||
+      session.ids.map((id) => byId[id]).filter(Boolean);
+    lawFinishSession(session, items,
+      state.law.screen === 'practice' ? session.mode : session.catId);
+    lawStopTimer();
+    renderLaw();
+    if (state.view === 'law') {
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+    }
+  }
+
+  /* ---------- practice modes ---------- */
+  const LAW_PRACTICE_TITLES = {
+    daily: ['আজকের চ্যালেঞ্জ', 'Daily challenge'],
+    section: ['ধারা চেনা', 'Section identification'],
+    truefalse: ['সত্য / মিথ্যা', 'True / false'],
+    timed: ['সময় বেঁধে পরীক্ষা', 'Timed test'],
+    flashcards: ['ফ্ল্যাশকার্ড', 'Flashcards'],
+    revision: ['রিভিশন', 'Revision']
+  };
+  function lawStartPractice(mode) {
+    const data = lawData();
+    const today = lawToday();
+    const seed = lawDayNumber(today) * 31 + mode.length * 101 +
+      Math.floor(Math.random() * 100000);
+    let items = null;
+    let ids = null;
+    if (mode === 'daily') ids = lawDailyChallenge(data.mcqs, today).map((m) => m.id);
+    else if (mode === 'timed') ids = lawShuffle(data.mcqs).slice(0, 15).map((m) => m.id);
+    else if (mode === 'section') items = lawSectionQuestions(data.lessons, seed, 10);
+    else if (mode === 'truefalse') items = lawTrueFalseQuestions(data.mcqs, seed, 10);
+    else if (mode === 'flashcards') {
+      ids = lawShuffle(data.mcqs).slice(0, 20).map((m) => m.id);
+    } else if (mode === 'revision') {
+      const due = lawRevisionDue(lawProgress(), today);
+      const wrong = state.law.history.wrong || [];
+      const pool = [...new Set([...due, ...wrong,
+        ...state.law.unknown])].filter((id) =>
+          data.mcqs.some((m) => m.id === id));
+      ids = pool.slice(0, 20);
+    }
+    state.law.practice = { mode, ids: ids || [], items,
+      answers: {}, submitted: false, result: null,
+      idx: 0, flipped: false,
+      deadline: mode === 'timed' ? Date.now() + 10 * 60 * 1000 : null };
+    if (mode === 'timed') lawStartTimer();
+  }
+  function lawStartTimer() {
+    lawStopTimer();
+    const tick = () => {
+      const p = state.law.practice;
+      if (!p || !p.deadline || p.submitted ||
+          state.law.screen !== 'practice') { lawStopTimer(); return; }
+      const left = Math.max(0, p.deadline - Date.now());
+      const el = $('law-timer');
+      if (el) {
+        const mm = Math.floor(left / 60000);
+        const ss = Math.floor((left % 60000) / 1000);
+        el.textContent = lawT('বাকি সময় ', 'Time left ') +
+          fmtDigits(mm + ':' + String(ss).padStart(2, '0'), state.lang);
+      }
+      if (left <= 0) lawSubmitQuiz();
+    };
+    state.law.timer = setInterval(tick, 1000);
+    setTimeout(tick, 50);
+  }
+  function lawStopTimer() {
+    if (state.law.timer) { clearInterval(state.law.timer); state.law.timer = null; }
+  }
+  function lawPracticeHtml() {
+    const mode = state.law.practiceMode || 'daily';
+    if (!state.law.practice || state.law.practice.mode !== mode) {
+      lawStartPractice(mode);
+    }
+    const title = LAW_PRACTICE_TITLES[mode] || [mode, mode];
+    let html = lawBackButtonHtml(lawT('← পরীক্ষা ও অনুশীলন', '← Exams & practice')) +
+      '<div class="law-dash-head"><h3>' + esc(lawT(title[0], title[1])) +
+      '</h3></div>';
+    if (mode === 'flashcards' || mode === 'revision') {
+      return html + lawFlashcardHtml();
+    }
+    return html + lawQuestionSetHtml(state.law.practice, lawData().mcqs, 'practice');
+  }
+  function lawFlashcardHtml() {
+    const p = state.law.practice;
+    const byId = {};
+    lawData().mcqs.forEach((m) => { byId[m.id] = m; });
+    const cards = p.ids.map((id) => byId[id]).filter(Boolean);
+    if (!cards.length) {
+      return '<div class="law-empty">' + esc(p.mode === 'revision'
+        ? lawT('আজ রিভিশনের কিছু বাকি নেই। ফ্ল্যাশকার্ড পড়লে এখানে রিভিশন আসবে।',
+            'Nothing due for revision today. Study flashcards and revision will appear here.')
+        : L('law_empty')) + '</div>' + lawDisclaimerHtml();
+    }
+    if (p.idx >= cards.length) {
+      return '<div class="law-result"><h4>' +
+        esc(lawT('শেষ হয়েছে', 'Done')) + '</h4><p>' +
+        esc(lawNumLabel(cards.length)) + esc(lawT('টি কার্ড পড়া হয়েছে', ' cards studied')) + '</p>' +
+        '<button type="button" class="law-chip-btn" data-law-retry="1">' +
+        esc(lawT('আবার শুরু করুন', 'Start again')) + '</button></div>' +
+        lawDisclaimerHtml();
+    }
+    const m = cards[p.idx];
+    let html = '<p class="law-quiz-hint">' +
+      esc(lawNumLabel(p.idx + 1)) + ' / ' + esc(lawNumLabel(cards.length)) +
+      '</p><div class="law-card law-flashcard"><p class="law-q">' +
+      esc(m.questionBn) + '</p>';
+    if (p.flipped) {
+      html += '<p class="law-answer-line"><strong>' +
+        esc(L('law_correct_answer')) + ':</strong> ' +
+        esc(m.options[m.answerIndex] || '') + '</p>';
+      if (m.explanationBn) html += '<p class="law-explain"><strong>' +
+        esc(L('law_explanation')) + ':</strong> ' + esc(m.explanationBn) + '</p>';
+      html += lawRefHtml(m.reference, '', '') +
+        '<div class="law-card-actions">' +
+        '<button type="button" class="law-chip-btn" data-law-card="again">' +
+        esc(lawT('আবার পড়ব', 'Study again')) + '</button>' +
+        '<button type="button" class="law-chip-btn on" data-law-card="known">' +
+        esc(lawT('জানি', 'I know this')) + '</button></div>';
+    } else {
+      html += '<div class="law-options">' + m.options.map((opt, i) =>
+        '<div class="law-option"><span class="law-opt-mark">' +
+        esc(fmtDigits(i + 1, state.lang)) + '</span><span>' + esc(opt) +
+        '</span></div>').join('') + '</div>' +
+        '<div class="law-card-actions">' +
+        '<button type="button" class="law-chip-btn on" data-law-flip="1">' +
+        esc(L('law_show_answer')) + '</button></div>';
+    }
+    return html + '</div>' + lawDisclaimerHtml();
+  }
+
+  /* ---------- saved + progress ---------- */
+  function lawSavedHtml() {
+    const progress = lawProgress();
+    const lessons = progress.bookmarks.map(lawLessonById).filter(Boolean);
+    return lawBackButtonHtml() +
+      '<div class="law-dash-head"><h3>' +
+      esc(lawT('সেভ করা পাঠ', 'Saved lessons')) + '</h3><p>' +
+      esc(lawNumLabel(lessons.length)) + esc(lawT('টি বুকমার্ক', ' bookmarks')) + '</p></div>' +
+      (lessons.length
+        ? '<div class="law-list">' + lessons.map(lawLessonCardHtml).join('') + '</div>'
+        : '<div class="law-empty">' +
+          esc(lawT('এখনো কোনো পাঠ সেভ করা হয়নি। পাঠ খুলে “বুকমার্ক” চাপলেই এখানে আসবে।',
+            'No saved lessons yet. Open a lesson and tap Bookmark.')) + '</div>') +
+      lawDisclaimerHtml();
+  }
+  function lawProgressHtml() {
+    const data = lawData();
+    const progress = lawProgress();
+    const today = lawToday();
+    const studied = Object.keys(progress.studied)
+      .filter((id) => lawLessonById(id)).length;
+    const total = data.lessons.length;
+    const pct = total ? Math.round((studied / total) * 100) : 0;
+    const streak = lawStreak(progress, today);
+    const due = lawRevisionDue(progress, today).length;
+    const weak = lawWeakTopics(state.law.history, data.mcqs).slice(0, 5);
+    const catTitle = (id) => {
+      const c = lawCategoryById(id);
+      return c ? lawTitle(c) : id;
+    };
+    const stat = (label, value) =>
+      '<div class="law-stat"><strong>' + esc(value) + '</strong><span>' +
+      esc(label) + '</span></div>';
+    let html = lawBackButtonHtml() +
+      '<div class="law-dash-head"><h3>' +
+      esc(lawT('আমার অগ্রগতি', 'My progress')) + '</h3><p>' +
+      esc(lawT('সব হিসাব এই ফোনেই থাকে', 'Everything is kept on this phone')) +
+      '</p></div><div class="law-stat-grid">' +
+      stat(lawT('পাঠ পড়া হয়েছে', 'Lessons studied'),
+        lawNumLabel(studied) + '/' + lawNumLabel(total)) +
+      stat(lawT('টানা শেখা (Streak)', 'Streak'),
+        lawNumLabel(streak) + ' ' + lawT('দিন', 'days')) +
+      stat(lawT('বুকমার্ক', 'Bookmarks'), lawNumLabel(progress.bookmarks.length)) +
+      stat(lawT('রিভিশন বাকি', 'Revision due'), lawNumLabel(due)) +
+      '</div><div class="law-progress-bar big"><span style="width:' + pct +
+      '%"></span></div><p class="law-count-note">' +
+      esc(lawNumLabel(pct)) + '% ' +
+      esc(lawT('পাঠ পড়া হয়েছে', 'of lessons studied')) + '</p>';
+    html += '<h3 class="law-section-title law-dash-title">' +
+      esc(lawT('সাম্প্রতিক স্কোর', 'Recent scores')) + '</h3>';
+    html += progress.scores.length
+      ? '<div class="law-list">' + progress.scores.slice(-8).reverse()
+          .map((s) => '<div class="law-row law-static-row"><span class="law-row-main">' +
+            '<span class="law-row-title">' +
+            esc(lawNumLabel(s.correct)) + '/' + esc(lawNumLabel(s.total)) +
+            '</span><span class="law-row-sub">' + esc(
+              LAW_PRACTICE_TITLES[s.mode]
+                ? lawT(LAW_PRACTICE_TITLES[s.mode][0], LAW_PRACTICE_TITLES[s.mode][1])
+                : catTitle(s.mode)) +
+            (s.at ? ' • ' + esc(fmtDigits(s.at, state.lang)) : '') +
+            '</span></span></div>').join('') + '</div>'
+      : '<div class="law-empty law-empty-small">' +
+        esc(lawT('এখনো কোনো পরীক্ষা দেওয়া হয়নি।', 'No tests taken yet.')) + '</div>';
+    html += '<h3 class="law-section-title law-dash-title">' +
+      esc(lawT('দুর্বল বিষয়', 'Weak topics')) + '</h3>';
+    html += weak.length
+      ? '<div class="law-list">' + weak.map((w) =>
+          '<div class="law-row law-static-row"><span class="law-row-main">' +
+          '<span class="law-row-title">' + esc(catTitle(w.id)) + '</span>' +
+          '<span class="law-row-sub">' + esc(lawNumLabel(w.count)) + ' ' +
+          esc(lawT('টি ভুল উত্তর', 'wrong answers')) +
+          '</span></span></div>').join('') + '</div>' +
+        '<button type="button" class="law-chip-btn" data-law-goto="wrong">' +
+        esc(lawT('ভুল উত্তরগুলো আবার পড়ুন', 'Review wrong answers')) + '</button>'
+      : '<div class="law-empty law-empty-small">' +
+        esc(lawT('ভুল উত্তরের হিসাব থেকে দুর্বল বিষয় দেখানো হবে — এখনো কোনো ভুল নেই।',
+          'Weak topics come from your wrong answers — none yet.')) + '</div>';
+    if (due) {
+      html += '<button type="button" class="gradient-btn grad-indigo law-submit" ' +
+        'data-law-goto="practice/revision">' +
+        esc(lawT('রিভিশন শুরু করুন', 'Start revision')) + '</button>';
+    }
+    return html + lawDisclaimerHtml();
+  }
+
+  /* ---------- smart search ---------- */
+  function lawSearchHtml() {
+    const data = lawData();
+    const q = state.law.query;
+    const found = searchLaw(q, data.categories, data.lessons, data.mcqs);
+    const suggestions = lawSearchSuggestions(q, data.lessons, data.mcqs);
+    const totalFound = found.categories.length + found.lessons.length +
+      found.mcqs.length;
+    let html = '<h3 class="law-section-title">' +
+      esc(L('law_search_results')) + '</h3>';
+    if (suggestions.length) {
+      html += '<div class="law-chip-row">' + suggestions.map((s) =>
+        '<button type="button" class="law-practice-chip" data-law-lesson="' +
+        esc(s.id) + '">' + esc(s.label) + '</button>').join('') + '</div>';
+    }
+    if (!totalFound) {
+      html += '<div class="law-empty">' + esc(L('law_no_result')) + '</div>';
+    }
+    if (found.categories.length) {
+      html += '<h3 class="law-section-title law-dash-title">' +
+        esc(lawT('বিভাগ', 'Categories')) + '</h3><div class="law-grid">' +
+        found.categories.map((c) => lawCategoryTileHtml(c)).join('') + '</div>';
+    }
+    if (found.lessons.length) {
+      html += '<h3 class="law-section-title law-dash-title">' +
+        esc(lawT('পাঠ', 'Lessons')) + ' (' +
+        esc(lawNumLabel(found.lessons.length)) + ')</h3>' +
+        '<div class="law-list">' +
+        found.lessons.slice(0, 30).map(lawLessonCardHtml).join('') + '</div>';
+    }
+    if (found.mcqs.length) {
+      html += '<h3 class="law-section-title law-dash-title">' +
+        esc(lawT('প্রশ্ন', 'Questions')) + ' (' +
+        esc(lawNumLabel(found.mcqs.length)) + ')</h3>' +
+        found.mcqs.slice(0, 20).map((m) =>
+          lawMcqCardHtml(m, { revealed: Boolean(state.law.revealed[m.id]) })).join('');
+    }
+    if (lawSearchNeedsAi(q, totalFound)) {
+      html += '<button type="button" class="law-ai-card" data-law-ask-ai="1">' +
+        '<span class="law-tile-icon grad-indigo">' + lawIconSvg('star', 22) +
+        '</span><span class="law-group-main"><strong>' +
+        esc(lawT('AI টিউটরকে জিজ্ঞেস করুন', 'Ask the AI Tutor')) +
+        '</strong><span>“' + esc(q) + '”</span></span>' +
+        '<span class="law-row-chev" aria-hidden="true">›</span></button>';
+    }
+    return html + lawDisclaimerHtml();
+  }
+
+  /* ---------- AI Tutor ---------- */
+  function lawAiHtml() {
+    const lesson = state.law.aiLessonId
+      ? lawLessonById(state.law.aiLessonId) : null;
+    const chat = state.law.aiChat || [];
+    let html = lawBackButtonHtml() +
+      '<div class="law-dash-head"><h3>' +
+      esc(lawT('AI টিউটর', 'AI Tutor')) + '</h3><p>' +
+      esc(lawT('যেকোনো ধারা সহজ বাংলায় বুঝুন — রেফারেন্সসহ',
+        'Understand any section in simple words, with references')) +
+      '</p></div>';
+    if (lesson) {
+      html += '<div class="law-ai-context"><span class="law-ref-chip">' +
+        esc(lawTitle(lesson)) +
+        (lesson.reference ? ' • ' + esc(lesson.reference) : '') +
+        '</span></div>';
+    }
+    html += '<div class="law-chip-row">' +
+      [lawT('৩০২ ধারা কী?', 'What is section 302?'),
+       lawT('পরোয়ানা ছাড়া গ্রেফতার কখন করা যায়?', 'When can police arrest without a warrant?'),
+       lesson ? lawT('এই পাঠ সহজ করে বুঝিয়ে দিন', 'Explain this lesson simply')
+         : lawT('জামিন কীভাবে পাওয়া যায়?', 'How is bail granted?')]
+        .map((s) => '<button type="button" class="law-practice-chip" ' +
+          'data-law-ai-starter="' + esc(s) + '">' + esc(s) + '</button>').join('') +
+      '</div><div class="law-ai-chat" id="law-ai-chat">';
+    if (!chat.length && !state.law.aiLoading) {
+      html += '<div class="law-empty law-empty-small">' +
+        esc(lawT('প্রশ্ন লিখুন, AI টিউটর ধারা ও রেফারেন্সসহ উত্তর দেবে।',
+          'Write a question; the AI Tutor answers with act and section references.')) +
+        '</div>';
+    }
+    html += chat.map((m) =>
+      '<div class="law-ai-msg ' + m.role + (m.error ? ' error' : '') + '">' +
+      esc(m.text).replace(/\n/g, '<br>') +
+      (m.error ? '<button type="button" class="law-chip-btn" data-law-ai-retry="1">' +
+        esc(lawT('আবার চেষ্টা করুন', 'Retry')) + '</button>' : '') +
+      '</div>').join('');
+    if (state.law.aiLoading) {
+      html += '<div class="law-ai-msg ai loading" role="status">' +
+        esc(lawT('AI উত্তর দিচ্ছে…', 'AI is answering…')) + '</div>';
+    }
+    html += '</div><div class="law-ai-input-row">' +
+      '<input id="law-ai-input" type="text" autocomplete="off" placeholder="' +
+      esc(lawT('আইন বা ধারা নিয়ে প্রশ্ন লিখুন…', 'Ask about a law or section…')) +
+      '"><button type="button" class="law-ai-send" data-law-ai-send="1">' +
+      esc(lawT('পাঠান', 'Send')) + '</button></div>' +
+      '<p class="law-ai-disclaimer">' +
+      esc(lawT('AI উত্তর পড়ার সাহায্যের জন্য — মূল আইনের জন্য রেফারেন্সের ধারা ও সরকারি source (bdlaws) মিলিয়ে নিন। নিশ্চিত না হলে AI “যাচাই প্রয়োজন” লিখবে।',
+        'AI answers are study help — check the cited section at the official source (bdlaws). If unsure, the AI says “যাচাই প্রয়োজন”.')) +
+      '</p>';
+    return html;
+  }
+  async function lawAskAi(rawQuestion, isRetry) {
+    const q = String(rawQuestion || '').trim();
+    if (!q || state.law.aiLoading) return;
+    if (!isRetry) {
+      state.law.aiChat = [...(state.law.aiChat || []),
+        { role: 'user', text: q }];
+    }
+    state.law.aiLastQuestion = q;
+    state.law.aiLoading = true;
+    if (state.law.screen === 'ai') renderLaw();
+    const lesson = state.law.aiLessonId
+      ? lawLessonById(state.law.aiLessonId) : null;
+    const data = await aiRequest('ai_qa', lawAiPrompt(q, lesson, state.lang));
+    state.law.aiLoading = false;
+    if (data && data.ok && String(data.answer || '').trim()) {
+      state.law.aiChat = [...state.law.aiChat,
+        { role: 'ai', text: String(data.answer).trim() }];
+    } else {
+      const text = data && data.error === 'quota' ? L('ai_quota')
+        : data && data.error === 'offline' ? L('ai_offline')
+        : data && data.error === 'bad_query' ? L('ai_qa_bad')
+        : (data && data.message_bn && state.lang === 'bn')
+          ? String(data.message_bn) : L('ai_qa_failed');
+      state.law.aiChat = [...state.law.aiChat,
+        { role: 'ai', text, error: true }];
+    }
+    if (state.law.screen === 'ai' && state.view === 'law') renderLaw();
+  }
+
+  /* In-app Law back: exactly one level up. Browser history does
+     the pop when the member came from inside Law; a deep link
+     steps up to the computed parent instead. */
   function lawBack(parentHash) {
+    lawStopTimer();
     if (drillBackSafe) { history.back(); return; }
     try { history.replaceState(null, '', parentHash); } catch (e) {}
     prevRoutedHash = location.hash;
@@ -14393,19 +15544,62 @@ if (typeof document !== 'undefined') {
     const body = $('law-body');
     if (body) body.addEventListener('click', (ev) => {
       const el = ev.target.closest(
-        '[data-law-cat],[data-law-lesson],[data-law-back],[data-law-back-cat],' +
-        '[data-law-reveal],[data-law-unknown],[data-law-opt],[data-law-submit],[data-law-retry]');
+        '[data-law-cat],[data-law-lesson],[data-law-back],[data-law-goto],' +
+        '[data-law-reveal],[data-law-unknown],[data-law-opt],[data-law-submit],' +
+        '[data-law-retry],[data-law-bookmark],[data-law-share],[data-law-listen],' +
+        '[data-law-search-q],[data-law-ask-ai],[data-law-ai-starter],' +
+        '[data-law-ai-send],[data-law-ai-retry],[data-law-flip],[data-law-card],' +
+        '[data-law-retry-sync]');
       if (!el) return;
-      if (el.hasAttribute('data-law-cat')) {
+      if (el.hasAttribute('data-law-goto')) {
+        state.law.query = '';
+        setHash('#/law/' + el.getAttribute('data-law-goto'));
+      } else if (el.hasAttribute('data-law-cat')) {
         state.law.query = '';
         setHash('#/law/' + encodeURIComponent(el.getAttribute('data-law-cat')));
       } else if (el.hasAttribute('data-law-lesson')) {
+        if (state.law.query) {
+          state.law.progress = lawRecordSearch(lawProgress(), state.law.query);
+          lawSaveProgress();
+          state.law.query = '';
+        }
         setHash('#/law/lesson/' + encodeURIComponent(el.getAttribute('data-law-lesson')));
       } else if (el.hasAttribute('data-law-back')) {
-        lawBack(lawParentHash(state.law.screen, state.law.catId, null));
-      } else if (el.hasAttribute('data-law-back-cat')) {
-        lawBack(lawParentHash('lesson', null,
-          el.getAttribute('data-law-back-cat')));
+        lawBack(lawCurrentParentHash());
+      } else if (el.hasAttribute('data-law-bookmark')) {
+        state.law.progress = lawToggleBookmark(lawProgress(),
+          el.getAttribute('data-law-bookmark'));
+        lawSaveProgress();
+        renderLaw();
+      } else if (el.hasAttribute('data-law-share')) {
+        lawShareLesson(el.getAttribute('data-law-share'));
+      } else if (el.hasAttribute('data-law-listen')) {
+        lawListenLesson(el.getAttribute('data-law-listen'));
+      } else if (el.hasAttribute('data-law-search-q')) {
+        state.law.query = el.getAttribute('data-law-search-q');
+        renderLaw();
+      } else if (el.hasAttribute('data-law-ask-ai')) {
+        const q = state.law.query;
+        state.law.query = '';
+        state.law.pendingAiQuestion = q;
+        setHash('#/law/ai');
+      } else if (el.hasAttribute('data-law-ai-starter')) {
+        lawAskAi(el.getAttribute('data-law-ai-starter'));
+      } else if (el.hasAttribute('data-law-ai-send')) {
+        const input = $('law-ai-input');
+        const q = input ? input.value.trim() : '';
+        if (input) input.value = '';
+        lawAskAi(q);
+      } else if (el.hasAttribute('data-law-ai-retry')) {
+        lawAskAi(state.law.aiLastQuestion || '', true);
+      } else if (el.hasAttribute('data-law-flip')) {
+        if (state.law.practice) { state.law.practice.flipped = true; renderLaw(); }
+      } else if (el.hasAttribute('data-law-card')) {
+        lawAnswerCard(el.getAttribute('data-law-card') === 'known');
+      } else if (el.hasAttribute('data-law-retry-sync')) {
+        state.law.syncError = false;
+        syncLawData(true);
+        renderLaw();
       } else if (el.hasAttribute('data-law-reveal')) {
         const id = el.getAttribute('data-law-reveal');
         state.law.revealed[id] = !state.law.revealed[id];
@@ -14416,16 +15610,29 @@ if (typeof document !== 'undefined') {
         lawSaveUnknown();
         renderLaw();
       } else if (el.hasAttribute('data-law-opt')) {
-        if (state.law.quiz && !state.law.quiz.submitted) {
-          state.law.quiz.answers[el.getAttribute('data-law-opt')] =
+        const session = state.law.screen === 'practice'
+          ? state.law.practice : state.law.quiz;
+        if (session && !session.submitted) {
+          session.answers[el.getAttribute('data-law-opt')] =
             Number(el.getAttribute('data-law-idx'));
           renderLaw();
         }
       } else if (el.hasAttribute('data-law-submit')) {
         lawSubmitQuiz();
       } else if (el.hasAttribute('data-law-retry')) {
-        state.law.quiz = null;
+        if (state.law.screen === 'practice') {
+          lawStartPractice(state.law.practiceMode || 'daily');
+        } else {
+          state.law.quiz = null;
+        }
         renderLaw();
+      }
+    });
+    if (body) body.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && ev.target && ev.target.id === 'law-ai-input') {
+        const q = ev.target.value.trim();
+        ev.target.value = '';
+        lawAskAi(q);
       }
     });
     const input = $('law-search');
@@ -14439,11 +15646,79 @@ if (typeof document !== 'undefined') {
       const again = $('law-search');
       if (again && document.activeElement !== again) again.focus();
     });
+    if (input) input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && input.value.trim()) {
+        state.law.progress = lawRecordSearch(lawProgress(), input.value);
+        lawSaveProgress();
+      }
+    });
     const clear = $('law-search-clear');
     if (clear) clear.addEventListener('click', () => {
       state.law.query = '';
       renderLaw();
     });
+    const aiBtn = $('law-search-ai');
+    if (aiBtn) aiBtn.addEventListener('click', () => {
+      const q = state.law.query.trim();
+      state.law.query = '';
+      state.law.pendingAiQuestion = q || null;
+      setHash('#/law/ai');
+    });
+  }
+  function lawAnswerCard(known) {
+    const p = state.law.practice;
+    if (!p) return;
+    const byId = {};
+    lawData().mcqs.forEach((m) => { byId[m.id] = m; });
+    const cards = p.ids.map((id) => byId[id]).filter(Boolean);
+    const m = cards[p.idx];
+    if (m) {
+      state.law.progress = lawRecordCard(lawProgress(), m.id, known, lawToday());
+      lawSaveProgress();
+      state.law.history = recordLawResult(state.law.history, m.id, known);
+      lawSaveHistory();
+    }
+    p.idx += 1;
+    p.flipped = false;
+    renderLaw();
+  }
+  async function lawShareLesson(id) {
+    const lesson = lawLessonById(id);
+    if (!lesson) return;
+    const text = lawTitle(lesson) +
+      (lesson.reference ? '\n' + lesson.reference : '') +
+      (lawOneLine(lesson) ? '\n' + lawOneLine(lesson) : '') +
+      (lesson.sourceUrl ? '\n' + lesson.sourceUrl : '');
+    if (navigator.share) {
+      try { await navigator.share({ title: lawTitle(lesson), text }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(lawT('কপি করা হয়েছে', 'Copied'));
+    } catch (e) {
+      toast(lawT('শেয়ার করা যায়নি', 'Could not share'));
+    }
+  }
+  function lawListenLesson(id) {
+    const lesson = lawLessonById(id);
+    if (!lesson) return;
+    if (!('speechSynthesis' in window) ||
+        typeof SpeechSynthesisUtterance === 'undefined') {
+      toast(lawT('এই ফোনে শোনার সুবিধা নেই', 'Listening is not available on this phone'));
+      return;
+    }
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+      toast(lawT('শোনা বন্ধ করা হয়েছে', 'Stopped'));
+      return;
+    }
+    const text = [lawTitle(lesson), lesson.simpleBn, lesson.mainBn]
+      .filter(Boolean).join('। ');
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = state.lang === 'en' ? 'en-US' : 'bn-BD';
+    utter.rate = 0.95;
+    window.speechSynthesis.speak(utter);
   }
 
   /* Routed-hash tracking for drill back safety (stage 9). */
@@ -14521,20 +15796,48 @@ if (typeof document !== 'undefined') {
     if (h === 'gallery') { if (state.gallery.openCategory) state.gallery.openCategory = null; showView('gallery'); renderGallery(); return; }
     if (h === 'law' || h.startsWith('law/')) {
       const parts = h.split('/');
+      const dec = (s) => {
+        try { return decodeURIComponent(s || ''); } catch (e) { return s || ''; }
+      };
+      const law = state.law;
+      if (parts[1] !== 'practice') lawStopTimer();
       if (parts[1] === 'lesson' && parts[2]) {
-        state.law.screen = 'lesson';
-        try { state.law.lessonId = decodeURIComponent(parts[2]); }
-        catch (e) { state.law.lessonId = parts[2]; }
+        law.screen = 'lesson';
+        law.lessonId = dec(parts[2]);
+        law.progress = lawRecordView(lawProgress(), law.lessonId, lawToday());
+        lawSaveProgress();
+      } else if (parts[1] === 'group' && parts[2]) {
+        law.groupId = dec(parts[2]);
+        law.subId = parts[3] ? dec(parts[3]) : null;
+        law.screen = law.subId ? 'subtopic' : 'group';
+      } else if (parts[1] === 'exam' || parts[1] === 'progress' ||
+          parts[1] === 'saved') {
+        law.screen = parts[1];
+      } else if (parts[1] === 'ai') {
+        law.screen = 'ai';
+        law.aiLessonId = parts[2] ? dec(parts[2]) : null;
+      } else if (parts[1] === 'practice' && parts[2]) {
+        law.screen = 'practice';
+        law.practiceMode = dec(parts[2]);
       } else if (parts[1]) {
-        state.law.screen = 'category';
-        try { state.law.catId = decodeURIComponent(parts[1]); }
-        catch (e) { state.law.catId = parts[1]; }
-        state.law.quiz = null; state.law.revealed = {};
+        law.screen = 'category';
+        law.catId = dec(parts[1]);
+        law.quiz = null; law.revealed = {};
       } else {
-        state.law.screen = 'home'; state.law.catId = null;
-        state.law.lessonId = null; state.law.quiz = null;
+        law.screen = 'home'; law.catId = null;
+        law.lessonId = null; law.quiz = null;
+        law.groupId = null; law.subId = null;
       }
-      showView('law'); return;
+      if (law.screen !== 'home') law.query = '';
+      showView('law');
+      if (law.screen === 'practice' && law.practiceMode === 'timed' &&
+          law.practice && !law.practice.submitted) lawStartTimer();
+      if (law.screen === 'ai' && law.pendingAiQuestion) {
+        const pending = law.pendingAiQuestion;
+        law.pendingAiQuestion = null;
+        lawAskAi(pending);
+      }
+      return;
     }
     const ownerRoute = parseOwnerHash(location.hash);
     if (ownerRoute) {
@@ -14875,10 +16178,7 @@ if (typeof document !== 'undefined') {
           (state.emergency.openUnit || state.phonebook.mainKey)) { pbBack(); return; }
       if (state.view === 'gallery' && state.gallery.openCategory) { galleryBack(); return; }
       if (state.view === 'law' && state.law.screen !== 'home') {
-        const lesson = state.law.screen === 'lesson'
-          ? lawData().lessons.find((l) => l.id === state.law.lessonId) : null;
-        lawBack(lawParentHash(state.law.screen, state.law.catId,
-          lesson ? lesson.categoryId : null));
+        lawBack(lawCurrentParentHash());
         return;
       }
       if (state.view === 'owner' && ownerView !== 'menu' &&
