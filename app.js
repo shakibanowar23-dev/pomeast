@@ -45,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 67; /* kept in sync with sw.js CACHE_NAME 'pomeast-v67' */
+const WEB_VERSION = 68; /* kept in sync with sw.js CACHE_NAME 'pomeast-v68' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -1331,14 +1331,17 @@ function normalizeAiChat(raw) {
   const list = Array.isArray(raw) ? raw : [];
   return list.filter((m) => m && (m.role === 'user' || m.role === 'ai') &&
       String(m.text || '').trim())
-    .map((m) => ({ role: m.role, text: String(m.text).trim().slice(0, 2000),
-      error: Boolean(m.error), at: Number(m.at) || 0 }))
+    .map((m) => ({ role: m.role, text: String(m.text).trim().slice(0, 2800),
+      error: Boolean(m.error), at: Number(m.at) || 0,
+      sources: Array.isArray(m.sources)
+        ? m.sources.map((x) => String(x).slice(0, 160)).slice(0, 6) : [] }))
     .slice(-40);
 }
 function addAiChatMessage(list, role, text, opts) {
   const o = opts || {};
   return normalizeAiChat([...normalizeAiChat(list),
-    { role, text, error: Boolean(o.error), at: o.at == null ? Date.now() : o.at }]);
+    { role, text, error: Boolean(o.error),
+      at: o.at == null ? Date.now() : o.at, sources: o.sources }]);
 }
 /* --- Voice search + favourites + AI application (web v51) --- */
 /* Bengali first: bn-BD recognises Bengali and common English/Banglish
@@ -6911,24 +6914,310 @@ function lawSearchSuggestions(query, lessons, mcqs) {
   });
   return out;
 }
-/* AI Tutor prompt: only the question (plus lesson title/reference
-   for Ask AI) ever leaves the phone. References are mandatory and
-   uncertainty must be admitted, never papered over. */
-function lawAiPrompt(query, lesson, lang) {
-  const en = normalizeLang(lang) === 'en';
-  const lines = [en
-    ? 'You are the Law Tutor inside a Bangladesh Police member app. Answer in simple English.'
-    : 'তুমি বাংলাদেশ পুলিশ সদস্যদের অ্যাপের Law টিউটর। সহজ বাংলায় উত্তর দাও।',
-  en
-    ? 'Rules: always cite the act name and section/article number for every legal point. Never invent a section, penalty or procedure. If you are not sure, clearly write "যাচাই প্রয়োজন" and tell the reader to check the official source (bdlaws.minlaw.gov.bd). Keep it short: simple meaning, main points, one example if helpful. This is study help, not legal advice.'
-    : 'নিয়ম: প্রতিটি আইনি কথায় আইনের নাম ও ধারা/অনুচ্ছেদ নম্বর অবশ্যই উল্লেখ করবে। ধারা, শাস্তি বা পদ্ধতি কখনো বানিয়ে বলবে না। নিশ্চিত না হলে স্পষ্ট লিখবে "যাচাই প্রয়োজন" এবং সরকারি source (bdlaws.minlaw.gov.bd) দেখতে বলবে। ছোট করে লিখবে: সহজ মানে, মূল কথা, দরকার হলে একটি উদাহরণ। এটি পড়ার সাহায্য, আইনি পরামর্শ নয়।'];
-  if (lesson && (lesson.titleBn || lesson.reference)) {
-    lines.push((en ? 'Lesson: ' : 'পাঠ: ') +
-      String(lesson.titleBn || '') +
-      (lesson.reference ? ' (' + lesson.reference + ')' : ''));
+/* ---- AI Tutor grounding + local-first answering (web v68) ----
+   HARD BOUNDARY: member/driver mobiles, BP and personal data are
+   NEVER sent to Gemini/external AI. Person/number/emergency/
+   phonebook questions are answered locally from data already on
+   this phone (lawLocalAnswer). Only law-lesson text + app facts
+   (counts/features/how-to, role-aware) leave the phone as context
+   for ai_law_tutor, defensively phone/BP-stripped here and again
+   on the server. */
+const LAW_AI_CONTEXT_MAX = 6000;
+function lawStripPersonal(text) {
+  let s = String(text == null ? '' : text)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+  s = s.replace(/(BP|বিপি|মোবাইল|mobile|phone|ফোন)\s*(নম্বর|নাম্বার|number|no\.?)?\s*[:：]?\s*[+০-৯0-9][০-৯0-9\s-]{4,}[০-৯0-9]/gi,
+    '$1: [গোপন]');
+  s = s.replace(/\+?880[\s-]?1[3-9][০-৯0-9\s-]{7,}[০-৯0-9]/g, '[নম্বর গোপন]');
+  s = s.replace(/(^|[^\d০-৯])01[3-9][০-৯0-9\s-]{7,}[০-৯0-9]/g, '$1[নম্বর গোপন]');
+  s = s.replace(/(^|[^\d০-৯])০১[৩-৯][০-৯0-9\s-]{7,}[০-৯0-9]/g, '$1[নম্বর গোপন]');
+  s = s.replace(/[0-9]{9,}/g, '[নম্বর গোপন]');
+  s = s.replace(/[০-৯]{9,}/g, '[নম্বর গোপন]');
+  return s;
+}
+const LAW_AI_STOP = new Set(['কী', 'কি', 'কেন', 'কখন', 'কীভাবে', 'কিভাবে',
+  'বুঝিয়ে', 'বুঝিয়ে', 'দিন', 'দাও', 'বলুন', 'বলো', 'এই', 'পাঠটি', 'পাঠ',
+  'সহজ', 'বাংলায়', 'বাংলায়', 'মানে', 'সম্পর্কে', 'জানতে', 'চাই', 'হয়',
+  'হয়', 'করা', 'করতে', 'যায়', 'যায়', 'আছে', 'the', 'what', 'how', 'why',
+  'when', 'explain', 'please', 'this', 'lesson', 'section', 'ধারা']);
+function lawAiTokens(query) {
+  const raw = normalizeSearchText(normalizeDigits(String(query || '')))
+    .split(/[\s,;|/\\()[\]{}:!?'"“”‘’।-]+/).filter(Boolean);
+  const out = [];
+  raw.forEach((t) => {
+    if (LAW_AI_STOP.has(t) || t.length < 2) return;
+    out.push(t);
+    if (t === 'গ্রেপ্তার') out.push('গ্রেফতার');
+    if (t === 'গ্রেফতার') out.push('গ্রেপ্তার');
+    if (t === 'arrest') out.push('গ্রেফতার', 'গ্রেপ্তার');
+    if (t === 'bail') out.push('জামিন');
+    if (t === 'warrant') out.push('পরোয়ানা');
+  });
+  return [...new Set(out)];
+}
+/* Local retrieval over the loaded Sheet lessons: title/reference/
+   category/tags/body token scoring. The Ask-AI lesson always ranks
+   first so "এই পাঠটি বুঝিয়ে দিন" is grounded in that lesson. */
+function lawRetrieveLessons(query, lessons, categories, lesson, limit) {
+  const cap = limit == null ? 5 : limit;
+  const tokens = lawAiTokens(query);
+  const catTitle = {};
+  (categories || []).forEach((c) => { catTitle[c.id] = c.titleBn || c.titleEn || ''; });
+  const scored = (lessons || []).map((l, idx) => {
+    let score = 0;
+    const title = normalizeSearchText(l.titleBn + ' ' + (l.titleEn || ''));
+    const ref = normalizeSearchText(normalizeDigits(l.reference || ''));
+    const cat = normalizeSearchText(catTitle[l.categoryId] || l.categoryId || '');
+    const tags = normalizeSearchText((l.tags || []).join(' '));
+    const body = normalizeSearchText([l.simpleBn, l.mainBn,
+      l.exampleBn, l.rememberBn].join(' '));
+    tokens.forEach((t) => {
+      const nt = normalizeSearchText(t);
+      if (title.includes(nt)) score += 6;
+      if (ref.includes(nt)) score += /^\d+$/.test(nt) ? 8 : 4;
+      if (cat.includes(nt)) score += 3;
+      if (tags.includes(nt)) score += 3;
+      if (body.includes(nt)) score += 1;
+    });
+    if (lesson && l.id === lesson.id) score += 1000;
+    return { l, score, idx };
+  }).filter((x) => x.score > 0);
+  scored.sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+  let out = scored.slice(0, cap).map((x) => x.l);
+  if (lesson && !out.some((l) => l.id === lesson.id)) {
+    out = [lesson, ...out].slice(0, cap);
   }
-  lines.push((en ? 'Question: ' : 'প্রশ্ন: ') + String(query || '').trim());
+  return out;
+}
+function lawLessonContextText(lesson, categories) {
+  if (!lesson) return '';
+  const cat = (categories || []).find((c) => c.id === lesson.categoryId);
+  const lines = [
+    'পাঠ: ' + (lesson.titleBn || lesson.titleEn || ''),
+    lesson.titleEn && lesson.titleBn ? 'Title: ' + lesson.titleEn : '',
+    'বিভাগ: ' + ((cat && (cat.titleBn || cat.titleEn)) || lesson.categoryId || ''),
+    lesson.reference ? 'রেফারেন্স: ' + lesson.reference : '',
+    lesson.simpleBn ? 'সহজ মানে: ' + lesson.simpleBn : '',
+    lesson.mainBn ? 'মূল কথা: ' + lesson.mainBn : '',
+    lesson.exampleBn ? 'উদাহরণ: ' + lesson.exampleBn : '',
+    lesson.rememberBn ? 'মনে রাখুন: ' + lesson.rememberBn : '',
+    (lesson.tags || []).length ? 'ট্যাগ: ' + lesson.tags.join(', ') : '',
+    lesson.sourceLabel || lesson.sourceUrl
+      ? 'সরকারি source: ' + [lesson.sourceLabel, lesson.sourceUrl].filter(Boolean).join(' ')
+      : ''
+  ].filter(Boolean);
   return lines.join('\n');
+}
+/* App knowledge base for the support tutor: computed counts (never
+   hardcoded), features, how-to and common-problem fixes. Role-aware:
+   owner/admin basics only for those roles; never passwords/keys. */
+function lawAppFactsText(data, role, counts) {
+  const lessons = (data && data.lessons) || [];
+  const mcqs = (data && data.mcqs) || [];
+  const groups = lawGroupCounts(lessons);
+  const groupLine = LAW_GROUPS.map((g) =>
+    g.titleBn + ' ' + (groups[g.id] || 0)).join(', ');
+  const c = counts || {};
+  const lines = [
+    'অ্যাপ-তথ্য (DMP, পিওএম পূর্ব ডেমরা): Law শিখুন-এ মোট পাঠ ' +
+      lessons.length + 'টি, এমসিকিউ ' + mcqs.length + 'টি। বিভাগ অনুযায়ী পাঠ: ' +
+      groupLine + '।',
+    (c.members || c.drivers || c.officers)
+      ? 'অ্যাপে সদস্য ' + (c.members || 0) + ' জন, ড্রাইভার ' +
+        (c.drivers || 0) + ' জন, সিনিয়র অফিসার ' + (c.officers || 0) +
+        ' জন (সংখ্যা শুধু; কারো নম্বর AI-কে দেওয়া হয় না, ফোনেই খুঁজতে হয়)।'
+      : '',
+    'ফিচার: হোম সার্চ/ডায়ালার (নাম/কং/নম্বর দিয়ে সদস্য-ড্রাইভার খোঁজা), ' +
+      'পুলিশ ফোনবুক, জরুরি নম্বর, সিনিয়র অফিসার, স্ট্যান্ডবাই লিস্ট, ' +
+      'আবেদন (বকেয়া রেশন উত্তোলন, স্ত্রীর রেশন অন্তর্ভুক্তি, দাড়ি রাখার ' +
+      'অনুমতি, গরহাজির/অতিবাস হতে হাজির, AI আবেদন), Law শিখুন (পাঠ, ' +
+      'এমসিকিউ/মডেল টেস্ট, AI টিউটর), নোটিফিকেশন/আপডেট, প্রোফাইল ছবি।',
+    'কীভাবে: লগইন নিজের সঠিক কং/মোবাইল নম্বর দিয়ে; তথ্য হালনাগাদে ' +
+      'হোমে টেনে সিঙ্ক; আবেদন ট্যাবে ধরন বেছে তথ্য পূরণ করলে চিঠি তৈরি, ' +
+      'PDF/JPG/প্রিন্ট হয়; স্ট্যান্ডবাই হোম থেকে নাম/কং বেছে বা লেখা ' +
+      'পেস্ট করে তৈরি; ফোনবুকে বিভাগ ধরে বা সার্চে নম্বর পাওয়া যায়।',
+    'সাধারণ সমস্যা: লগইন না হলে সঠিক নম্বর ও ইন্টারনেট দেখে আবার ' +
+      'চেষ্টা, বারবার ভুল হলে কিছুক্ষণ অপেক্ষা; তথ্য পুরনো হলে সিঙ্ক; ' +
+      'আপডেট বার্তা এলে আপডেট করুন; ছবি আপলোড না হলে ইন্টারনেট ও ' +
+      'ছোট ছবি দিয়ে আবার; নোটিফিকেশন না এলে ফোনের Settings-এ ' +
+      'অ্যাপের notification permission Allow; অফলাইনে আগের সিঙ্ক করা ' +
+      'তথ্য ও Law পাঠ পড়া যায়; ব্যাক বাটনে এক ধাপ করে পেছনে যাওয়া যায়। ' +
+      'সমাধান না হলে "ডেভেলপারকে জানান"/feedback দিয়ে জানাতে হবে।'
+  ];
+  if (role === 'OWNER') {
+    lines.push('ভূমিকা OWNER: Owner Control-এ সদস্য যোগ/সম্পাদনা, ' +
+      'নোটিশ/নিউজ, আবেদন ফর্ম ম্যানেজার, Admin নিয়োগ/বাদ, feedback ' +
+      'দেখা যায় (সাধারণ ব্যবহার বোঝানো যাবে; গোপন তথ্য নয়)।');
+  } else if (role === 'ADMIN') {
+    lines.push('ভূমিকা ADMIN: সদস্য সম্পাদনা, feedback ও নোটিশের ' +
+      'সাধারণ কাজ করা যায়; Admin নিয়োগ/বাদ, আবেদন ফর্ম ম্যানেজার, ' +
+      'সবার কাছে বার্তা ও সিস্টেম সেটিংস Owner-only।');
+  } else {
+    lines.push('ভূমিকা MEMBER: Owner/Admin নিয়ন্ত্রণের বিস্তারিত ' +
+      'বলা যাবে না।');
+  }
+  return lines.filter(Boolean).join('\n');
+}
+/* Grounded context: app facts first, then retrieved lessons (the
+   Ask-AI lesson with its full Sheet fields first), capped and
+   phone/BP-stripped. Returns the sources actually used. */
+function lawBuildAiContext(query, data, lesson, role, counts) {
+  const d = data || { categories: [], lessons: [], mcqs: [] };
+  const retrieved = lawRetrieveLessons(query, d.lessons, d.categories, lesson, 5);
+  let context = lawAppFactsText(d, role, counts);
+  const sources = [];
+  retrieved.forEach((l) => {
+    const text = lawLessonContextText(l, d.categories);
+    if (!text) return;
+    const room = LAW_AI_CONTEXT_MAX - context.length - 2;
+    if (room < 120) return;
+    context += '\n\n' + text.slice(0, room);
+    sources.push({ id: l.id, title: l.titleBn || l.titleEn || '',
+      reference: l.reference || '' });
+  });
+  return { context: lawStripPersonal(context).slice(0, LAW_AI_CONTEXT_MAX),
+    sources };
+}
+function lawQuestionLikely(query) {
+  const q = String(query || '');
+  return /আইন|ধারা|অনুচ্ছেদ|দণ্ডবিধি|ফৌজদার|CrPC|সাক্ষ্য|পিআরবি|\bPRB\b|গ্রেপ্তার|গ্রেফতার|পরোয়ানা|জামিন|শাস্তি|পাঠ|এমসিকিউ|law|section|arrest|bail|penal/i
+    .test(q);
+}
+/* Fallback for an old server (bad_action on ai_law_tutor): embed a
+   short instruction + excerpt in the ai_qa query. The old server
+   caps ai_qa at 500 chars and may still refuse law until server
+   v9 is redeployed — the UI says so honestly via the answer. */
+function lawAiFallbackQuery(query, lesson, context, lang) {
+  const en = normalizeLang(lang) === 'en';
+  const head = (en
+    ? 'You are the Law Tutor of a Bangladesh Police app. Answer the law/app question in simple English with act+section reference; never invent; if unsure write "যাচাই প্রয়োজন" (bdlaws). '
+    : 'তুমি বাংলাদেশ পুলিশ অ্যাপের Law টিউটর। আইন/অ্যাপের প্রশ্নের উত্তর সহজ বাংলায় আইনের নাম ও ধারা রেফারেন্সসহ দাও; বানিয়ে বলবে না; নিশ্চিত না হলে "যাচাই প্রয়োজন" লিখবে (bdlaws)। ') +
+    (lesson && lesson.titleBn
+      ? 'পাঠ: ' + lesson.titleBn +
+        (lesson.reference ? ' (' + lesson.reference + ')' : '') + '। '
+      : '') +
+    'প্রশ্ন: ' + String(query || '').trim() + ' ';
+  const room = Math.max(0, 490 - head.length);
+  return (head + String(context || '').slice(0, room)).slice(0, 490);
+}
+function lawAiPrompt(query, lesson, lang, context) {
+  return lawAiFallbackQuery(query, lesson, context, lang);
+}
+/* Local-first answering: member/driver/officer/emergency/phonebook
+   and app-count/feature questions are answered on-device from the
+   loaded Sheet data. Returns {text, kind:'local'} or null when the
+   question should go to the AI tutor (law/support/general). */
+function lawLocalCleanQuery(query) {
+  return normalizeDigits(String(query || ''))
+    .replace(/কং\s*\//g, ' ')
+    .replace(/(নম্বর|নাম্বার|মোবাইল|ফোন|যোগাযোগ|দাও|দিন|বলুন|বলো|কত|কী|কি|কার|কে|আছে|number|mobile|phone|contact|please)/gi, ' ')
+    .replace(/[-–—]?এর(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+function lawLocalAnswer(query, bundle, lang) {
+  const q = String(query || '').trim();
+  if (!q) return null;
+  const b = bundle || {};
+  const en = normalizeLang(lang) === 'en';
+  const lessons = b.lessons || [];
+  const mcqs = b.mcqs || [];
+  /* App-data counts / feature list: computed locally, exact. */
+  if (/(কয়টা|কতগুলো|কতটি|মোট|how many|count)/i.test(q) &&
+      /(পাঠ|আইন|এমসিকিউ|সদস্য|ড্রাইভার|অফিসার|বিভাগ|lesson|member|driver|officer)/i.test(q)) {
+    const groups = lawGroupCounts(lessons);
+    const lines = [en ? 'From the app data on this phone:' : 'অ্যাপের তথ্য থেকে:'];
+    if (/(পাঠ|আইন|বিভাগ|lesson)/i.test(q)) {
+      lines.push((en ? 'Total law lessons: ' : 'Law শিখুন-এ মোট পাঠ: ') + lessons.length);
+      LAW_GROUPS.forEach((g) => lines.push('• ' +
+        (en ? g.titleEn : g.titleBn) + ': ' + (groups[g.id] || 0)));
+    }
+    if (/(এমসিকিউ|mcq)/i.test(q)) lines.push((en ? 'MCQs: ' : 'এমসিকিউ: ') + mcqs.length);
+    if (/(সদস্য|member)/i.test(q)) lines.push((en ? 'Members: ' : 'সদস্য: ') + (b.members || []).length);
+    if (/(ড্রাইভার|driver)/i.test(q)) lines.push((en ? 'Drivers: ' : 'ড্রাইভার: ') + (b.drivers || []).length);
+    if (/(অফিসার|officer)/i.test(q)) lines.push((en ? 'Senior officers: ' : 'সিনিয়র অফিসার: ') + (b.officers || []).length);
+    return { kind: 'local', text: lines.join('\n') };
+  }
+  if (/(কী কী আছে|কি কি আছে|ফিচার|কী করা যায়|what.*features)/i.test(q)) {
+    return { kind: 'local', text: lawAppFactsText(
+      { lessons, mcqs }, 'MEMBER',
+      { members: (b.members || []).length, drivers: (b.drivers || []).length,
+        officers: (b.officers || []).length }) };
+  }
+  const lawQ = lawQuestionLikely(q) &&
+    !/(নম্বর|মোবাইল|ফোন|যোগাযোগ|number|mobile|phone)/i.test(q);
+  if (lawQ) return null;
+  const person = detectPersonInfoQuery(q);
+  const parsed = parseLocalSearchIntent(q);
+  const wantsNumber = /(নম্বর|নাম্বার|মোবাইল|ফোন|যোগাযোগ|number|mobile|phone|contact)/i.test(q);
+  const wantsOfficer = /(সিনিয়র অফিসার|অফিসার|officer|designation|পদবী)/i.test(q);
+  const wantsEmergency = parsed.emergency ||
+    /(জরুরি|থানা|হাসপাতাল|কন্ট্রোল রুম|emergency|999)/i.test(q);
+  const wantsDriver = parsed.driver || /ড্রাইভার|driver/i.test(q);
+  const structured = Boolean(parsed.brush || parsed.blood ||
+    parsed.company || parsed.rank);
+  if (!person.person && !wantsNumber && !wantsOfficer &&
+      !wantsEmergency && !wantsDriver && !structured) return null;
+  const cleaned = lawLocalCleanQuery(q) || q;
+  const lines = [];
+  if (wantsOfficer) {
+    const tokens = lawAiTokens(cleaned.replace(/অফিসার|সিনিয়র|officer/gi, ' '));
+    (b.officers || []).filter((o) => {
+      if (!tokens.length) return true;
+      const hay = normalizeSearchText(o.name + ' ' + o.designationAndPosting);
+      return tokens.some((t) => hay.includes(normalizeSearchText(t)));
+    }).slice(0, 5).forEach((o) => lines.push('• ' + o.name +
+      (o.designationAndPosting ? ' — ' + o.designationAndPosting : '') +
+      (o.bcsBatch ? ' (' + o.bcsBatch + ')' : '')));
+  }
+  /* Try cleaned variants (কং/৯৪৫২-এর -> 9452, হাসানের -> হাসান) and
+     merge, reusing the existing dialer search structures. */
+  const variants = [...new Set([cleaned,
+    cleaned.replace(/এর(?=\s|$)/g, '').trim(),
+    digitsOnly(cleaned)].filter(Boolean))];
+  const merged = [];
+  const seenKey = new Set();
+  variants.forEach((v) => {
+    const found = searchDialerAll(
+      { members: b.members || [], drivers: b.drivers || [],
+        emergency: b.emergency || [] },
+      b.phonebook || null, v, 8);
+    (found.results || []).forEach((r) => {
+      const key = r.kind + ':' + ((r.member && r.member.id) ||
+        (r.driver && r.driver.id) || (r.emergency && r.emergency.id) ||
+        (r.entry && (r.entry.titleBn + r.entry.phones.join(','))) || '');
+      if (!seenKey.has(key)) { seenKey.add(key); merged.push(r); }
+    });
+  });
+  merged.slice(0, 6).forEach((r) => {
+    if (r.kind === 'member' && r.member) {
+      const m = r.member;
+      lines.push('• ' + m.fullName +
+        (m.brush ? ' · কং/' + m.brush : '') +
+        (m.comp ? ' · ' + m.comp : '') +
+        ((m.phones || []).length ? ' · ' + m.phones.join(', ') : ''));
+    } else if (r.kind === 'driver' && r.driver) {
+      const d = r.driver;
+      lines.push('• ' + d.name + (d.code ? ' · ' + d.code : '') +
+        ' · ' + (en ? 'Driver' : 'ড্রাইভার') +
+        ((d.phones || []).length ? ' · ' + d.phones.join(', ') : ''));
+    } else if (r.kind === 'emergency' && r.emergency) {
+      lines.push('• ' + r.emergency.title +
+        (r.emergency.number ? ' · ' + r.emergency.number : ''));
+    } else if (r.entry) {
+      const e = r.entry;
+      lines.push('• ' + (e.titleBn || e.titleEn || '') +
+        ((e.phones || []).length ? ' · ' + e.phones.join(', ') : ''));
+    }
+  });
+  const head = en
+    ? 'Found in the app data on this phone (not sent to AI):'
+    : 'অ্যাপের তথ্য থেকে পাওয়া গেছে (ফোনের ভেতরেই খোঁজা, AI-কে পাঠানো হয়নি):';
+  if (!lines.length) {
+    return { kind: 'local', text: (en
+      ? 'Not found in the app data on this phone. Try the home search/dialer or phonebook with the name or কং number, and sync once if data looks old.'
+      : 'এই ফোনের অ্যাপ-তথ্যে পাওয়া যায়নি। হোম সার্চ/ডায়ালার বা ফোনবুকে নাম বা কং নম্বর দিয়ে খুঁজুন; তথ্য পুরনো মনে হলে একবার সিঙ্ক করুন।') };
+  }
+  return { kind: 'local', text: head + '\n' + [...new Set(lines)].join('\n') };
 }
 function lawRouteParent(screen, opts) {
   const o = opts || {};
@@ -6994,7 +7283,11 @@ if (typeof module !== 'undefined' && module.exports) {
     lawVerifiedBits, normalizeLawProgress, lawRecordView, lawStreak,
     lawToggleBookmark, lawRecordScore, lawRecordCard, lawRevisionDue,
     lawRecordSearch, lawWeakTopics, lawSearchNeedsAi,
-    lawSearchSuggestions, lawAiPrompt, lawRouteParent };
+    lawSearchSuggestions, lawAiPrompt, lawRouteParent,
+    LAW_AI_CONTEXT_MAX, lawStripPersonal, lawAiTokens,
+    lawRetrieveLessons, lawLessonContextText, lawAppFactsText,
+    lawBuildAiContext, lawQuestionLikely, lawAiFallbackQuery,
+    lawLocalCleanQuery, lawLocalAnswer };
 }
 
 /* ---------------- Browser app ---------------- */
@@ -8879,12 +9172,29 @@ if (typeof document !== 'undefined') {
     const brush = state.session ? digitsOnly(state.session.brush || '') : '';
     const body = { action, query: String(query || ''), brush, lang: state.lang };
     /* Extra fields are whitelisted by the caller (ai_application sends
-       only type + applicant name/company — never mobile/BP). */
+       only type + applicant name/company — never mobile/BP;
+       ai_law_tutor sends law/app-facts context + claimed role).
+       Member mobiles/BP/personal data are never sent to AI. */
     if (extra && typeof extra === 'object') {
       ['type', 'name', 'company'].forEach((k) => {
         if (extra[k] != null) body[k] = String(extra[k]).slice(0, 120);
       });
+      if (extra.context != null) {
+        body.context = lawStripPersonal(String(extra.context))
+          .slice(0, LAW_AI_CONTEXT_MAX);
+      }
+      if (extra.mode != null) body.mode = String(extra.mode).slice(0, 20);
+      if (extra.role != null) body.role = String(extra.role).slice(0, 20);
     }
+    /* Owner/admin session token (if usable) lets the server verify
+       the role; a claimed role alone is never trusted server-side. */
+    try {
+      if (typeof sessionTokenRec !== 'undefined' && sessionTokenRec &&
+          state.session &&
+          sessionTokenUsable(sessionTokenRec, state.session.brush)) {
+        body.session_token = sessionTokenRec.token;
+      }
+    } catch (e) {}
     if (!brush) body.device = statsDeviceId();
     try {
       const res = await fetch(url, {
@@ -9068,7 +9378,10 @@ if (typeof document !== 'undefined') {
       const tw = m.role === 'ai' && state.ai.qa.twIndex === i &&
         state.ai.qa.twCount < m.text.length;
       const shown = tw ? m.text.slice(0, state.ai.qa.twCount) : m.text;
-      return `<div class="ai-qa-msg ${m.role}${m.error ? ' error' : ''}${tw ? ' typewriting' : ''}"${tw ? ` data-tw="1" aria-label="${esc(m.text)}" title="${esc(m.text)}"` : ''}>${esc(shown)}${tw ? '<span class="tw-caret" aria-hidden="true"></span>' : ''}${extra}</div>`;
+      const src = (m.sources && m.sources.length && !tw)
+        ? `<div class="law-ai-sources">${esc(state.lang === 'en' ? 'Sources (app lessons): ' : 'সূত্র (অ্যাপের পাঠ): ')}${m.sources.map((x) => esc(x)).join(' · ')}</div>`
+        : '';
+      return `<div class="ai-qa-msg ${m.role}${m.error ? ' error' : ''}${tw ? ' typewriting' : ''}"${tw ? ` data-tw="1" aria-label="${esc(m.text)}" title="${esc(m.text)}"` : ''}>${esc(shown)}${tw ? '<span class="tw-caret" aria-hidden="true"></span>' : ''}${src}${extra}</div>`;
     }).join('') + (state.ai.qa.loading
       ? `<div class="ai-qa-msg ai">${esc(L('ai_qa_thinking'))}</div>` : '');
     box.querySelectorAll('[data-ai-retry]').forEach((el) => {
@@ -9112,6 +9425,42 @@ if (typeof document !== 'undefined') {
     }, 24);
     renderAiQa();
   }
+  function aiRoleNow() {
+    if (isOwnerSession(state.session)) return 'OWNER';
+    return state.role === 'ADMIN' ? 'ADMIN' : 'MEMBER';
+  }
+  function lawLocalBundle() {
+    const data = lawData();
+    return { members: state.data.members || [],
+      drivers: state.data.drivers || [],
+      officers: state.data.officers || [],
+      emergency: getEmergencyList(),
+      phonebook: state.phonebook.data || null,
+      lessons: data.lessons || [], mcqs: data.mcqs || [],
+      categories: data.categories || [] };
+  }
+  /* Law/support question -> ai_law_tutor with grounded context;
+     old server (bad_action) -> ai_qa fallback with embedded excerpt
+     (honest: may still refuse law until server v9 is redeployed). */
+  async function askLawTutor(q, lesson) {
+    const data = lawData();
+    const built = lawBuildAiContext(q, data, lesson, aiRoleNow(), {
+      members: (state.data.members || []).length,
+      drivers: (state.data.drivers || []).length,
+      officers: (state.data.officers || []).length });
+    let res = await aiRequest('ai_law_tutor', q,
+      { context: built.context, mode: 'law', role: aiRoleNow() });
+    if (res && res.error === 'bad_action') {
+      res = await aiRequest('ai_qa',
+        lawAiFallbackQuery(q, lesson, built.context, state.lang),
+        { mode: 'law', role: aiRoleNow() });
+    }
+    return { data: res, sources: built.sources };
+  }
+  function lawSourcesText(sources) {
+    return (sources || []).map((x) =>
+      x.title + (x.reference ? ' — ' + x.reference : '')).filter(Boolean);
+  }
   async function askAiQa(rawQuestion, isRetry) {
     const q = String(rawQuestion || '').trim();
     if (!q || state.ai.qa.loading || !aiEnabledNow()) return;
@@ -9119,17 +9468,12 @@ if (typeof document !== 'undefined') {
       state.ai.qa.chat = addAiChatMessage(state.ai.qa.chat, 'user', q);
       saveAiChat(state.ai.qa.chat);
     }
-    /* A person's number/info is answered from this phone's data,
-       never sent to AI. */
-    const person = detectPersonInfoQuery(q);
-    if (person.person) {
-      const local = searchMembers(state.data.members, q).slice(0, 3);
-      const lines = local.map((m) =>
-        [rankBrushLabel(m), m.fullName, (m.phones || [])[0] || ''].filter(Boolean).join(' · '));
-      const text = L('ai_qa_person') + (lines.length ? '\n' + lines.join('\n') : '');
-      state.ai.qa.chat = normalizeAiChat([...state.ai.qa.chat,
-        { role: 'ai', text, localQuery: q, at: Date.now() }]);
-      /* localQuery is a UI hint; keep it in memory, persist text only. */
+    /* Local-first: person/number/emergency/phonebook/app-count
+       questions are answered from this phone's data, never sent
+       to AI (member mobiles/BP stay on-device). */
+    const local = lawLocalAnswer(q, lawLocalBundle(), state.lang);
+    if (local) {
+      state.ai.qa.chat = addAiChatMessage(state.ai.qa.chat, 'ai', local.text);
       state.ai.qa.chat[state.ai.qa.chat.length - 1].localQuery = q;
       saveAiChat(state.ai.qa.chat);
       renderAiQa();
@@ -9137,10 +9481,20 @@ if (typeof document !== 'undefined') {
     }
     state.ai.qa.loading = true;
     renderAiQa();
-    const data = await aiRequest('ai_qa', q);
+    /* Law + app-support questions go to the grounded tutor;
+       plain app-use questions keep ai_qa. */
+    let data; let sources = [];
+    if (lawQuestionLikely(q) ||
+        /(সমস্যা|হচ্ছে না|পারছি না|লগইন|সিঙ্ক|আপডেট|ছবি|নোটিফিকেশন|অফলাইন|ব্যাক|problem|login|sync|update)/i.test(q)) {
+      const r = await askLawTutor(q, null);
+      data = r.data; sources = lawSourcesText(r.sources);
+    } else {
+      data = await aiRequest('ai_qa', q);
+    }
     state.ai.qa.loading = false;
     if (data && data.ok && String(data.answer || '').trim()) {
-      state.ai.qa.chat = addAiChatMessage(state.ai.qa.chat, 'ai', String(data.answer).trim());
+      state.ai.qa.chat = addAiChatMessage(state.ai.qa.chat, 'ai',
+        String(data.answer).trim(), { sources });
     } else {
       const text = data && data.error === 'quota' ? L('ai_quota')
         : data && data.error === 'offline' ? L('ai_offline')
@@ -14798,28 +15152,29 @@ if (typeof document !== 'undefined') {
             : lawNumLabel(counts[g.id]) + lawT('টি পাঠ', ' lessons')) +
           '</span></span><span class="law-row-chev" aria-hidden="true">›</span></button>';
       }).join('') + '</div>';
-    /* পরীক্ষা ও অনুশীলন */
-    html += '<div class="law-dash-head-row"><h3 class="law-section-title">' +
-      esc(lawT('পরীক্ষা ও অনুশীলন', 'Exams & practice')) + '</h3>' +
-      '<button type="button" class="law-more" data-law-goto="exam">' +
-      esc(lawT('সব দেখুন →', 'See all →')) + '</button></div>' +
-      '<div class="law-chip-row">' +
-      [['mcq-exam', 'এমসিকিউ পরীক্ষা', 'MCQ exam'],
-       ['model-test', 'মডেল টেস্ট', 'Model test'],
-       ['past-exam', 'বিগত পরীক্ষা', 'Past exams'],
-       ['practice/flashcards', 'ফ্ল্যাশকার্ড', 'Flashcards'],
-       ['wrong', 'ভুল উত্তর', 'Wrong answers']]
-        .map((c) => '<button type="button" class="law-practice-chip" data-law-goto="' +
-          c[0] + '">' + esc(lawT(c[1], c[2])) + '</button>').join('') +
-      '</div>';
+    /* পরীক্ষা ও অনুশীলন: proper prominent dashboard card (owner
+       request) — same card language as the group/AI cards, inner
+       exam hub design unchanged, back pops one level to here. */
+    html += '<button type="button" class="law-ai-card law-exam-card" data-law-goto="exam">' +
+      '<span class="law-tile-icon law-exam-icon">' + lawIconSvg('exam', 24) +
+      '</span><span class="law-group-main"><strong>' +
+      esc(lawT('পরীক্ষা ও অনুশীলন', 'Exams & practice')) +
+      '</strong><span>' +
+      esc(lawT('এমসিকিউ · মডেল টেস্ট · বিগত পরীক্ষা · ফ্ল্যাশকার্ড',
+        'MCQ · Model test · Past exams · Flashcards')) +
+      (data.mcqs.length
+        ? ' · ' + esc(lawNumLabel(data.mcqs.length)) +
+          esc(lawT('টি প্রশ্ন', ' questions'))
+        : '') +
+      '</span></span><span class="law-row-chev" aria-hidden="true">›</span></button>';
     /* AI টিউটর */
     html += '<button type="button" class="law-ai-card" data-law-goto="ai">' +
       '<span class="law-tile-icon grad-indigo">' + lawIconSvg('star', 22) +
       '</span><span class="law-group-main"><strong>' +
       esc(lawT('AI টিউটরকে জিজ্ঞেস করুন', 'Ask the AI Tutor')) +
       '</strong><span>' +
-      esc(lawT('যেকোনো ধারা সহজ বাংলায় বুঝুন',
-        'Understand any section in simple words')) +
+      esc(lawT('আইন, সদস্য, জরুরি নম্বর, অ্যাপের সমস্যা — সব জিজ্ঞেস করুন',
+        'Law, members, emergency numbers, app problems — ask anything')) +
       '</span></span><span class="law-row-chev" aria-hidden="true">›</span></button>';
     return html + recentHtml + lawDisclaimerHtml();
   }
@@ -15456,8 +15811,8 @@ if (typeof document !== 'undefined') {
     let html = lawBackButtonHtml() +
       '<div class="law-dash-head"><h3>' +
       esc(lawT('AI টিউটর', 'AI Tutor')) + '</h3><p>' +
-      esc(lawT('যেকোনো ধারা সহজ বাংলায় বুঝুন — রেফারেন্সসহ',
-        'Understand any section in simple words, with references')) +
+      esc(lawT('আইন, সদস্য, জরুরি নম্বর, অ্যাপ ব্যবহার — সব জিজ্ঞেস করুন',
+        'Ask about law, members, emergency numbers, using the app')) +
       '</p></div>';
     if (lesson) {
       html += '<div class="law-ai-context"><span class="law-ref-chip">' +
@@ -15466,22 +15821,29 @@ if (typeof document !== 'undefined') {
         '</span></div>';
     }
     html += '<div class="law-chip-row">' +
-      [lawT('৩০২ ধারা কী?', 'What is section 302?'),
-       lawT('পরোয়ানা ছাড়া গ্রেফতার কখন করা যায়?', 'When can police arrest without a warrant?'),
-       lesson ? lawT('এই পাঠ সহজ করে বুঝিয়ে দিন', 'Explain this lesson simply')
-         : lawT('জামিন কীভাবে পাওয়া যায়?', 'How is bail granted?')]
+      [lesson ? lawT('এই পাঠটি সহজ বাংলায় বুঝিয়ে দিন', 'Explain this lesson simply')
+         : lawT('পরোয়ানা ছাড়া গ্রেফতার কখন করা যায়?', 'When can police arrest without a warrant?'),
+       lawT('কং/৯৪৫২-এর নম্বর', 'Number of কং/9452'),
+       lawT('জরুরি নম্বর', 'Emergency numbers'),
+       lawT('অ্যাপে লগইন হচ্ছে না, কী করব?', 'I cannot log in to the app, what should I do?'),
+       lawT('Law শিখুন-এ মোট কয়টা পাঠ আছে?', 'How many lessons are in Law শিখুন?')]
         .map((s) => '<button type="button" class="law-practice-chip" ' +
           'data-law-ai-starter="' + esc(s) + '">' + esc(s) + '</button>').join('') +
       '</div><div class="law-ai-chat" id="law-ai-chat">';
     if (!chat.length && !state.law.aiLoading) {
       html += '<div class="law-empty law-empty-small">' +
-        esc(lawT('প্রশ্ন লিখুন, AI টিউটর ধারা ও রেফারেন্সসহ উত্তর দেবে।',
-          'Write a question; the AI Tutor answers with act and section references.')) +
+        esc(lawT('আইন (ধারা ও রেফারেন্সসহ), সদস্য/ড্রাইভারের নম্বর, জরুরি নম্বর, অ্যাপের সমস্যা — সব জিজ্ঞেস করুন। সদস্যের নম্বর ফোনের তথ্য থেকেই দেখানো হয়, AI-কে পাঠানো হয় না।',
+          'Ask about law (with references), member/driver numbers, emergency numbers, or app problems. Member numbers are shown from data on this phone, never sent to AI.')) +
         '</div>';
     }
     html += chat.map((m) =>
       '<div class="law-ai-msg ' + m.role + (m.error ? ' error' : '') + '">' +
       esc(m.text).replace(/\n/g, '<br>') +
+      ((m.sources && m.sources.length)
+        ? '<div class="law-ai-sources">' +
+          esc(lawT('সূত্র (অ্যাপের পাঠ): ', 'Sources (app lessons): ')) +
+          m.sources.map((x) => esc(x)).join(' · ') + '</div>'
+        : '') +
       (m.error ? '<button type="button" class="law-chip-btn" data-law-ai-retry="1">' +
         esc(lawT('আবার চেষ্টা করুন', 'Retry')) + '</button>' : '') +
       '</div>').join('');
@@ -15491,12 +15853,12 @@ if (typeof document !== 'undefined') {
     }
     html += '</div><div class="law-ai-input-row">' +
       '<input id="law-ai-input" type="text" autocomplete="off" placeholder="' +
-      esc(lawT('আইন বা ধারা নিয়ে প্রশ্ন লিখুন…', 'Ask about a law or section…')) +
+      esc(lawT('আইন, সদস্য, জরুরি নম্বর বা অ্যাপের সমস্যা লিখুন…', 'Ask about law, a member, emergency numbers or an app problem…')) +
       '"><button type="button" class="law-ai-send" data-law-ai-send="1">' +
       esc(lawT('পাঠান', 'Send')) + '</button></div>' +
       '<p class="law-ai-disclaimer">' +
-      esc(lawT('AI উত্তর পড়ার সাহায্যের জন্য — মূল আইনের জন্য রেফারেন্সের ধারা ও সরকারি source (bdlaws) মিলিয়ে নিন। নিশ্চিত না হলে AI “যাচাই প্রয়োজন” লিখবে।',
-        'AI answers are study help — check the cited section at the official source (bdlaws). If unsure, the AI says “যাচাই প্রয়োজন”.')) +
+      esc(lawT('আইনের উত্তর পড়ার সাহায্যের জন্য — মূল আইনের জন্য রেফারেন্সের ধারা ও সরকারি source (bdlaws) মিলিয়ে নিন। নিশ্চিত না হলে AI “যাচাই প্রয়োজন” লিখবে। সদস্যের নম্বর/BP কখনো AI-কে পাঠানো হয় না।',
+        'Law answers are study help — check the cited section at the official source (bdlaws). If unsure, the AI says “যাচাই প্রয়োজন”. Member numbers/BP are never sent to AI.')) +
       '</p>';
     return html;
   }
@@ -15508,15 +15870,29 @@ if (typeof document !== 'undefined') {
         { role: 'user', text: q }];
     }
     state.law.aiLastQuestion = q;
-    state.law.aiLoading = true;
-    if (state.law.screen === 'ai') renderLaw();
     const lesson = state.law.aiLessonId
       ? lawLessonById(state.law.aiLessonId) : null;
-    const data = await aiRequest('ai_qa', lawAiPrompt(q, lesson, state.lang));
+    /* Local-first: member/driver/officer/emergency/phonebook and
+       app-count questions never leave this phone. A lesson Ask AI
+       ("এই পাঠটি…") always goes to the tutor with that lesson. */
+    if (!lesson) {
+      const local = lawLocalAnswer(q, lawLocalBundle(), state.lang);
+      if (local) {
+        state.law.aiChat = [...state.law.aiChat,
+          { role: 'ai', text: local.text, local: true }];
+        if (state.law.screen === 'ai' && state.view === 'law') renderLaw();
+        return;
+      }
+    }
+    state.law.aiLoading = true;
+    if (state.law.screen === 'ai') renderLaw();
+    const tutor = await askLawTutor(q, lesson);
+    const data = tutor.data;
     state.law.aiLoading = false;
     if (data && data.ok && String(data.answer || '').trim()) {
       state.law.aiChat = [...state.law.aiChat,
-        { role: 'ai', text: String(data.answer).trim() }];
+        { role: 'ai', text: String(data.answer).trim(),
+          sources: lawSourcesText(tutor.sources) }];
     } else {
       const text = data && data.error === 'quota' ? L('ai_quota')
         : data && data.error === 'offline' ? L('ai_offline')
