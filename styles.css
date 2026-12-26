@@ -45,6 +45,12 @@
   --dev-head-bg:linear-gradient(180deg,var(--night-top),var(--night-mid) 70%,var(--night-bot));
   --maintenance-bg:linear-gradient(180deg,var(--night-top),var(--night-mid));
   --card-border:rgba(77,85,155,.55);
+  /* Profile card option 4 soft pastels (dark: muted tints, ink text) */
+  --p4-lav:#2E3266;--p4-lav-fg:#B9C2FF;--p4-pink:#472B38;--p4-pink-fg:#FFB3C2;
+  --p4-mint:#1E4038;--p4-mint-fg:#8FE3C0;--p4-cream:#453A22;--p4-cream-fg:#FFD98A;
+  --p4-blue:#26355E;--p4-blue-fg:#A9C6FF;
+  --p4-circle-lav:rgba(147,165,255,.20);--p4-circle-pink:rgba(255,138,160,.17);
+  --p4-circle-mint:rgba(53,214,168,.16);
 }
 /* Light theme: same layout, light surfaces. Light is the default theme
    (set via data-theme="light" in index.html / normalizeTheme in app.js);
@@ -84,6 +90,11 @@ html[data-theme="light"]{
   --fb-bg:#EAF2FF;--fb-border:#B9D2FF;--fb-fg:#1B5FD9;
   --em-home-bg:linear-gradient(135deg,#FFF1F2,#FFE4E6);
   --em-feat-bg:linear-gradient(135deg,#FFF5F5,#FFE9EA);
+  /* Profile card option 4 soft pastels (light, as in the demo) */
+  --p4-lav:#EEF0FF;--p4-lav-fg:#5D6BFF;--p4-pink:#FFEDEF;--p4-pink-fg:#E5484D;
+  --p4-mint:#E4F8EE;--p4-mint-fg:#0E8A5F;--p4-cream:#FFF6DB;--p4-cream-fg:#B7791F;
+  --p4-blue:#E8F1FF;--p4-blue-fg:#1B5FD9;
+  --p4-circle-lav:#E3E8FF;--p4-circle-pink:#FFE1E4;--p4-circle-mint:#D9F5E5;
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;background:var(--page-bg);scrollbar-gutter:stable}
@@ -1618,58 +1629,55 @@ html{overscroll-behavior-y:auto}
 }
 .profile-avatar-btn .btn-ripple{display:none}
 
-/* ---------- Smart Profile Card (stage 1c, doctor-style demo) ----------
-   Badge pill + name/subtitle left, big-ish rounded portrait
-   top-right (42% of card inner width, max 150px — smaller than
-   the stage 1b full-width hero), info tiles, Call + WhatsApp
-   pills. App DMP vars + inherited Noto Sans Bengali only, NOT
-   the demo's purple palette; initials fallback keeps gradient. */
-.smart-member-card{background:transparent;border:none;box-shadow:none;padding:0}
-.smart-card{position:relative;background:var(--card-top);border:1px solid var(--card-border);border-radius:28px;padding:16px;box-shadow:0 8px 24px var(--shadow)}
-.smart-card>.fav-star-btn{position:absolute;top:22px;right:22px;z-index:2;width:40px;height:40px;margin:0;padding:0;align-items:center;justify-content:center;background:var(--card-top);border:1px solid var(--card-border);box-shadow:0 4px 12px var(--shadow)}
-.smart-head{display:flex;gap:14px;align-items:flex-start}
-.smart-head-text{flex:1;min-width:0;padding-top:2px}
-.smart-badge{display:inline-block;background:var(--inset);color:var(--indigo);border-radius:999px;padding:6px 12px;font-size:13.5px;font-weight:600;line-height:1.35;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
-.smart-hero-btn{flex:0 0 42%;max-width:150px;min-width:118px;aspect-ratio:.787;border-radius:24px;overflow:hidden;background:linear-gradient(150deg,#2B3A8F,#0E7C86);line-height:0;padding:0;border:none}
-.smart-hero-img{width:100%;height:100%;object-fit:cover;display:block}
-.smart-hero-initials{display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:#fff;font-weight:800;font-size:44px;line-height:1}
-.smart-name{display:flex;align-items:center;gap:8px;font-size:25px;font-weight:800;line-height:1.28;color:var(--ink);margin:10px 0 0}
-.smart-name-text{min-width:0;word-break:break-word}
-.smart-verified{flex:none;width:24px;height:24px;border-radius:50%;background:#22C55E;color:#fff;display:inline-flex;align-items:center;justify-content:center}
-.smart-company{margin:6px 0 0;color:var(--ink);font-size:15px;line-height:1.45}
-.smart-sub{margin:0;color:var(--muted);font-size:15px;line-height:1.45}
-.smart-tiles{display:flex;gap:8px;margin-top:16px}
-.smart-tile{flex:1;min-width:0;background:var(--inset);border-radius:18px;padding:12px;box-sizing:border-box}
-.smart-tile-dot{display:block;width:10px;height:10px;border-radius:50%}
-.smart-tile-dot.dot-batch{background:var(--call)}
-.smart-tile-dot.dot-blood{background:var(--blood)}
-.smart-tile-dot.dot-bp{background:var(--indigo)}
-.smart-tile-value{margin-top:8px;font-size:17px;font-weight:800;line-height:1.3;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.smart-tile-value.long{font-size:14px}
-.smart-tile-label{font-size:12.5px;line-height:1.35;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.smart-actions{display:flex;gap:10px;margin-top:14px}
-.smart-call-pill{flex:1;height:48px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--card-top);border:1px solid var(--hairline);color:var(--ink);border-radius:999px;padding:0 16px;font-size:15px;font-weight:600;text-decoration:none}
-.smart-call-pill svg{width:17px;height:17px;color:var(--call-fg)}
-.smart-wa-pill{flex:1;height:48px;box-sizing:border-box;border-radius:999px;background:#25D366;color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 14px;font-size:15px;font-weight:600;text-decoration:none}
-.smart-wa-pill svg{width:22px;height:22px}
-.smart-section{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:700;color:var(--ink);margin:18px 4px 10px}
-.smart-section-icon{flex:none;display:inline-flex;color:var(--call-fg)}
-.smart-section-icon svg{width:20px;height:20px}
-.smart-diamond{flex:none;width:9px;height:9px;margin-left:4px;background:var(--call);transform:rotate(45deg)}
-.smart-section-line{flex:1;height:2px;background:linear-gradient(90deg,var(--call),transparent)}
-.smart-phone-row{display:flex;align-items:center;gap:12px;background:var(--card-top);border:1px solid var(--card-border);border-radius:18px;padding:10px 14px;margin-bottom:8px;box-shadow:0 4px 14px var(--shadow)}
+/* ---------- Profile card option 4 (owner-chosen 2026-12-26) ----------
+   Soft pastel circles behind a centred circular photo/initials
+   avatar, big name, কং line in indigo, four soft pastel info
+   tiles, কল করুন / WhatsApp / কপি buttons, soft company card.
+   Member, driver and senior-officer detail share this design.
+   Pastel tokens above keep it readable in Light and Dark. */
+.profile4-card{background:transparent;border:none;box-shadow:none;padding:0}
+.profile4-main{position:relative;background:var(--card-top);border:1px solid var(--card-border);border-radius:28px;padding:18px 16px 16px;box-shadow:0 8px 24px var(--shadow)}
+.profile4-main>.fav-star-btn{position:absolute;top:14px;right:14px;z-index:3;width:40px;height:40px;margin:0;padding:0;align-items:center;justify-content:center;background:var(--card-top);border:1px solid var(--card-border);box-shadow:0 4px 12px var(--shadow)}
+.profile4-hero{position:relative;height:136px;display:flex;align-items:center;justify-content:center}
+.profile4-circle{position:absolute;border-radius:50%;pointer-events:none}
+.profile4-circle.c-lav{width:104px;height:104px;left:11%;top:8px;background:var(--p4-circle-lav)}
+.profile4-circle.c-pink{width:118px;height:118px;right:7%;top:0;background:var(--p4-circle-pink)}
+.profile4-circle.c-mint{width:54px;height:54px;right:17%;bottom:0;background:var(--p4-circle-mint)}
+.profile4-avatar-btn{position:relative;z-index:2;width:104px;height:104px;flex:none;border-radius:50%;overflow:hidden;padding:0;border:4px solid var(--card-top);background:linear-gradient(150deg,var(--indigo),var(--violet));box-shadow:0 10px 24px var(--shadow);line-height:0}
+.profile4-avatar-static{display:inline-flex;align-items:center;justify-content:center}
+.profile4-avatar-img{width:100%;height:100%;object-fit:cover;display:block}
+.profile4-avatar-initials{display:flex;align-items:center;justify-content:center;width:100%;height:100%;color:#fff;font-weight:800;font-size:38px;line-height:1.15}
+.profile4-name{font-size:24px;font-weight:800;line-height:1.3;color:var(--ink);text-align:center;margin:8px 0 0;word-break:break-word}
+.profile4-rank{margin:4px 0 0;text-align:center;color:var(--indigo-fg);font-size:16px;font-weight:700;line-height:1.4}
+.profile4-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.profile4-tile{border-radius:18px;padding:13px 14px;min-height:74px;box-sizing:border-box;min-width:0}
+.profile4-tile.wide{grid-column:1/-1}
+.profile4-tile.t-lav{background:var(--p4-lav)}.profile4-tile.t-lav .profile4-tile-label{color:var(--p4-lav-fg)}
+.profile4-tile.t-pink{background:var(--p4-pink)}.profile4-tile.t-pink .profile4-tile-label{color:var(--p4-pink-fg)}
+.profile4-tile.t-mint{background:var(--p4-mint)}.profile4-tile.t-mint .profile4-tile-label{color:var(--p4-mint-fg)}
+.profile4-tile.t-cream{background:var(--p4-cream)}.profile4-tile.t-cream .profile4-tile-label{color:var(--p4-cream-fg)}
+.profile4-tile.t-blue{background:var(--p4-blue)}.profile4-tile.t-blue .profile4-tile-label{color:var(--p4-blue-fg)}
+.profile4-tile-label{font-size:12.5px;font-weight:600;line-height:1.35}
+.profile4-tile-value{margin-top:5px;font-size:16.5px;font-weight:700;line-height:1.35;color:var(--ink);word-break:break-word}
+.profile4-actions{display:flex;gap:10px;margin-top:14px}
+.profile4-btn{flex:1;min-width:0;height:50px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:15px;padding:0 10px;font-size:15px;font-weight:700;text-decoration:none;border:none;font-family:inherit;cursor:pointer;white-space:nowrap}
+.profile4-call{background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff}
+.profile4-call svg{width:18px;height:18px}
+.profile4-wa{background:#25D366;color:#fff}
+.profile4-wa svg{width:22px;height:22px}
+.profile4-copy{background:var(--p4-lav);color:var(--p4-lav-fg);margin-top:0}
+.profile4-copy svg{width:16px;height:16px}
+.profile4-bottom{margin-top:14px;background:var(--inset);border:1px solid var(--card-border);border-radius:20px;padding:16px;text-align:center}
+.profile4-bottom-head{margin:0;font-size:16.5px;font-weight:800;color:var(--ink);line-height:1.4;word-break:break-word}
+.profile4-bottom-sub{margin:3px 0 0;font-size:13.5px;color:var(--muted);line-height:1.4}
+.smart-phone-row{display:flex;align-items:center;gap:12px;background:var(--card-top);border:1px solid var(--card-border);border-radius:18px;padding:10px 14px;margin-top:10px;box-shadow:0 4px 14px var(--shadow)}
 .smart-phone-icon{flex:none;width:40px;height:40px;border-radius:50%;background:var(--call-bg);color:var(--call-fg);display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .smart-phone-num{flex:1;min-width:0;font-size:17px;font-weight:600;letter-spacing:.3px;color:var(--ink);text-decoration:none;word-break:break-all}
 .smart-phone-row .whatsapp-chip{border:none;background:#25D366;color:#fff!important;border-radius:50%;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;flex:none}
 .smart-phone-row .whatsapp-chip svg{width:24px;height:24px}
 .smart-phone-row .copy-circle{border:none;background:transparent}
-.smart-details{background:var(--card-top);border:1px solid var(--card-border);border-radius:20px;padding:6px 16px;box-shadow:0 4px 14px var(--shadow)}
-.smart-detail-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0}
-.smart-detail-row+.smart-detail-row{border-top:1px solid var(--hairline)}
-.smart-detail-label{color:var(--muted);font-size:14.5px}
-.smart-detail-value{font-weight:600;font-size:15px;color:var(--ink);text-align:right;word-break:break-word}
-.smart-copy-btn{display:flex;width:100%;margin-top:14px;background:var(--card-top)}
-@media (prefers-reduced-motion:reduce){.smart-call-pill,.smart-wa-pill,.smart-hero-btn{transition:none;animation:none}}
+.profile4-officer .profile4-main{box-shadow:none}
+@media (prefers-reduced-motion:reduce){.profile4-btn,.profile4-avatar-btn{transition:none;animation:none}}
 
 /* Feedback & bug reports (stage 2) */
 .feedback-dialog textarea{width:100%;box-sizing:border-box;background:var(--inset);border:1px solid var(--hairline);border-radius:12px;padding:11px 13px;color:var(--ink);font-size:14px;outline:none;font-family:inherit;resize:vertical;margin-bottom:10px}
@@ -1874,3 +1882,213 @@ button.law-option-btn:active{transform:scale(.985)}
 .law-result h4{margin:0 0 4px;font-size:14px;color:var(--muted)}
 .law-result p{margin:0 0 11px;font-size:22px;font-weight:800}
 .law-submit{width:100%;margin-top:2px}
+
+/* ---------- Law শিখুন rearrangement (web v67) ----------
+   Existing DMP light UI only: white cards, indigo/accent
+   gradients sparingly, same font/radius/shadow tokens. */
+.law-search-ai{
+  flex:none;border:0;border-radius:999px;padding:7px 14px;margin-left:6px;
+  background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff;
+  font-size:13px;font-weight:800;cursor:pointer;
+}
+.law-search-ai:active{transform:scale(.95)}
+.law-dash-head{margin:2px 0 12px}
+.law-dash-head h3{font-size:21px;font-weight:800;line-height:1.35;margin:0}
+.law-dash-head p{margin:3px 0 0;font-size:13px;color:var(--muted);line-height:1.5}
+.law-dash-title{margin-top:18px}
+.law-dash-head-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px}
+.law-dash-head-row .law-section-title{margin:0}
+.law-more{border:0;background:none;color:var(--indigo-fg);font-size:13px;font-weight:700;cursor:pointer;padding:4px 2px}
+.law-count-note{font-size:12px;color:var(--muted);font-weight:600}
+.law-today{
+  display:flex;align-items:center;gap:12px;padding:15px;
+  background:var(--quote-bg);border:1px solid #F3DFA8;border-radius:var(--radius-card-lg);
+  box-shadow:0 8px 22px var(--shadow);margin-bottom:12px;color:var(--ink);
+}
+.law-today-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.law-today-kicker{font-size:12.5px;font-weight:800;color:#B45309}
+.law-today-main strong{font-size:17px;font-weight:800;line-height:1.4}
+.law-today-main span:last-child{font-size:12.5px;color:var(--muted)}
+.law-today-btn{
+  flex:none;border:0;border-radius:999px;padding:10px 20px;cursor:pointer;
+  background:linear-gradient(135deg,var(--amber),var(--orange));color:#fff;
+  font-size:14px;font-weight:800;box-shadow:0 6px 16px var(--shadow);
+}
+.law-today-btn:active{transform:scale(.96)}
+.law-dash-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:4px}
+.law-mini-card{
+  display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;
+  padding:13px 14px;background:linear-gradient(180deg,var(--card-top),var(--card-bot));
+  border:1px solid var(--card-border);border-radius:var(--radius-card-lg);
+  color:var(--ink);box-shadow:0 8px 20px var(--shadow);cursor:pointer;min-width:0;
+}
+.law-mini-card:active{transform:scale(.98)}
+.law-mini-kicker{font-size:12px;font-weight:800}
+.law-mini-kicker.indigo{color:var(--indigo-fg)}
+.law-mini-kicker.orange{color:#EA580C}
+.law-mini-card strong{font-size:15.5px;font-weight:800;line-height:1.4}
+.law-mini-sub{font-size:12px;color:var(--muted);line-height:1.45}
+.law-progress-bar{
+  display:block;width:100%;height:7px;border-radius:999px;margin-top:6px;
+  background:var(--inset);overflow:hidden;
+}
+.law-progress-bar>span{
+  display:block;height:100%;border-radius:999px;
+  background:linear-gradient(90deg,var(--cyan),var(--indigo));
+}
+.law-progress-bar.big{height:10px;margin:12px 0 6px}
+.law-recent-search{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:12px 0 2px}
+.law-recent-search>span{font-size:12.5px;font-weight:700;color:var(--muted)}
+.law-empty-small{padding:14px}
+.law-group-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.law-group-card{
+  display:flex;align-items:center;gap:11px;text-align:left;padding:13px 13px;
+  background:linear-gradient(180deg,var(--card-top),var(--card-bot));
+  border:1px solid var(--card-border);border-radius:var(--radius-card-lg);
+  color:var(--ink);box-shadow:0 8px 20px var(--shadow);cursor:pointer;min-width:0;
+}
+.law-group-card.wide{grid-column:1/-1}
+.law-group-card:active{transform:scale(.98)}
+.law-group-card .law-tile-icon{margin-bottom:0;width:42px;height:42px}
+.law-group-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.law-group-main strong{font-size:15px;font-weight:800;line-height:1.35}
+.law-group-main span{font-size:12px;color:var(--muted);line-height:1.45}
+.law-chip-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.law-practice-chip{
+  border:1px solid var(--card-border);background:var(--chip-bg);color:var(--indigo-fg);
+  border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700;cursor:pointer;
+  box-shadow:0 4px 12px var(--shadow);
+}
+.law-practice-chip:active{transform:scale(.96)}
+.law-ai-card{
+  display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+  margin-top:16px;padding:14px 15px;cursor:pointer;color:var(--ink);
+  background:linear-gradient(180deg,var(--card-top),var(--card-bot));
+  border:1.5px solid var(--indigo);border-radius:var(--radius-card-lg);
+  box-shadow:0 8px 22px var(--shadow);
+}
+.law-ai-card:active{transform:scale(.985)}
+.law-ai-card .law-tile-icon{margin-bottom:0}
+/* Owner: no strong colour — white/very soft pastel only,
+   prominent by size, placement and typography. */
+.law-exam-card{background:var(--surface-btn-bg);border:1px solid var(--hairline);padding:18px 16px;margin-top:18px}
+.law-exam-card .law-group-main strong{font-size:17.5px}
+.law-exam-card .law-group-main span{font-size:12.5px}
+.law-exam-icon{background:var(--chip-bg);color:var(--indigo-fg);border:1px solid var(--hairline);width:48px;height:48px}
+.law-sub-chips{
+  display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 14px;
+}
+.law-sub-chip{
+  border:1px solid var(--card-border);background:var(--surface-btn-bg);
+  color:var(--body-soft);border-radius:999px;padding:8px 15px;
+  font-size:13.5px;font-weight:700;cursor:pointer;
+}
+.law-sub-chip.on{
+  background:linear-gradient(135deg,var(--indigo),var(--violet));
+  color:#fff;border-color:transparent;
+}
+.law-sub-chip:active{transform:scale(.96)}
+.law-lesson-row{align-items:flex-start;padding:14px}
+.law-row-accent{flex:none;width:5px;align-self:stretch;border-radius:999px}
+.law-lesson-row .law-row-title{font-size:16px}
+.law-ref-chip{
+  align-self:flex-start;display:inline-block;margin:3px 0;
+  background:var(--chip-bg);color:var(--indigo-fg);border:1px solid var(--card-border);
+  border-radius:999px;padding:2px 10px;font-size:11.5px;font-weight:700;line-height:1.5;
+}
+.law-ref-chip.big{font-size:12.5px;padding:4px 13px;background:var(--surface-btn-bg)}
+.law-one-line{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  font-size:13px;line-height:1.55;
+}
+.law-detail-head{
+  padding:17px 16px;margin-bottom:12px;border-radius:var(--radius-card-lg);
+  background:linear-gradient(135deg,rgba(93,107,255,.13),rgba(139,107,255,.08));
+  border:1px solid var(--card-border);color:var(--ink);
+}
+.law-detail-head h3{font-size:20px;font-weight:800;line-height:1.45;margin:9px 0 4px}
+.law-detail-head p{margin:0;font-size:13px;color:var(--muted);line-height:1.55}
+.law-action-row{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:13px}
+.law-action{
+  border:1px solid var(--card-border);background:var(--surface-btn-bg);
+  color:var(--body-soft);border-radius:16px;padding:12px 4px;
+  font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 5px 14px var(--shadow);
+}
+.law-action.on{border-color:var(--indigo);color:var(--indigo-fg);background:var(--chip-bg)}
+.law-action.primary{
+  background:linear-gradient(135deg,var(--indigo),var(--violet));
+  color:#fff;border-color:transparent;
+}
+.law-action:active{transform:scale(.96)}
+.law-detail-card{
+  background:linear-gradient(180deg,var(--card-top),var(--card-bot));
+  border:1px solid var(--card-border);border-left:5px solid var(--indigo);
+  border-radius:var(--radius-card-lg);padding:14px 15px;margin-bottom:11px;
+  box-shadow:0 8px 22px var(--shadow);color:var(--ink);
+}
+.law-detail-card.accent-cyan{border-left-color:#0EA5C6}
+.law-detail-card.accent-indigo{border-left-color:var(--indigo)}
+.law-detail-card.accent-emerald{border-left-color:#10B981}
+.law-detail-card.accent-amber{border-left-color:#F59E0B}
+.law-detail-card.accent-red{border-left-color:#E5484D}
+.law-detail-card h4{margin:0 0 7px;font-size:15.5px;font-weight:800}
+.law-detail-card p{margin:0 0 7px;font-size:15px;line-height:1.8;color:var(--body-soft)}
+.law-detail-card p:last-child{margin-bottom:0}
+.law-bit-row{
+  display:flex;flex-direction:column;gap:2px;padding:8px 0;
+  border-top:1px dashed var(--hairline);font-size:14px;line-height:1.65;
+}
+.law-bit-row:first-of-type{border-top:0;padding-top:2px}
+.law-bit-row strong{font-size:13px;color:var(--indigo-fg)}
+.law-bit-row span{color:var(--body-soft)}
+.law-verify{font-weight:800;color:#B45309}
+.law-source-line{font-size:12.5px;color:var(--muted);line-height:1.6;margin:4px 2px 0}
+.law-source-line a{font-weight:700;text-decoration:none}
+.law-tile-icon.small{width:40px;height:40px;margin-bottom:0;border-radius:12px}
+.law-static-row{cursor:default}
+.law-timer{font-weight:800;color:#EA580C}
+.law-flashcard .law-q{font-size:16.5px;line-height:1.65}
+.law-stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.law-stat{
+  display:flex;flex-direction:column;gap:3px;padding:14px;
+  background:linear-gradient(180deg,var(--card-top),var(--card-bot));
+  border:1px solid var(--card-border);border-radius:var(--radius-card-lg);
+  box-shadow:0 8px 20px var(--shadow);color:var(--ink);
+}
+.law-stat strong{font-size:20px;font-weight:800}
+.law-stat span{font-size:12.5px;color:var(--muted);font-weight:600}
+.law-ai-context{margin-bottom:4px}
+.law-ai-chat{display:flex;flex-direction:column;gap:9px;margin:12px 0}
+.law-ai-msg{
+  max-width:92%;padding:12px 14px;border-radius:18px;font-size:14.5px;line-height:1.75;
+  background:linear-gradient(180deg,var(--card-top),var(--card-bot));
+  border:1px solid var(--card-border);color:var(--body-soft);
+  box-shadow:0 6px 18px var(--shadow);align-self:flex-start;
+}
+.law-ai-msg.user{
+  align-self:flex-end;color:#fff;border-color:transparent;
+  background:linear-gradient(135deg,var(--indigo),var(--violet));
+}
+.law-ai-msg.error{border-color:var(--blood);background:var(--blood-bg)}
+.law-ai-msg .law-chip-btn{display:block;margin-top:9px}
+.law-ai-sources{margin-top:9px;padding-top:8px;border-top:1px solid var(--card-border);font-size:12px;line-height:1.6;color:var(--muted)}
+.law-ai-input-row{display:flex;gap:8px;margin-top:6px}
+.law-ai-input-row input{
+  flex:1;min-width:0;border:1.5px solid var(--card-border);border-radius:999px;
+  padding:12px 16px;font-size:14.5px;background:var(--surface-btn-bg);color:var(--ink);
+  font-family:inherit;outline:none;
+}
+.law-ai-input-row input:focus{border-color:var(--indigo)}
+.law-ai-send{
+  flex:none;border:0;border-radius:999px;padding:12px 20px;cursor:pointer;
+  background:linear-gradient(135deg,var(--indigo),var(--violet));color:#fff;
+  font-size:14px;font-weight:800;
+}
+.law-ai-send:active{transform:scale(.96)}
+.law-ai-disclaimer{font-size:12px;color:var(--muted);line-height:1.65;margin:11px 2px 0}
+.law-loading{border-style:solid}
+.law-error p{margin:0 0 10px}
+@media (max-width:380px){
+  .law-group-grid{grid-template-columns:1fr}
+  .law-action-row{grid-template-columns:repeat(2,1fr)}
+}

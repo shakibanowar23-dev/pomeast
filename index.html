@@ -467,8 +467,9 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
       </div>
       <div class="search-box dark law-search-box">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
-        <input id="law-search" type="search" placeholder="আইন, ধারা বা প্রশ্ন খুঁজুন" data-i18n-ph="law_search_placeholder" autocomplete="off">
+        <input id="law-search" type="search" placeholder="আইন, ধারা বা প্রশ্ন খুঁজুন… ৩০২ ধারা কী?" data-i18n-ph="law_search_placeholder" autocomplete="off">
         <button id="law-search-clear" class="search-clear" type="button" aria-label="Clear search" data-i18n-aria="aria_clear_search" hidden>✕</button>
+        <button id="law-search-ai" class="law-search-ai" type="button" aria-label="Ask AI Tutor">AI</button>
       </div>
       <svg class="wave" viewBox="0 0 480 42" preserveAspectRatio="none" aria-hidden="true"><path d="M0 26 C110 6 230 40 350 20 C410 10 450 14 480 8 L480 42 L0 42 Z"/></svg>
     </div>
@@ -986,20 +987,26 @@ e.g. 38382, 37966, 9561 or কং/9561 Anowar, Hasan 9452"></textarea>
 
 <!-- Officer detail modal -->
 <div id="officer-overlay" class="overlay" hidden>
-  <div class="dialog-card officer-dialog" role="dialog" aria-modal="true" aria-labelledby="officer-modal-name">
-    <div class="officer-modal-head">
-      <span id="officer-modal-serial"></span>
-      <div class="officer-modal-titles">
-        <p id="officer-modal-kicker" class="officer-kicker"></p>
-        <h2 id="officer-modal-name"></h2>
+  <div class="dialog-card officer-dialog profile4-officer" role="dialog" aria-modal="true" aria-labelledby="officer-modal-name">
+    <div class="profile4-main">
+      <div class="profile4-hero">
+        <span class="profile4-circle c-lav" aria-hidden="true"></span>
+        <span class="profile4-circle c-pink" aria-hidden="true"></span>
+        <span class="profile4-circle c-mint" aria-hidden="true"></span>
+        <span id="officer-modal-serial"></span>
+      </div>
+      <h2 id="officer-modal-name" class="profile4-name"></h2>
+      <p id="officer-modal-kicker" class="profile4-rank"></p>
+      <div class="profile4-tiles">
+        <div class="profile4-tile t-lav"><div class="profile4-tile-label" data-i18n="name_label">Name</div><div id="officer-modal-name2" class="profile4-tile-value"></div></div>
+        <div class="profile4-tile t-pink"><div class="profile4-tile-label" data-i18n="bcs_batch_label">BCS Batch</div><div id="officer-modal-batch" class="profile4-tile-value"></div></div>
+        <div class="profile4-tile t-mint wide"><div class="profile4-tile-label" data-i18n="post_label">Designation &amp; current posting</div><div id="officer-modal-post" class="profile4-tile-value"></div></div>
       </div>
     </div>
-    <div class="info-grid">
-      <div class="info-cell"><span class="info-label" data-i18n="name_label">Name</span><span id="officer-modal-name2" class="info-value"></span></div>
-      <div class="info-cell"><span class="info-label" data-i18n="bcs_batch_label">BCS Batch</span><span id="officer-modal-batch" class="info-value"></span></div>
-      <div class="info-cell wide"><span class="info-label" data-i18n="post_label">Designation &amp; current posting</span><span id="officer-modal-post" class="info-value"></span></div>
+    <div class="profile4-actions">
+      <button id="officer-copy-info" class="profile4-btn profile4-copy copy-info-btn" type="button"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg><span data-i18n="copy">Copy</span></button>
     </div>
-    <button id="officer-copy-info" class="copy-info-btn" type="button"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg><span data-i18n="copy_info">Copy Information</span></button>
+    <div class="profile4-bottom"><p class="profile4-bottom-head" data-i18n="profile4_unit">POM East</p><p class="profile4-bottom-sub" data-i18n="profile4_dmp">Dhaka Metropolitan Police</p></div>
   </div>
 </div>
 

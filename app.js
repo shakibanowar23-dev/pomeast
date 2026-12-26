@@ -45,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 68; /* kept in sync with sw.js CACHE_NAME 'pomeast-v68' */
+const WEB_VERSION = 69; /* kept in sync with sw.js CACHE_NAME 'pomeast-v69' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -4424,6 +4424,7 @@ const UI_TEXTS = {
     mobile_label: 'মোবাইল', mobile_number_label: 'মোবাইল নম্বর', details_label: 'বিস্তারিত তথ্য', rank_number_label: 'পদবী ও নম্বর', smart_card_unit: 'পিওএম পূর্ব, ডেমরা', no_number: 'নম্বর নেই', copy: 'কপি', call: 'কল',
     batch_prefix: 'ব্যাচ {b}', batch_label: 'ব্যাচ', profile_photo_expand: 'ছবি বড় করে দেখুন', no_name: '(নাম নেই)', bp_label: 'বিপি নম্বর', blood_label: 'রক্তের গ্রুপ',
     company_label: 'কোম্পানী', joined_label: 'যোগদান', driver_badge: 'ড্রাইঃ', code_label: 'কোড {c}',
+    profile4_unit: 'পিওএম পূর্ব', profile4_dmp: 'ঢাকা মেট্রোপলিটন পুলিশ', driver_type_label: 'ধরন', vehicle_label: 'গাড়ির নম্বর',
     members_drivers_counts: 'সদস্য {m} জন · ড্রাইভার {d} জন',
     found_count: '{n} জন পাওয়া গেছে', show_more: 'আরও দেখান ({n})', officers_count: '{n} জন অফিসার',
     numbers_count: '{n}টি নম্বর',
@@ -4871,6 +4872,7 @@ owner_dashboard_title: 'Live Dashboard',
     mobile_label: 'Mobile', mobile_number_label: 'Mobile Number', details_label: 'Details', rank_number_label: 'Rank & No', smart_card_unit: 'POM East, Demra', no_number: 'No number', copy: 'Copy', call: 'Call',
     batch_prefix: 'Batch {b}', batch_label: 'Batch', profile_photo_expand: 'View photo larger', no_name: '(No name)', bp_label: 'BP Number', blood_label: 'Blood Group',
     company_label: 'Company', joined_label: 'Joined', driver_badge: 'Driver', code_label: 'Code {c}',
+    profile4_unit: 'POM East', profile4_dmp: 'Dhaka Metropolitan Police', driver_type_label: 'Type', vehicle_label: 'Vehicle No.',
     members_drivers_counts: '{m} members · {d} drivers',
     found_count: '{n} found', show_more: 'Show more ({n})', officers_count: '{n} officers',
     numbers_count: '{n} numbers',
@@ -8377,20 +8379,59 @@ if (typeof document !== 'undefined') {
       ` aria-label="${esc(L('profile_photo_expand'))}">` +
       memberAvatar(m, sizeClass, { initials: true }) + '</button>';
   }
-  /* Stage 1b hero photo: big rounded photo filling the top of
-     the smart card; initials gradient fallback in the same
-     shape. Same tap-to-expand overlay (reduced motion in CSS). */
-  function smartHeroPhoto(m) {
+  /* Profile card option 4 (owner-chosen 2026-12-26): centred
+     circular photo / initials avatar over soft pastel circles.
+     Same tap-to-expand overlay as before. */
+  function profile4Avatar(m) {
     const url = profilePhotoUrl(state.profilePhotos.map, m.brush);
     const inner = url
-      ? `<img class="smart-hero-img" src="${esc(url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
-      : `<span class="smart-hero-initials" aria-hidden="true">${esc(profileInitials(m.fullName) || '?')}</span>`;
-    return `<button type="button" class="profile-avatar-btn smart-hero-btn" data-profile-expand` +
+      ? `<img class="profile4-avatar-img" src="${esc(url)}" alt="" loading="lazy" decoding="async" onerror="this.remove()">`
+      : `<span class="profile4-avatar-initials" aria-hidden="true">${esc(profileInitials(m.fullName) || '?')}</span>`;
+    return `<button type="button" class="profile-avatar-btn profile4-avatar-btn" data-profile-expand` +
       ` data-photo-url="${esc(url)}"` +
       ` data-initials="${esc(profileInitials(m.fullName) || '?')}"` +
       ` data-name="${esc(m.fullName || L('no_name'))}"` +
       ` data-sub="${esc(rankBrushLabel(m))}"` +
       ` aria-label="${esc(L('profile_photo_expand'))}">${inner}</button>`;
+  }
+  function profile4Circles() {
+    return '<span class="profile4-circle c-lav" aria-hidden="true"></span>' +
+      '<span class="profile4-circle c-pink" aria-hidden="true"></span>' +
+      '<span class="profile4-circle c-mint" aria-hidden="true"></span>';
+  }
+  function profile4Tiles(list) {
+    const tiles = list.filter(Boolean);
+    if (tiles.length % 2 === 1) {
+      tiles[tiles.length - 1] = tiles[tiles.length - 1]
+        .replace('profile4-tile ', 'profile4-tile wide ');
+    }
+    return tiles.join('');
+  }
+  function profile4Tile(label, value, cls) {
+    return `<div class="profile4-tile ${cls}"><div class="profile4-tile-label">${esc(label)}</div>` +
+      `<div class="profile4-tile-value">${esc(value)}</div></div>`;
+  }
+  /* কল করুন / WhatsApp (real glyph) / কপি row for the first number;
+     কপি copies the full formatted info, as the old copy button did. */
+  function profile4Actions(firstPhone, info) {
+    const call = firstPhone
+      ? `<a class="profile4-btn profile4-call" href="tel:${esc(firstPhone)}">${callSvg}<span>${esc(L('call_now'))}</span></a>` : '';
+    const wa = firstPhone && whatsappChip(firstPhone)
+      ? `<a class="profile4-btn profile4-wa" href="https://wa.me/${whatsappNumber(firstPhone)}" target="_blank" rel="noopener" aria-label="WhatsApp" title="WhatsApp">${whatsappSvg}<span>WhatsApp</span></a>` : '';
+    const copy = `<button type="button" class="profile4-btn profile4-copy copy-info-btn" data-copy-info="${esc(info)}" aria-label="${esc(L('copy_info'))}" title="${esc(L('copy_info'))}">${copySvg}<span>${esc(L('copy'))}</span></button>`;
+    return `<div class="profile4-actions">${call}${wa}${copy}</div>`;
+  }
+  /* Every extra number keeps its own call / WhatsApp / copy. */
+  function profile4ExtraPhones(phones, info) {
+    return phones.slice(1).map((ph) =>
+      `<div class="smart-phone-row profile4-phone-row">` +
+      `<a class="smart-phone-icon" href="tel:${esc(ph)}" aria-label="${esc(L('aria_call'))}">${callSvg}</a>` +
+      `<a class="smart-phone-num" href="tel:${esc(ph)}">${esc(ph)}</a>` +
+      copyInfoCircle(info) + whatsappChip(ph) + '</div>').join('');
+  }
+  function profile4Bottom(head) {
+    return `<div class="profile4-bottom"><p class="profile4-bottom-head">${esc(head)}</p>` +
+      `<p class="profile4-bottom-sub">${esc(L('profile4_dmp'))}</p></div>`;
   }
   function openProfilePhoto(btn) {
     const overlay = $('profile-photo-overlay');
@@ -9726,88 +9767,77 @@ if (typeof document !== 'undefined') {
     return m.rank || '—';
   }
   function memberCard(m) {
-    /* Smart Profile Card (stage 1c, owner-approved doctor-style
-       demo): badge pill + bold name with verified-style badge +
-       company/unit subtitle on the left, big-ish rounded portrait
-       photo top-right (smaller than the stage 1b full-width
-       hero), info tiles (ব্যাচ / রক্তের গ্রুপ / বিপি নম্বর — only
-       previous card information), then Call pill + WhatsApp
-       green pill (real glyph, never "W/A" text). Colours/font are
-       the app's own DMP vars / Noto Sans Bengali, NOT the demo's
-       purple palette. Below: মোবাইল নম্বর rows (tap call,
-       WhatsApp icon, copy icon), then the বিস্তারিত তথ্য table. */
+    /* Profile card option 4 (owner-chosen 2026-12-26, demo
+       dmp-profile-phone-demos.jpg rightmost phone): soft pastel
+       circles behind a centred circular photo/initials avatar, big
+       name, কং line in indigo, four soft pastel info tiles
+       (কোম্পানী lavender / রক্তের গ্রুপ soft pink / মোবাইল soft
+       mint / যোগদান soft cream; বিপি নম্বর soft blue tile when
+       present, as it was shown before), কল করুন / WhatsApp /
+       কপি buttons, soft company card at the bottom. Every field
+       and action of the previous card is kept: photo/initials,
+       name, rank/কং + batch, company, blood, BP, join date, ALL
+       phone numbers (first in the tile + buttons, each extra
+       number its own call/WhatsApp/copy row), favourite star,
+       long-press menu, copy-info. */
     const info = formatMemberCopyInfo(m);
     const phones = (m.phones || []).filter(Boolean);
     const firstPhone = phones[0] || '';
-    const badge = smartBadgeText(rankBrushLabel(m), m, state.lang);
-    const company = smartCompanyText(m.comp);
-    const batchCore = batchCoreText(m.batchTag);
+    const rankLine = smartBadgeText(rankBrushLabel(m), m, state.lang);
+    const company = companyDisplay(m.comp);
+    const blood = String(m.blood || '').trim();
     const bpDigits = digitsOnly(m.bp || '');
-    const tile = (label, value, dotCls) =>
-      `<div class="smart-tile"><span class="smart-tile-dot ${dotCls}"></span>` +
-      `<div class="smart-tile-value${value.length > 7 ? ' long' : ''}">${esc(value)}</div>` +
-      `<div class="smart-tile-label">${esc(label)}</div></div>`;
-    const tiles = [
-      batchCore ? tile(L('batch_label'), '(' + D(batchCore) + ')', 'dot-batch') : '',
-      String(m.blood || '').trim()
-        ? tile(L('blood_label'), String(m.blood).trim(), 'dot-blood') : '',
-      bpDigits ? tile(L('bp_label'), D(bpDigits), 'dot-bp') : ''
-    ].filter(Boolean).join('');
-    const waPill = firstPhone && whatsappChip(firstPhone)
-      ? `<a class="smart-wa-pill" href="https://wa.me/${whatsappNumber(firstPhone)}" target="_blank" rel="noopener" aria-label="WhatsApp" title="WhatsApp">${whatsappSvg}<span>WhatsApp</span></a>`
-      : '';
-    const callPill = firstPhone
-      ? `<a class="smart-call-pill" href="tel:${esc(firstPhone)}">${callSvg}<span>${esc(L('call'))}</span></a>`
-      : '';
-    const verified = '<span class="smart-verified" aria-hidden="true">' +
-      '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></span>';
-    const phoneRows = phones.length
-      ? `<h4 class="smart-section"><span class="smart-section-icon">${callSvg}</span>${esc(L('mobile_number_label'))}<span class="smart-diamond"></span><span class="smart-section-line"></span></h4>` +
-        phones.map((ph) =>
-          `<div class="smart-phone-row">` +
-          `<a class="smart-phone-icon" href="tel:${esc(ph)}" aria-label="${esc(L('aria_call'))}">${callSvg}</a>` +
-          `<a class="smart-phone-num" href="tel:${esc(ph)}">${esc(ph)}</a>` +
-          copyInfoCircle(info) + whatsappChip(ph) + '</div>').join('')
-      : '';
-    const detailRows = [
-      [L('rank_number_label'), rankBrushLabel(m) === '—' ? '' : rankBrushLabel(m)],
-      [L('blood_label'), String(m.blood || '').trim()],
-      [L('company_label'), smartCompanyText(m.comp)],
-      [L('bp_label'), digitsOnly(m.bp || '') ? D(digitsOnly(m.bp)) : ''],
-      [L('joined_label'), String(m.joinDate || '').trim() ? D(String(m.joinDate).trim()) : '']
-    ].filter((r) => r[1]);
-    const details = detailRows.length
-      ? `<h4 class="smart-section"><span class="smart-section-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg></span>${esc(L('details_label'))}<span class="smart-diamond"></span><span class="smart-section-line"></span></h4>` +
-        '<div class="smart-details">' + detailRows.map((r) =>
-          `<div class="smart-detail-row"><span class="smart-detail-label">${esc(r[0])}</span>` +
-          `<span class="smart-detail-value">${esc(r[1])}</span></div>`).join('') + '</div>'
-      : '';
-    return `<article class="card smart-member-card"${longPressAttrs(m.fullName, firstPhone, info)}>
-      <div class="smart-card">${favStarButton(m)}
-        <div class="smart-head">
-          <div class="smart-head-text">
-            ${badge ? `<span class="smart-badge">${esc(badge)}</span>` : ''}
-            <h3 class="smart-name"><span class="smart-name-text">${highlightMatch(m.fullName || L('no_name'), state.memberQuery)}</span>${verified}</h3>
-            ${company ? `<p class="smart-company">${esc(company)}</p>` : ''}
-            <p class="smart-sub">${esc(L('smart_card_unit'))}</p>
-          </div>
-          ${smartHeroPhoto(m)}
-        </div>
-        ${tiles ? `<div class="smart-tiles">${tiles}</div>` : ''}
-        ${(callPill || waPill) ? `<div class="smart-actions">${callPill}${waPill}</div>` : ''}
+    const joined = String(m.joinDate || '').trim();
+    const batchCore = batchCoreText(m.batchTag);
+    const tiles = profile4Tiles([
+      company ? profile4Tile(L('company_label'), company, 't-lav') : '',
+      blood ? profile4Tile(L('blood_label'), blood, 't-pink') : '',
+      profile4Tile(L('mobile_label'), firstPhone || L('no_number'), 't-mint'),
+      joined ? profile4Tile(L('joined_label'), D(joined), 't-cream')
+        : batchCore ? profile4Tile(L('batch_label'),
+            '(' + D(batchCore) + ')', 't-cream') : '',
+      bpDigits ? profile4Tile(L('bp_label'), D(bpDigits), 't-blue') : ''
+    ]);
+    const bottomHead = [company, L('profile4_unit')]
+      .filter(Boolean).join(' | ');
+    return `<article class="card profile4-card"${longPressAttrs(m.fullName, firstPhone, info)}>
+      <div class="profile4-main">${favStarButton(m)}
+        <div class="profile4-hero">${profile4Circles()}${profile4Avatar(m)}</div>
+        <h3 class="profile4-name">${highlightMatch(m.fullName || L('no_name'), state.memberQuery)}</h3>
+        ${rankLine ? `<p class="profile4-rank">${esc(rankLine)}</p>` : ''}
+        <div class="profile4-tiles">${tiles}</div>
       </div>
-      ${phoneRows}
-      ${details}
-      ${copyInfoButton(info, 'copy-info-btn smart-copy-btn')}
+      ${profile4Actions(firstPhone, info)}
+      ${profile4ExtraPhones(phones, info)}
+      ${profile4Bottom(bottomHead)}
     </article>`;
   }
   function driverCard(dr) {
-    const type = dr.type ? `<p class="card-type">${esc(dr.type)}</p>` : '';
-    return `<article class="card">
-      <div class="card-top">${policeAvatarHtml(null, 'avatar-md')}<span class="rank-badge grad-purple">${L('driver_badge')}</span><span class="card-brush">${esc(L('code_label', { c: D(dr.code) }))}</span></div>
-      <h3 class="card-name">${esc(dr.name || L('no_name'))}</h3>${type}
-      ${phoneBox(dr.phones, formatDriverCopyInfo(dr))}
-      ${copyInfoButton(formatDriverCopyInfo(dr))}
+    /* Same option-4 design for drivers: initials avatar, name,
+       ড্রাইঃ · কোড line in indigo, pastel tiles (ধরন / গাড়ির
+       নম্বর / মোবাইল), কল করুন / WhatsApp / কপি, bottom card.
+       All numbers keep call/WhatsApp/copy. */
+    const info = formatDriverCopyInfo(dr);
+    const phones = (dr.phones || []).filter(Boolean);
+    const firstPhone = phones[0] || '';
+    const rankLine = [L('driver_badge'),
+      dr.code ? L('code_label', { c: D(dr.code) }) : '']
+      .filter(Boolean).join(' · ');
+    const tiles = profile4Tiles([
+      dr.type ? profile4Tile(L('driver_type_label'), dr.type, 't-lav') : '',
+      dr.code ? profile4Tile(L('vehicle_label'), D(dr.code), 't-pink') : '',
+      profile4Tile(L('mobile_label'), firstPhone || L('no_number'), 't-mint')
+    ]);
+    return `<article class="card profile4-card">
+      <div class="profile4-main">
+        <div class="profile4-hero">${profile4Circles()}<span class="profile4-avatar-btn profile4-avatar-static" aria-hidden="true"><span class="profile4-avatar-initials">${esc(profileInitials(dr.name) || '?')}</span></span></div>
+        <h3 class="profile4-name">${highlightMatch(dr.name || L('no_name'), state.driverQuery)}</h3>
+        <p class="profile4-rank">${esc(rankLine)}</p>
+        <div class="profile4-tiles">${tiles}</div>
+      </div>
+      ${profile4Actions(firstPhone, info)}
+      ${profile4ExtraPhones(phones, info)}
+      ${profile4Bottom(L('driver_badge') + ' | ' + L('profile4_unit'))}
     </article>`;
   }
   /* ----- home ----- */
@@ -10068,7 +10098,7 @@ if (typeof document !== 'undefined') {
   function openOfficer(id) {
     const o = state.data.officers.find((x) => x.id === id);
     if (!o) return;
-    $('officer-modal-serial').innerHTML = policeAvatarHtml(o.designationAndPosting, 'avatar-lg');
+    $('officer-modal-serial').innerHTML = '<span class="profile4-avatar-btn profile4-avatar-static" aria-hidden="true"><span class="profile4-avatar-initials">' + esc(profileInitials(o.name) || '?') + '</span></span>';
     $('officer-modal-kicker').textContent = L('officer_kicker', { n: D(o.serial) }) + (o.bcsBatch ? L('officer_bcs_suffix', { b: D(o.bcsBatch) }) : '');
     $('officer-modal-name').textContent = o.name;
     $('officer-modal-name2').textContent = o.name;
