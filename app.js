@@ -45,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 65; /* kept in sync with sw.js CACHE_NAME 'pomeast-v65' */
+const WEB_VERSION = 66; /* kept in sync with sw.js CACHE_NAME 'pomeast-v66' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -612,7 +612,47 @@ function drillBackIsSafe(prevHash, currentHash) {
   if (cur.startsWith('#/phonebook/')) {
     return prev.startsWith('#/phonebook') || prev === '#/emergency';
   }
+  /* Law category/lesson and Owner panel/editor are hash levels
+     too (v66): the in-app back arrow pops exactly one level via
+     browser history when the member really came from inside the
+     same section — never straight to the first page. */
+  if (cur.startsWith('#/law/')) {
+    return prev === '#/law' || prev.startsWith('#/law/');
+  }
+  if (cur.startsWith('#/owner/')) {
+    return prev === '#/owner' || prev.startsWith('#/owner/');
+  }
+  if (cur === '#/abedon-form') {
+    return prev === '#/abedon';
+  }
   return false;
+}
+/* Owner Control hash levels: '#/owner' is the tile menu,
+   '#/owner/<panel>' one panel, '#/owner/forms/edit' the form
+   editor inside the forms panel. Browser Back and the in-app
+   back arrow both step up one level at a time. */
+function parseOwnerHash(hash) {
+  const h = String(hash || '').replace(/^#\/?/, '');
+  if (h === 'owner') return { panel: null, editor: false };
+  if (!h.startsWith('owner/')) return null;
+  const parts = h.split('/');
+  if (parts[1] === 'forms' && parts[2] === 'edit') {
+    return { panel: 'forms', editor: true };
+  }
+  return parts[1] ? { panel: parts[1], editor: false } : null;
+}
+function ownerHashFor(panel, editor) {
+  if (!panel) return '#/owner';
+  if (panel === 'forms' && editor) return '#/owner/forms/edit';
+  return '#/owner/' + panel;
+}
+/* Parent hash of a Law screen, for the deep-link fallback when
+   there is no in-app history entry to pop. */
+function lawParentHash(screen, catId, lessonCategoryId) {
+  if (screen === 'lesson' && lessonCategoryId) {
+    return '#/law/' + encodeURIComponent(lessonCategoryId);
+  }
+  return '#/law';
 }
 function memberMatchesDialer(member, digits) {
   if (!digits) return false;
@@ -6477,7 +6517,7 @@ function lawCategoryCount(category, lessons, mcqs, history, unknownIds) {
 
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+  module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, parseOwnerHash, ownerHashFor, lawParentHash, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
     SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, RECENT_KEY, APPLICANT_KEY, APP_EDITS_KEY, aiConfig,
     romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
     normalizeBloodValue, normalizeCompanyValue, companyMatches,
@@ -10885,6 +10925,52 @@ if (typeof document !== 'undefined') {
       renderOwnerControl();
     }
   }
+  /* Apply an Owner hash level (menu / panel / form editor)
+     without pushing a new history entry — routeFromHash owns
+     the entry, this only renders it. A deep link straight to
+     the editor has no form loaded, so it lands on the list. */
+  function applyOwnerRoute(parsed) {
+    if (!parsed || !parsed.panel ||
+        !panelAllowedForRole(state.role, parsed.panel)) {
+      closeOwnerFormEditor();
+      showOwnerView('menu', { scroll: false });
+      return;
+    }
+    if (parsed.editor) {
+      const ed = $('owner-form-editor');
+      if (!ed || ed.hidden) {
+        try { history.replaceState(null, '', '#/owner/forms'); } catch (e) {}
+        prevRoutedHash = location.hash;
+        drillBackSafe = false;
+        closeOwnerFormEditor();
+        showOwnerView('forms', { scroll: false });
+        return;
+      }
+      showOwnerView('forms', { scroll: false });
+      return;
+    }
+    closeOwnerFormEditor();
+    showOwnerView(parsed.panel, { scroll: false });
+  }
+  /* In-app back from an Owner panel: one level up to the tile
+     menu (browser history when the member came from there,
+     manual replace on a deep link — same rule as pbBack). */
+  function ownerBack() {
+    if (drillBackSafe) { history.back(); return; }
+    try { history.replaceState(null, '', '#/owner'); } catch (e) {}
+    prevRoutedHash = location.hash;
+    drillBackSafe = false;
+    applyOwnerRoute({ panel: null, editor: false });
+  }
+  /* Back from the form editor: one level up to the form list,
+     never straight to the Owner menu. */
+  function ownerFormBack() {
+    if (drillBackSafe) { history.back(); return; }
+    try { history.replaceState(null, '', '#/owner/forms'); } catch (e) {}
+    prevRoutedHash = location.hash;
+    drillBackSafe = false;
+    applyOwnerRoute({ panel: 'forms', editor: false });
+  }
   function ownerBackendUrl() {
     /* Stage 12: HTTPS only; a poisoned Sheet value fails closed. */
     return httpsOrEmpty(state.control.notifications_url);
@@ -11330,6 +11416,7 @@ if (typeof document !== 'undefined') {
     renderOwnerFormChips();
     renderOwnerFormCustom();
     renderOwnerFormPreview();
+    setHash(ownerHashFor('forms', true));
   }
   function closeOwnerFormEditor() {
     ownerFormEditing = null;
@@ -11454,7 +11541,7 @@ if (typeof document !== 'undefined') {
     if (!built.ok) { toast(L('owner_form_need')); return; }
     const data = await ownerTemplateRequest('application_template_upsert',
       { template: built.template });
-    if (await afterOwnerFormSave(data)) closeOwnerFormEditor();
+    if (await afterOwnerFormSave(data)) ownerFormBack();
   }
   function ownerMemberField(id) { const el = $(id); return el ? el.value : ''; }
   function fillOwnerMemberForm(m) {
@@ -14291,6 +14378,17 @@ if (typeof document !== 'undefined') {
     renderLaw();
     try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
   }
+  /* In-app Law back: exactly one level up — lesson to the
+     category (or search) it came from, category to Law home.
+     Browser history does the pop when the member came from
+     inside Law; a deep link steps up manually instead. */
+  function lawBack(parentHash) {
+    if (drillBackSafe) { history.back(); return; }
+    try { history.replaceState(null, '', parentHash); } catch (e) {}
+    prevRoutedHash = location.hash;
+    drillBackSafe = false;
+    routeFromHash();
+  }
   function bindLaw() {
     const body = $('law-body');
     if (body) body.addEventListener('click', (ev) => {
@@ -14304,9 +14402,10 @@ if (typeof document !== 'undefined') {
       } else if (el.hasAttribute('data-law-lesson')) {
         setHash('#/law/lesson/' + encodeURIComponent(el.getAttribute('data-law-lesson')));
       } else if (el.hasAttribute('data-law-back')) {
-        setHash('#/law');
+        lawBack(lawParentHash(state.law.screen, state.law.catId, null));
       } else if (el.hasAttribute('data-law-back-cat')) {
-        setHash('#/law/' + encodeURIComponent(el.getAttribute('data-law-back-cat')));
+        lawBack(lawParentHash('lesson', null,
+          el.getAttribute('data-law-back-cat')));
       } else if (el.hasAttribute('data-law-reveal')) {
         const id = el.getAttribute('data-law-reveal');
         state.law.revealed[id] = !state.law.revealed[id];
@@ -14436,6 +14535,12 @@ if (typeof document !== 'undefined') {
         state.law.lessonId = null; state.law.quiz = null;
       }
       showView('law'); return;
+    }
+    const ownerRoute = parseOwnerHash(location.hash);
+    if (ownerRoute) {
+      showView('owner');
+      if (state.view === 'owner') applyOwnerRoute(ownerRoute);
+      return;
     }
     if (!VIEWS.includes(h)) {
       /* Unknown hash: Home, with the hash cleaned in place — no
@@ -14769,7 +14874,29 @@ if (typeof document !== 'undefined') {
       if (state.view === 'phonebook' &&
           (state.emergency.openUnit || state.phonebook.mainKey)) { pbBack(); return; }
       if (state.view === 'gallery' && state.gallery.openCategory) { galleryBack(); return; }
-      goto(state.view === 'abedon-form' ? 'abedon' : 'home');
+      if (state.view === 'law' && state.law.screen !== 'home') {
+        const lesson = state.law.screen === 'lesson'
+          ? lawData().lessons.find((l) => l.id === state.law.lessonId) : null;
+        lawBack(lawParentHash(state.law.screen, state.law.catId,
+          lesson ? lesson.categoryId : null));
+        return;
+      }
+      if (state.view === 'owner' && ownerView !== 'menu' &&
+          ownerView !== 'closed') {
+        const ed = $('owner-form-editor');
+        if (ownerView === 'forms' && ed && !ed.hidden) ownerFormBack();
+        else ownerBack();
+        return;
+      }
+      if (state.view === 'abedon-form') {
+        if (drillBackSafe) { history.back(); return; }
+        try { history.replaceState(null, '', '#/abedon'); } catch (e) {}
+        prevRoutedHash = location.hash;
+        drillBackSafe = false;
+        showView('abedon');
+        return;
+      }
+      goto('home');
     });
     $('abedon-fields').addEventListener('input', onAbedonFieldsInput);
     $('abedon-fields').addEventListener('change', onAbedonFieldsInput);
@@ -15124,14 +15251,14 @@ if (typeof document !== 'undefined') {
       back.setAttribute('data-owner-back', '');
       back.setAttribute('data-i18n', 'owner_back');
       back.textContent = L('owner_back');
-      back.addEventListener('click', () => showOwnerView('menu'));
+      back.addEventListener('click', () => ownerBack());
       panel.insertBefore(back, panel.firstChild);
     });
     $('owner-entry').addEventListener('click', () => {
       showOwnerView(ownerView === 'closed' ? 'menu' : 'closed');
     });
     document.querySelectorAll('[data-owner-menu]').forEach((row) => {
-      row.addEventListener('click', () => showOwnerView(row.getAttribute('data-owner-menu')));
+      row.addEventListener('click', () => setHash(ownerHashFor(row.getAttribute('data-owner-menu'))));
     });
     $('owner-stats-refresh').addEventListener('click', () => { loadAdminLogins(); renderOwnerControl(); });
     $('owner-member-search').addEventListener('input', renderOwnerMemberResults);
@@ -15154,7 +15281,7 @@ if (typeof document !== 'undefined') {
     $('owner-applications-refresh').addEventListener('click', () => { syncNotifications(); renderOwnerApplications(); });
     $('owner-forms-new').addEventListener('click', () => openOwnerFormEditor(null));
     $('owner-form-save').addEventListener('click', saveOwnerForm);
-    $('owner-form-back').addEventListener('click', closeOwnerFormEditor);
+    $('owner-form-back').addEventListener('click', ownerFormBack);
     $('owner-form-custom-add').addEventListener('click', addOwnerFormCustom);
     ['owner-form-title', 'owner-form-subtitle', 'owner-form-subject',
      'owner-form-body', 'owner-form-extra'].forEach((id) => {
