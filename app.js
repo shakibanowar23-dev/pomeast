@@ -45,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 72; /* kept in sync with sw.js CACHE_NAME 'pomeast-v72' */
+const WEB_VERSION = 73; /* kept in sync with sw.js CACHE_NAME 'pomeast-v73' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -252,20 +252,41 @@ function parseNewsItems(text) {
    Script caps control values at 1000 chars, so saves are checked. */
 const NEWS_VALUE_MAX = 950;
 function parseNewsList(raw) {
-  const text = String(raw == null ? '' : raw).trim();
+  let text = String(raw == null ? '' : raw).replace(/^\uFEFF/, '').trim();
   if (!text) return [];
-  if (text.startsWith('[')) {
+  /* Cached/double-encoded value: a quoted JSON string. */
+  if (text.startsWith('"') && text.endsWith('"') && text.length > 2) {
     try {
-      const arr = JSON.parse(text);
-      if (Array.isArray(arr)) {
-        return arr.map((it, i) => ({
-          id: String((it && it.id) || ('n' + i)),
-          title: String((it && it.title) || '').trim(),
-          body: String((it && it.body) || '').trim(),
-          at: String((it && it.at) || '')
-        })).filter((it) => it.title || it.body);
-      }
-    } catch (e) { /* fall through to plain text */ }
+      const inner = JSON.parse(text);
+      if (typeof inner === 'string' && inner.trim().startsWith('[')) text = inner.trim();
+    } catch (e) { /* keep original */ }
+  }
+  if (text.startsWith('[')) {
+    /* Literal newlines inside JSON strings (hand-edited Sheet cell)
+       break JSON.parse; escape them and retry. */
+    const attempts = [text, text.replace(/\r\n|\r|\n/g, '\\n')];
+    for (const attempt of attempts) {
+      try {
+        const arr = JSON.parse(attempt);
+        if (Array.isArray(arr)) {
+          return arr.map((it, i) => ({
+            id: String((it && it.id) || ('n' + i)),
+            title: String((it && it.title) || '').trim(),
+            body: String((it && it.body) || '').trim(),
+            at: String((it && it.at) || '')
+          })).filter((it) => it.title || it.body);
+        }
+      } catch (e) { /* try next / salvage below */ }
+    }
+    /* Malformed JSON: never show raw JSON in the banner — pull
+       title/body out directly. */
+    const field = (name) => {
+      const m = text.match(new RegExp('"' + name + '"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"'));
+      return m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\').trim() : '';
+    };
+    const title = field('title'), body = field('body');
+    if (title || body) return [{ id: field('id') || 'salvaged', title, body, at: field('at') }];
+    return [];
   }
   return [{ id: 'legacy', title: '', body: text, at: '' }];
 }
@@ -8523,23 +8544,26 @@ if (typeof document !== 'undefined') {
     return `<div class="profile4-tile ${cls}"><div class="profile4-tile-label">${esc(label)}</div>` +
       `<div class="profile4-tile-value">${esc(value)}</div></div>`;
   }
-  /* কল করুন / WhatsApp (real glyph) / কপি row for the first number;
-     কপি copies the full formatted info, as the old copy button did. */
-  function profile4Actions(firstPhone, info) {
-    const call = firstPhone
-      ? `<a class="profile4-btn profile4-call" href="tel:${esc(firstPhone)}">${callSvg}<span>${esc(L('call_now'))}</span></a>` : '';
-    const wa = firstPhone && whatsappChip(firstPhone)
-      ? `<a class="profile4-btn profile4-wa" href="https://wa.me/${whatsappNumber(firstPhone)}" target="_blank" rel="noopener" aria-label="WhatsApp" title="WhatsApp">${whatsappSvg}<span>WhatsApp</span></a>` : '';
-    const copy = `<button type="button" class="profile4-btn profile4-copy copy-info-btn" data-copy-info="${esc(info)}" aria-label="${esc(L('copy_info'))}" title="${esc(L('copy_info'))}">${copySvg}<span>${esc(L('copy'))}</span></button>`;
-    return `<div class="profile4-actions">${call}${wa}${copy}</div>`;
-  }
-  /* Every extra number keeps its own call / WhatsApp / copy. */
-  function profile4ExtraPhones(phones, info) {
-    return phones.slice(1).map((ph) =>
-      `<div class="smart-phone-row profile4-phone-row">` +
-      `<a class="smart-phone-icon" href="tel:${esc(ph)}" aria-label="${esc(L('aria_call'))}">${callSvg}</a>` +
-      `<a class="smart-phone-num" href="tel:${esc(ph)}">${esc(ph)}</a>` +
-      copyInfoCircle(info) + whatsappChip(ph) + '</div>').join('');
+  /* Mobile-number card (owner order 2026-12-27, demo
+     dmp-number-card-demo4.jpg): profile card above stays exactly
+     as before; each number gets ONE card like the previous app —
+     mint phone circle + full number (same font as before) on the
+     left, right side three round buttons in order: WhatsApp
+     (real WhatsApp icon), Call, Copy (copies the formatted info as before). */
+  function profile4NumberCards(phones, info) {
+    if (!phones.length) {
+      return '<div class="profile4-actions">' + copyInfoButton(info, 'profile4-btn profile4-copy') + '</div>';
+    }
+    return phones.map((ph) =>
+      '<div class="profile4-number-card">' +
+      '<span class="profile4-number-icon" aria-hidden="true">' + callSvg + '</span>' +
+      '<span class="profile4-number-num">' + esc(ph) + '</span>' +
+      whatsappChip(ph) +
+      '<a class="profile4-number-btn profile4-number-call" href="tel:' + esc(ph) +
+        '" aria-label="' + esc(L('aria_call')) + '" title="' + esc(L('call')) + '">' + callSvg + '</a>' +
+      '<button type="button" class="profile4-number-btn profile4-number-copy copy-info-btn" data-copy-info="' + esc(info) +
+        '" aria-label="' + esc(L('copy_info')) + '" title="' + esc(L('copy_info')) + '">' + copySvg + '</button>' +
+      '</div>').join('');
   }
   function profile4Bottom(head) {
     return `<div class="profile4-bottom"><p class="profile4-bottom-head">${esc(head)}</p>` +
@@ -9919,8 +9943,7 @@ if (typeof document !== 'undefined') {
         ${rankLine ? `<p class="profile4-rank">${esc(rankLine)}</p>` : ''}
         <div class="profile4-tiles">${tiles}</div>
       </div>
-      ${profile4Actions(firstPhone, info)}
-      ${profile4ExtraPhones(phones, info)}
+      ${profile4NumberCards(phones, info)}
       ${profile4Bottom(bottomHead)}
     </article>`;
   }
@@ -9947,8 +9970,7 @@ if (typeof document !== 'undefined') {
         <p class="profile4-rank">${esc(rankLine)}</p>
         <div class="profile4-tiles">${tiles}</div>
       </div>
-      ${profile4Actions(firstPhone, info)}
-      ${profile4ExtraPhones(phones, info)}
+      ${profile4NumberCards(phones, info)}
       ${profile4Bottom(L('driver_badge') + ' | ' + L('profile4_unit'))}
     </article>`;
   }
