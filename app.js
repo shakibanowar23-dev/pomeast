@@ -45,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 73; /* kept in sync with sw.js CACHE_NAME 'pomeast-v73' */
+const WEB_VERSION = 74; /* kept in sync with sw.js CACHE_NAME 'pomeast-v74' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -8642,6 +8642,12 @@ if (typeof document !== 'undefined') {
         { cache: 'no-store' });
       const data = await res.json();
       if (data && data.ok && Array.isArray(data.photos)) {
+        /* Permanence guard (web v74): an ok-but-EMPTY list must
+           never replace a non-empty cached map/localStorage —
+           a transient empty reply made everyone's photo vanish.
+           Individual removal still applies on a non-empty list. */
+        if (data.photos.length === 0 &&
+            Object.keys(state.profilePhotos.map || {}).length > 0) return;
         state.profilePhotos.map = normalizeProfilePhotos(data.photos);
         state.profilePhotos.loaded = true;
         cacheProfilePhotos();
