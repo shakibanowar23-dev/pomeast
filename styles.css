@@ -2121,3 +2121,20 @@ button.law-option-btn:active{transform:scale(.985)}
 .profile4-number-call svg{width:21px;height:21px}
 .profile4-number-copy{background:var(--inset);color:var(--indigo);border:1px solid var(--card-border)}
 .profile4-number-copy svg{width:19px;height:19px}
+
+/* ---------- v78 iOS Safari fixes (no visual redesign) ---------- */
+/* iOS zooms the page when a focused input's font is under 16px,
+   leaving the layout shifted after typing. Keep input text at
+   16px on iOS only; Android/desktop sizes stay exactly as before. */
+@supports (-webkit-touch-callout: none) {
+  input, textarea, select { font-size: 16px !important; }
+}
+/* No grey tap flash / double-tap zoom delay on iOS; momentum
+   scrolling inside dialogs and sheets; stop rubber-band scroll
+   chaining from overlays into the page behind. */
+html { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.overlay, .dialog-card, .lp-sheet {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+body { overscroll-behavior-y: none; }

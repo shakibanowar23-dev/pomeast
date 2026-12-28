@@ -45,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 77; /* kept in sync with sw.js CACHE_NAME 'pomeast-v77' */
+const WEB_VERSION = 78; /* kept in sync with sw.js CACHE_NAME 'pomeast-v78' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -647,6 +647,86 @@ function drillBackIsSafe(prevHash, currentHash) {
     return prev === '#/abedon';
   }
   return false;
+}
+
+/* ----- v78 history model (iPhone/Safari Back fix) -----
+   Owner report 2026-12-28: ডায়ালার -> আপডেট -> Back returned to
+   ডায়ালার, because every tab tap pushed a history entry. Model:
+   history = [home base?] + [current primary tab] + drill chain.
+   Primary tab switches REPLACE the current tab entry (never pile
+   up), drill/secondary screens PUSH one level, and tapping a tab
+   from inside a drill first unwinds to the tab root, then applies
+   the switch — so Back never cycles through old tabs and never
+   lands on a stale drill. Depth/rootDepth ride in history.state. */
+const PRIMARY_ROOT_HASHES = ['#/home', '#/phonebook', '#/dialer',
+  '#/gallery', '#/manage', '#/owner'];
+const SECONDARY_ROOT_HASHES = ['#/standby', '#/search', '#/drivers',
+  '#/officers', '#/abedon', '#/law'];
+function navHashKind(hash) {
+  const h = String(hash || '');
+  if (PRIMARY_ROOT_HASHES.includes(h)) return 'primary';
+  if (SECONDARY_ROOT_HASHES.includes(h)) return 'secondary';
+  if (h.startsWith('#/')) return 'drill';
+  return 'unknown';
+}
+function navInfoFromState(stateObj) {
+  const n = stateObj && typeof stateObj === 'object'
+    ? stateObj.__pomeastNav : null;
+  if (!n || !Number.isFinite(n.depth) || !Number.isFinite(n.rootDepth)) {
+    return null;
+  }
+  return { depth: n.depth, rootDepth: n.rootDepth };
+}
+/* Decide how a navigation writes history. Returns
+   {action:'none'|'push'|'replace'|'back'|'unwind', depth, rootDepth,
+    steps}. 'back' = target is the home base below the current tab;
+   'unwind' = pop `steps` entries to the tab root, then re-apply. */
+function navHistoryAction(currentHash, targetHash, currentState) {
+  const cur = String(currentHash || '#/home');
+  const target = String(targetHash || '#/home');
+  if (cur === target) return { action: 'none', steps: 0 };
+  const curKind = navHashKind(cur);
+  const targetKind = navHashKind(target);
+  const info = navInfoFromState(currentState);
+  const depth = info ? info.depth
+    : (curKind === 'primary' ? 0 : 1);
+  const rootDepth = info ? info.rootDepth
+    : (curKind === 'primary' ? 0 : 1);
+  if (targetKind === 'primary') {
+    if (curKind === 'primary') {
+      if (cur === '#/home') {
+        /* Keep the home base below the tab: Back from a tab lands
+           Home, exactly like the Android app. */
+        return { action: 'push', depth: depth + 1, rootDepth: depth, steps: 0 };
+      }
+      if (target === '#/home' && info && depth > rootDepth) {
+        return { action: 'back', steps: depth - rootDepth };
+      }
+      /* Tab -> tab replaces in place: no old-tab pile for Back. */
+      return { action: 'replace', depth, rootDepth, steps: 0 };
+    }
+    if (info && depth > rootDepth) {
+      return { action: 'unwind', steps: depth - rootDepth };
+    }
+    /* Deep link / restored drill: no in-app root below, replace. */
+    return { action: 'replace', depth: rootDepth, rootDepth, steps: 0 };
+  }
+  /* Secondary / drill screens push exactly one level. */
+  return { action: 'push', depth: depth + 1, rootDepth, steps: 0 };
+}
+/* iOS detection for update links: an .apk Sheet update_link must
+   never be offered on iPhone (it cannot install); the web/SW
+   reload path is used instead. iPadOS reports as MacIntel+touch. */
+function isIosLike(userAgent, platform, maxTouchPoints) {
+  const ua = String(userAgent || '');
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  return platform === 'MacIntel' && Number(maxTouchPoints || 0) > 1;
+}
+function webUpdateLinkFor(link, ios) {
+  const url = String(link || '');
+  if (!url) return '';
+  if (ios && /\.apk(\?|#|$)/i.test(url)) return '';
+  return url;
 }
 /* Owner Control hash levels: '#/owner' is the tile menu,
    '#/owner/<panel>' one panel, '#/owner/forms/edit' the form
@@ -7374,7 +7454,7 @@ function lawRouteParent(screen, opts) {
 
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, parseOwnerHash, ownerHashFor, lawParentHash, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, ADMIN_PERMISSION_KEYS, ADMIN_PERMISSION_LABELS, defaultAdminPermissions, normalizeAdminPermissions, adminPermissionAllowed, adminPermissionsSummary, roleSetNeedsServerUpdate, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+  module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, navHashKind, navInfoFromState, navHistoryAction, isIosLike, webUpdateLinkFor, parseOwnerHash, ownerHashFor, lawParentHash, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, ADMIN_PERMISSION_KEYS, ADMIN_PERMISSION_LABELS, defaultAdminPermissions, normalizeAdminPermissions, adminPermissionAllowed, adminPermissionsSummary, roleSetNeedsServerUpdate, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
     SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, RECENT_KEY, APPLICANT_KEY, APP_EDITS_KEY, aiConfig,
     romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
     normalizeBloodValue, normalizeCompanyValue, companyMatches,
@@ -11331,7 +11411,7 @@ if (typeof document !== 'undefined') {
     const qaPanel = $('ai-qa-panel');
     if (qaPanel) qaPanel.hidden = true;
     currentScrollKey = '#/home';
-    try { history.replaceState(null, '', '#/home'); } catch (e) {}
+    replaceHashInPlace('#/home', { depth: 0, rootDepth: 0 });
     showView('home');
     savedScrollMap = {};
     window.scrollTo(0, 0);
@@ -11871,7 +11951,7 @@ if (typeof document !== 'undefined') {
     if (!panel && state.view === 'owner') {
       /* Session changed under the Owner view (logout / normal login):
          leave at once — Owner Control must not stay on screen. */
-      try { history.replaceState(null, '', '#/home'); } catch (e) {}
+      replaceHashInPlace('#/home', { depth: 0, rootDepth: 0 });
       showView('home');
     } else {
       updateNavIndicator(state.view);
@@ -11935,7 +12015,7 @@ if (typeof document !== 'undefined') {
     if (parsed.editor) {
       const ed = $('owner-form-editor');
       if (!ed || ed.hidden) {
-        try { history.replaceState(null, '', '#/owner/forms'); } catch (e) {}
+        replaceHashInPlace('#/owner/forms', { delta: -1 });
         prevRoutedHash = location.hash;
         drillBackSafe = false;
         closeOwnerFormEditor();
@@ -11953,7 +12033,7 @@ if (typeof document !== 'undefined') {
      manual replace on a deep link — same rule as pbBack). */
   function ownerBack() {
     if (drillBackSafe) { history.back(); return; }
-    try { history.replaceState(null, '', '#/owner'); } catch (e) {}
+    replaceHashInPlace('#/owner');
     prevRoutedHash = location.hash;
     drillBackSafe = false;
     applyOwnerRoute({ panel: null, editor: false });
@@ -11962,7 +12042,7 @@ if (typeof document !== 'undefined') {
      never straight to the Owner menu. */
   function ownerFormBack() {
     if (drillBackSafe) { history.back(); return; }
-    try { history.replaceState(null, '', '#/owner/forms'); } catch (e) {}
+    replaceHashInPlace('#/owner/forms', { delta: -1 });
     prevRoutedHash = location.hash;
     drillBackSafe = false;
     applyOwnerRoute({ panel: 'forms', editor: false });
@@ -13995,7 +14075,7 @@ if (typeof document !== 'undefined') {
       pb.trail = [];
       if (!main || main.rootKeys.length === 1) pb.mainKey = null;
     } else pb.mainKey = null;
-    try { history.replaceState(null, '', '#' + pbHashForState()); } catch (e) {}
+    replaceHashInPlace('#' + pbHashForState(), { delta: -1 });
     prevRoutedHash = location.hash;
     drillBackSafe = false;
     currentScrollKey = scrollKeyNow();
@@ -14005,7 +14085,7 @@ if (typeof document !== 'undefined') {
   function galleryBack() {
     if (drillBackSafe) { history.back(); return; }
     state.gallery.openCategory = null;
-    try { history.replaceState(null, '', '#/gallery'); } catch (e) {}
+    replaceHashInPlace('#/gallery');
     prevRoutedHash = location.hash;
     drillBackSafe = false;
     showView('gallery');
@@ -14643,8 +14723,13 @@ if (typeof document !== 'undefined') {
   function onWelcomeUpdateTap() {
     if (state.welcomeUpdate.worker) {
       state.welcomeUpdate.worker.postMessage({ type: 'SKIP_WAITING' });
-    } else if (state.control && isHttpsUrl(state.control.update_link)) {
-      window.open(state.control.update_link, '_blank', 'noopener');
+    } else if (state.control &&
+        isHttpsUrl(webUpdateLinkFor(state.control.update_link,
+          isIosLike(navigator.userAgent, navigator.platform,
+            navigator.maxTouchPoints)))) {
+      window.open(webUpdateLinkFor(state.control.update_link,
+        isIosLike(navigator.userAgent, navigator.platform,
+          navigator.maxTouchPoints)), '_blank', 'noopener');
     } else {
       location.reload();
     }
@@ -14697,12 +14782,17 @@ if (typeof document !== 'undefined') {
       $('update-dialog-text').textContent = updateMsg;
       const linkBtn = $('update-link-btn');
       const reloadBtn = $('update-reload-btn');
-      if (isHttpsUrl(c.update_link)) { linkBtn.href = c.update_link; linkBtn.hidden = false; reloadBtn.hidden = true; }
+      /* iPhone can never install an .apk update_link: hide it and
+         keep the reload/SW path there. */
+      const updateLink = webUpdateLinkFor(c.update_link,
+        isIosLike(navigator.userAgent, navigator.platform,
+          navigator.maxTouchPoints));
+      if (isHttpsUrl(updateLink)) { linkBtn.href = updateLink; linkBtn.hidden = false; reloadBtn.hidden = true; }
       else { linkBtn.hidden = true; reloadBtn.hidden = false; }
       const nowBtn = $('update-now');
-      if (isHttpsUrl(c.update_link)) { nowBtn.href = c.update_link; nowBtn.hidden = false; } else nowBtn.hidden = true;
+      if (isHttpsUrl(updateLink)) { nowBtn.href = updateLink; nowBtn.hidden = false; } else nowBtn.hidden = true;
       const mLink = $('manage-update-link');
-      if (isHttpsUrl(c.update_link)) { mLink.href = c.update_link; mLink.hidden = false; } else mLink.hidden = true;
+      if (isHttpsUrl(updateLink)) { mLink.href = updateLink; mLink.hidden = false; } else mLink.hidden = true;
       if (forcedUpdate && !applyControl._dialogShown) { openDialog('update-dialog'); applyControl._dialogShown = true; }
     } else {
       closeDialog('update-dialog');
@@ -15016,7 +15106,7 @@ if (typeof document !== 'undefined') {
     if (view === 'owner' && state.role === 'MEMBER') {
       /* #/owner for a normal member (or logged out) never opens
          the Owner/Admin panel — fall back Home, clean the hash. */
-      try { history.replaceState(null, '', '#/home'); } catch (e) {}
+      replaceHashInPlace('#/home', { depth: 0, rootDepth: 0 });
       view = 'home';
     }
     if (!VIEWS.includes(view)) view = 'home';
@@ -16229,7 +16319,7 @@ if (typeof document !== 'undefined') {
   function lawBack(parentHash) {
     lawStopTimer();
     if (drillBackSafe) { history.back(); return; }
-    try { history.replaceState(null, '', parentHash); } catch (e) {}
+    replaceHashInPlace(parentHash, { delta: -1 });
     prevRoutedHash = location.hash;
     drillBackSafe = false;
     routeFromHash();
@@ -16334,7 +16424,7 @@ if (typeof document !== 'undefined') {
       state.law.query = input.value;
       if (state.law.screen !== 'home') {
         state.law.screen = 'home';
-        try { history.replaceState(null, '', '#/law'); } catch (e) {}
+        replaceHashInPlace('#/law', { delta: -1 });
       }
       renderLaw();
       const again = $('law-search');
@@ -16419,6 +16509,13 @@ if (typeof document !== 'undefined') {
   let prevRoutedHash = null;
   let drillBackSafe = false;
   function routeFromHash() {
+    if (pendingPrimaryTarget &&
+        navHashKind(location.hash) === 'primary') {
+      const target = pendingPrimaryTarget;
+      pendingPrimaryTarget = null;
+      if (location.hash !== target) { setHash(target); return; }
+      /* Landed on the tapped tab root itself: route it below. */
+    }
     const h = (location.hash || '').replace(/^#\/?/, '');
     const pb = state.phonebook;
     drillBackSafe = drillBackIsSafe(prevRoutedHash, location.hash);
@@ -16426,7 +16523,7 @@ if (typeof document !== 'undefined') {
     if (!h) {
       /* No hash: land on Home without adding a history entry, so
          hash, view, nav state and scroll key all agree. */
-      try { history.replaceState(null, '', '#/home'); } catch (e) {}
+      replaceHashInPlace('#/home', { depth: 0, rootDepth: 0 });
       prevRoutedHash = '#/home';
       showView('home');
       return;
@@ -16542,7 +16639,7 @@ if (typeof document !== 'undefined') {
     if (!VIEWS.includes(h)) {
       /* Unknown hash: Home, with the hash cleaned in place — no
          duplicate entry, no view/hash mismatch. */
-      try { history.replaceState(null, '', '#/home'); } catch (e) {}
+      replaceHashInPlace('#/home', { depth: 0, rootDepth: 0 });
       prevRoutedHash = '#/home';
       showView('home');
       return;
@@ -16553,10 +16650,55 @@ if (typeof document !== 'undefined') {
      again adds no duplicate history entry and triggers no reload.
      A drill hash ('#/phonebook/node/…') differs from its tab hash
      ('#/phonebook'), so tab taps still reset the drill as before. */
+  /* Write a hash in place keeping the v78 nav depth tags coherent.
+     delta -1 = stepping up to a parent level (deep-link fallback);
+     explicit info wins (home resets, restored UI). */
+  function replaceHashInPlace(hash, opts) {
+    const target = hash.startsWith('#') ? hash : '#' + hash;
+    const cur = navInfoFromState(history.state);
+    let depth = cur ? cur.depth : 0;
+    let rootDepth = cur ? cur.rootDepth : 0;
+    if (opts && Number.isFinite(opts.depth)) depth = opts.depth;
+    if (opts && Number.isFinite(opts.rootDepth)) rootDepth = opts.rootDepth;
+    if (opts && Number.isFinite(opts.delta)) {
+      depth = Math.max(rootDepth, depth + opts.delta);
+    }
+    if (navHashKind(target) === 'primary' &&
+        !(opts && Number.isFinite(opts.depth))) depth = rootDepth;
+    try {
+      history.replaceState(
+        { __pomeastNav: { depth, rootDepth } }, '', target);
+    } catch (e) {}
+    return target;
+  }
+  let pendingPrimaryTarget = null;
   function setHash(hash) {
     const target = hash.startsWith('#') ? hash : '#' + hash;
     if (location.hash === target) return false;
-    location.hash = target;
+    const info = navHistoryAction(location.hash, target, history.state);
+    if (info.action === 'none') return false;
+    if (info.action === 'back') {
+      pendingPrimaryTarget = null;
+      history.go(-info.steps);
+      return true;
+    }
+    if (info.action === 'unwind') {
+      /* Pop the drill chain to the tab root; routeFromHash then
+         applies the pending tab switch on the root entry. */
+      pendingPrimaryTarget = target;
+      history.go(-info.steps);
+      return true;
+    }
+    const navState = { __pomeastNav: {
+      depth: info.depth, rootDepth: info.rootDepth } };
+    try {
+      if (info.action === 'push') history.pushState(navState, '', target);
+      else history.replaceState(navState, '', target);
+    } catch (e) {
+      location.hash = target;
+      return true;
+    }
+    routeFromHash();
     return true;
   }
   function goto(view) { return setHash('#/' + view); }
@@ -16652,6 +16794,9 @@ if (typeof document !== 'undefined') {
     if (!e.touches || e.touches.length !== 1) return;
     if (swipeBlockedTarget(e.target)) return;
     const t = e.touches[0];
+    /* iOS Safari edge-swipe Back/Forward starts at the screen edge;
+       the tab pager must not fight it (double navigation). */
+    if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
     swipeState = { x0: t.clientX, y0: t.clientY, dx: 0, dy: 0, lock: null };
   }
   function onSwipeMove(e) {
@@ -16867,6 +17012,12 @@ if (typeof document !== 'undefined') {
     bindLaw();
     applyLawHomeTile();
     window.addEventListener('hashchange', routeFromHash);
+    /* iOS Safari BFCache: returning via swipe-back can resurrect a
+       stale view/dialog state; re-route from the hash so view, tab
+       highlight and hash agree again. */
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) routeFromHash();
+    });
     $('back-home-btn').addEventListener('click', () => {
       if (state.view === 'phonebook' &&
           (state.emergency.openUnit || state.phonebook.mainKey)) { pbBack(); return; }
@@ -16884,7 +17035,7 @@ if (typeof document !== 'undefined') {
       }
       if (state.view === 'abedon-form') {
         if (drillBackSafe) { history.back(); return; }
-        try { history.replaceState(null, '', '#/abedon'); } catch (e) {}
+        replaceHashInPlace('#/abedon', { delta: -1 });
         prevRoutedHash = location.hash;
         drillBackSafe = false;
         showView('abedon');
@@ -17387,9 +17538,11 @@ if (typeof document !== 'undefined') {
        restored without adding a history entry. */
     const restoredUi = restoreSavedUi();
     if (restoredUi && !location.hash) {
-      try {
-        history.replaceState(null, '', savedUiHashFor(restoredUi));
-      } catch (e) {}
+      const restoredHash = savedUiHashFor(restoredUi);
+      const restoredDepth =
+        navHashKind(restoredHash) === 'primary' ? 0 : 1;
+      replaceHashInPlace(restoredHash,
+        { depth: restoredDepth, rootDepth: restoredDepth });
     }
     currentScrollKey = scrollKeyNow();
     bindEvents();
@@ -17470,6 +17623,17 @@ if (typeof document !== 'undefined') {
         setInterval(() => {
           if (!document.hidden) reg.update().catch(() => {});
         }, 30 * 60 * 1000);
+        /* iOS keeps PWAs/Safari tabs alive for days: check for a
+           new version whenever the app returns to the front, so a
+           stale cached build does not linger. */
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') {
+            reg.update().catch(() => {});
+          }
+        });
+        window.addEventListener('pageshow', () => {
+          reg.update().catch(() => {});
+        });
       }).catch(() => {});
     }
     syncNow(false);
