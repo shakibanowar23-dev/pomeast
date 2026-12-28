@@ -45,7 +45,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 76; /* kept in sync with sw.js CACHE_NAME 'pomeast-v76' */
+const WEB_VERSION = 77; /* kept in sync with sw.js CACHE_NAME 'pomeast-v77' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
