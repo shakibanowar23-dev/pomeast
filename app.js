@@ -30,9 +30,11 @@ const SheetConfig = {
    with the deployed /exec URL to enable login pings + the admin list. */
 const LOGINS_URL = 'https://script.google.com/macros/s/AKfycbyX-W1q8LFGJRB4iYAB4f_3q-qGETEttoaD6Qt-PuUa8HvtxHoe2ZvBmwVxTrHtrJZW/exec';
 const LOGIN_ADMIN_NUMBERS = ['01847808803', '01610743272'];
-/* Existing backend admin key (login list + notifications send);
-   the Apps Script re-checks it with the owner mobile server-side. */
-const OWNER_ADMIN_KEY = '2310476fe565434da93fd0767dbd972b';
+/* v79 security: NO admin key in the client. Owner/admin actions
+   carry only the server-issued session token (12h, revocable);
+   the owner token is minted once at login from the password the
+   owner typed (sent once over HTTPS, then discarded). Publish
+   this bundle only after server v11 is live. */
 /* Owner login hardening (web v44): the owner identity (brush 9561 /
    admin mobiles above) can only be claimed with an exact owner mobile
    plus a password whose SHA-256 equals this hash. Only the hash lives
@@ -45,7 +47,7 @@ const OWNER_PASSWORD_SHA256 = '2f2166d1bad4c6809904d51f877b71b78425f8c6748d1c633
    rule and is invalidated (forced re-login); normal members' older
    sessions without the flag stay valid. */
 const SESSION_VERSION = 2;
-const WEB_VERSION = 78; /* kept in sync with sw.js CACHE_NAME 'pomeast-v78' */
+const WEB_VERSION = 80; /* kept in sync with sw.js CACHE_NAME 'pomeast-v80' */
 const CACHE_KEY = 'pomeast_cache_v1';
 const LOCAL_MEMBERS_KEY = 'pomeast_local_members_v1';
 const RECENT_KEY = 'pomeast_recent_v1';
@@ -2568,7 +2570,7 @@ function standbyCompanyLabel(comp) {
    English digits, company letter in English, extra numbers each
    on their own line, no number -> company line only. */
 function standbyEntryBody(member, brushDigits) {
-  if (!member) return brushDigits + ' — (তালিকায় পাওয়া যায়নি)';
+  if (!member) return 'কং/' + brushDigits + ' -\nনম্বর নেই';
   const rank = String(member.rank || 'কং').trim() || 'কং';
   const brush = digitsOnly(member.brush) || digitsOnly(brushDigits);
   const head = rank + (brush ? '/' + brush : '') + ' ' +
@@ -2590,6 +2592,23 @@ function standbyEntryBody(member, brushDigits) {
     lines.push(compPart);
   }
   return lines.join('\n');
+}
+/* Preview entries -> WhatsApp copy lines. Unmatched entries are
+   NEVER dropped: a wrong brush (or an unresolved name) stays in
+   the list marked নম্বর নেই, so copy always copies the whole list
+   (owner order 2026-12-30). */
+function standbyPreviewEntryBody(entry) {
+  const e = entry || {};
+  if (e.matched && e.member) {
+    return standbyEntryBody(e.member, brushKey(e.member.brush));
+  }
+  if (e.brush) return standbyEntryBody(null, digitsOnly(e.brush));
+  const label = String(e.name || e.raw || '').trim();
+  return (label || '—') + ' -\nনম্বর নেই';
+}
+function standbyPreviewCopyText(title, entries) {
+  return formatStandbyText(title, (entries || []).map((e, i) =>
+    (i + 1) + '. ' + standbyPreviewEntryBody(e)));
 }
 function formatStandbyText(title, entries) {
   const head = String(title || 'স্ট্যান্ডবাই লিস্ট').trim();
@@ -4880,6 +4899,7 @@ owner_dashboard_title: 'Live Dashboard',
     ai_search_failed: 'AI এখন পাওয়া যাচ্ছে না — সাধারণ সার্চের ফলাফল দেখানো হচ্ছে।',
     ai_quota: 'আজকের AI সীমা শেষ — সাধারণ সার্চ ব্যবহার করুন।',
     ai_offline: 'ইন্টারনেট নেই — এই ফোনের তথ্য থেকে খোঁজা হচ্ছে।',
+    ai_timeout: 'AI উত্তর দিতে দেরি হচ্ছে — আবার চেষ্টা করুন।',
     ai_history_title: 'আগের সার্চ', ai_history_clear: 'হিস্ট্রি মুছুন',
     ai_history_cleared: 'সার্চ হিস্ট্রি মুছে ফেলা হয়েছে',
     ai_qa_title: 'AI সাহায্য', ai_qa_sub: 'প্রশ্ন করুন, ছোট করে উত্তর পাবেন',
@@ -5340,6 +5360,7 @@ owner_dashboard_title: 'Live Dashboard',
     ai_search_failed: 'AI is unavailable right now — showing normal search results.',
     ai_quota: "Today's AI limit is finished — please use normal search.",
     ai_offline: 'No internet — searching from data on this phone.',
+    ai_timeout: 'AI is taking too long — please try again.',
     ai_history_title: 'Previous searches', ai_history_clear: 'Clear history',
     ai_history_cleared: 'Search history cleared',
     ai_qa_title: 'AI Help', ai_qa_sub: 'Ask a question, get a short answer',
@@ -5788,12 +5809,10 @@ function reconcileRole(sess, serverRole) {
   if (isOwnerSession(sess)) return 'OWNER';
   return parseRole(serverRole) === 'ADMIN' ? 'ADMIN' : 'MEMBER';
 }
-/* Admin request identity (never the admin key). */
+/* Admin request identity: brush only. Privilege comes from the
+   session token alone (server v11); no key, no actor mobile. */
 function actorFields(sess) {
-  return {
-    actor_brush: brushKey(sess && sess.brush),
-    actor_mobile: normalizeMobileInput(sess && sess.number)
-  };
+  return { actor_brush: brushKey(sess && sess.brush) };
 }
 function auditActionLabel(action, lang) {
   if (lang === 'en') return action;
@@ -5836,13 +5855,17 @@ const TOKEN_ACTIONS = ['whoami', 'role_list', 'role_set',
   'member_edit', 'notice_set', 'application_template_list',
   'application_template_upsert', 'application_template_set_active',
   'application_template_delete', 'send', 'control', 'member',
-  'standby_delete', 'profile_photo_remove', 'session_revoke'];
+  'standby_delete', 'profile_photo_remove', 'session_revoke',
+  'law_progress_get', 'law_progress_set', 'login_list'];
 function sessionTokenUsable(rec, brush, now) {
   if (!rec || typeof rec !== 'object') return false;
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(String(rec.token || ''))) {
     return false;
   }
-  if (rec.role !== 'OWNER' && rec.role !== 'ADMIN') return false;
+  /* MEMBER tokens exist for law-progress sync only; the server
+     never accepts them for privileged actions. */
+  if (rec.role !== 'OWNER' && rec.role !== 'ADMIN' &&
+      rec.role !== 'MEMBER') return false;
   const bk = brushKey(brush);
   if (!bk || brushKey(rec.brush) !== bk) return false;
   return Number(rec.expiresAtMs) > (now == null ? Date.now() : now);
@@ -5872,16 +5895,19 @@ function buildSessionIssueBody(sess, credentialProof, currentToken) {
   }
   return body;
 }
-/* Returns a copy of body carrying the token INSTEAD of the
-   legacy identity (admin key / owner mobile / actor mobile)
-   when the token is usable for this action; otherwise the
-   body unchanged (legacy path, published-client compatible). */
+/* Returns a copy of body carrying the session token INSTEAD of
+   any legacy identity. Legacy fields (k/n/actor_mobile) are
+   stripped on token actions even when no token is usable, so a
+   key or actor mobile can never leave the client (server v11
+   would refuse them anyway). */
 function withSessionToken(body, rec, brush, now) {
   if (!body || typeof body !== 'object') return body;
   if (!TOKEN_ACTIONS.includes(body.action)) return body;
-  if (!sessionTokenUsable(rec, brush, now)) return body;
-  const out = Object.assign({}, body, { session_token: rec.token });
+  const out = Object.assign({}, body);
   delete out.k; delete out.n; delete out.actor_mobile;
+  if (sessionTokenUsable(rec, brush, now)) {
+    out.session_token = rec.token;
+  }
   return out;
 }
 function isSessionAuthRefusal(data) {
@@ -6016,7 +6042,7 @@ function sanitizeAppEdits(edits) {
    isOwnerSession check above: the browser layer marks owner-only
    blocks with data-owner-only and toggles them from that one check,
    and each owner action re-checks it before any backend call. The
-   Apps Script backend re-checks admin key + owner mobile server-side.
+   Apps Script backend re-checks the session token server-side.
    Future controllers only need the attribute + the same re-check. */
 /* control.blocked_brushes: comma/space/semicolon separated brush
    numbers. The owner brush can never be blocked. */
@@ -6608,6 +6634,10 @@ function mapLawLessons(rows) {
       titleBn: String(r.title_bn || '').trim(), titleEn: String(r.title_en || '').trim(),
       simpleBn: String(r.simple_bn || '').trim(), mainBn: String(r.main_bn || '').trim(),
       exampleBn: String(r.example_bn || '').trim(), rememberBn: String(r.remember_bn || '').trim(),
+      simpleEn: String(r.simple_en || '').trim(), mainEn: String(r.main_en || '').trim(),
+      exampleEn: String(r.example_en || '').trim(), rememberEn: String(r.remember_en || '').trim(),
+      penaltyBn: String(r.penalty_bn || '').trim(), policeBn: String(r.police_bn || '').trim(),
+      penaltyEn: String(r.penalty_en || '').trim(), policeEn: String(r.police_en || '').trim(),
       reference: String(r.reference || '').trim(),
       sourceLabel: String(r.source_label || '').trim(),
       sourceUrl: httpsOrEmpty(String(r.source_url || '').trim()),
@@ -6719,7 +6749,8 @@ function searchLaw(query, categories, lessons, mcqs) {
     categories: (categories || []).filter((c) =>
       hit([c.titleBn, c.titleEn, c.subtitleBn, c.subtitleEn])),
     lessons: (lessons || []).filter((l) =>
-      hit([l.titleBn, l.titleEn, l.simpleBn, l.mainBn, l.reference, l.tags.join(' ')])),
+      hit([l.titleBn, l.titleEn, l.simpleBn, l.mainBn, l.simpleEn, l.mainEn,
+        l.penaltyBn, l.policeBn, l.penaltyEn, l.policeEn, l.reference, l.tags.join(' ')])),
     mcqs: (mcqs || []).filter((m) =>
       hit([m.questionBn, m.questionEn, m.options.join(' '), m.reference, m.tags.join(' ')]))
   };
@@ -6905,8 +6936,11 @@ function lawSubtopicCounts(lessons, groupId) {
   });
   return counts;
 }
-function lawOneLine(lesson) {
-  const text = String((lesson && (lesson.simpleBn || lesson.mainBn)) || '')
+function lawOneLine(lesson, lang) {
+  const en = lang === 'en';
+  const text = String((lesson && (en
+    ? (lesson.simpleEn || lesson.mainEn || lesson.simpleBn || lesson.mainBn)
+    : (lesson.simpleBn || lesson.mainBn))) || '')
     .replace(/\s+/g, ' ').trim();
   if (!text) return '';
   const first = (text.match(/^[^।.!?]+[।.!?]?/) || [text])[0].trim() || text;
@@ -6994,16 +7028,33 @@ function lawRelatedLessons(lesson, lessons, limit) {
 /* Penalty / police-action lines are only ever quoted from the
    lesson's own Sheet text; nothing is invented. Exam info comes
    from the Sheet tags. Missing pieces stay "যাচাই প্রয়োজন". */
-function lawVerifiedBits(lesson) {
-  const text = [lesson && lesson.mainBn, lesson && lesson.simpleBn]
-    .filter(Boolean).join(' ');
+function lawLessonBody(lesson, lang) {
+  const l = lesson || {};
+  const en = lang === 'en';
+  const pick = (bn, enText) => en ? (enText || bn || '') : (bn || enText || '');
+  return {
+    simple: pick(l.simpleBn, l.simpleEn), main: pick(l.mainBn, l.mainEn),
+    example: pick(l.exampleBn, l.exampleEn),
+    remember: pick(l.rememberBn, l.rememberEn)
+  };
+}
+function lawVerifiedBits(lesson, lang) {
+  const l = lesson || {};
+  const en = lang === 'en';
+  const text = [l.mainBn, l.simpleBn].filter(Boolean).join(' ');
   const sentences = text.split('।').map((s) => s.trim()).filter(Boolean)
     .map((s) => s + '।');
   const pick = (re) => sentences.find((s) => re.test(s) && s.length <= 220) || '';
-  const tags = (lesson && lesson.tags) || [];
+  const tags = l.tags || [];
+  /* Sheet verified fields first (quoted from the lesson's own text
+     when the Sheet was filled); regex over the lesson text is only
+     a fallback for rows without them. Blank stays blank so the UI
+     shows যাচাই প্রয়োজন + the official source link. */
   return {
-    penalty: pick(/শাস্তি|কারাদণ্ড|জরিমানা|মৃত্যুদণ্ড|যাবজ্জীবন/),
-    police: pick(/পুলিশ.{0,40}(করবে|করণীয়|দায়িত্ব|ক্ষমতা|পারবে|পারে)/),
+    penalty: (en ? (l.penaltyEn || l.penaltyBn) : (l.penaltyBn || l.penaltyEn)) ||
+      pick(/শাস্তি|কারাদণ্ড|জরিমানা|মৃত্যুদণ্ড|যাবজ্জীবন/),
+    police: (en ? (l.policeEn || l.policeBn) : (l.policeBn || l.policeEn)) ||
+      pick(/পুলিশ.{0,40}(করবে|করণীয়|দায়িত্ব|ক্ষমতা|পারবে|পারে)/),
     exam: tags.includes('past')
       ? 'বিগত পরীক্ষার ধরনের বিষয় (Sheet-এ past tag দেওয়া)।'
       : tags.includes('possible')
@@ -7036,6 +7087,62 @@ function normalizeLawProgress(raw) {
   return { studied, recent: arr(r.recent, 30), days: arr(r.days, 400),
     bookmarks: arr(r.bookmarks, 500), scores, cards,
     searches: arr(r.searches, 12) };
+}
+/* Progress sync merge (server v11 law_progress_get/set): more
+   progress wins — studied/bookmarks/days union, cards keep the
+   higher level, scores/searches/recent keep the longer list.
+   Nothing is ever dropped by merging. */
+function mergeLawProgress(a, b) {
+  const x = normalizeLawProgress(a); const y = normalizeLawProgress(b);
+  const studied = Object.assign({}, x.studied);
+  Object.keys(y.studied).forEach((k) => {
+    if (!studied[k] || String(y.studied[k]) > String(studied[k])) {
+      studied[k] = y.studied[k];
+    }
+  });
+  const cards = Object.assign({}, x.cards);
+  Object.keys(y.cards).forEach((k) => {
+    if (!cards[k] || y.cards[k].level > cards[k].level) cards[k] = y.cards[k];
+  });
+  const longer = (u, v) => (v.length > u.length ? v : u);
+  const recent = [...new Set([...x.recent, ...y.recent])].slice(0, 30);
+  return normalizeLawProgress({
+    studied, cards, recent,
+    days: [...new Set([...x.days, ...y.days])].sort(),
+    bookmarks: [...new Set([...x.bookmarks, ...y.bookmarks])],
+    scores: longer(x.scores, y.scores),
+    searches: longer(x.searches, y.searches)
+  });
+}
+function lawProgressSyncPayload(progress, history, unknown, nowIso, android) {
+  const payload = { v: 1, progress: normalizeLawProgress(progress),
+    wrong: normalizeLawHistory(history).wrong,
+    unknown: [...new Set((unknown || []).map(String).filter(Boolean))],
+    updatedAt: String(nowIso || '') };
+  /* Preserve the Android totals block untouched so quiz totals
+     survive a web push (same server record, both clients). */
+  if (android && typeof android === 'object' && !Array.isArray(android)) {
+    payload.android = android;
+  }
+  return payload;
+}
+function lawProgressFromSync(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (raw.progress && typeof raw.progress === 'object') {
+    return { progress: normalizeLawProgress(raw.progress),
+      wrong: normalizeLawHistory({ wrong: raw.wrong }).wrong,
+      unknown: Array.isArray(raw.unknown)
+        ? [...new Set(raw.unknown.map(String).filter(Boolean))] : [],
+      updatedAt: String(raw.updatedAt || ''),
+      android: raw.android && typeof raw.android === 'object' &&
+        !Array.isArray(raw.android) ? raw.android : null };
+  }
+  /* A bare progress object (other client shape) still merges. */
+  if (raw.studied || raw.bookmarks || raw.days) {
+    return { progress: normalizeLawProgress(raw), wrong: [],
+      unknown: [], updatedAt: '' };
+  }
+  return null;
 }
 function lawAddDay(progress, dateStr) {
   const p = normalizeLawProgress(progress);
@@ -7182,7 +7289,8 @@ function lawRetrieveLessons(query, lessons, categories, lesson, limit) {
     const cat = normalizeSearchText(catTitle[l.categoryId] || l.categoryId || '');
     const tags = normalizeSearchText((l.tags || []).join(' '));
     const body = normalizeSearchText([l.simpleBn, l.mainBn,
-      l.exampleBn, l.rememberBn].join(' '));
+      l.exampleBn, l.rememberBn, l.simpleEn, l.mainEn,
+      l.penaltyBn, l.policeBn].join(' '));
     tokens.forEach((t) => {
       const nt = normalizeSearchText(t);
       if (title.includes(nt)) score += 6;
@@ -7213,6 +7321,9 @@ function lawLessonContextText(lesson, categories) {
     lesson.mainBn ? 'মূল কথা: ' + lesson.mainBn : '',
     lesson.exampleBn ? 'উদাহরণ: ' + lesson.exampleBn : '',
     lesson.rememberBn ? 'মনে রাখুন: ' + lesson.rememberBn : '',
+    lesson.penaltyBn ? 'শাস্তি: ' + lesson.penaltyBn : '',
+    lesson.policeBn ? 'পুলিশের করণীয়: ' + lesson.policeBn : '',
+    lesson.mainEn ? 'Main (EN): ' + lesson.mainEn : '',
     (lesson.tags || []).length ? 'ট্যাগ: ' + lesson.tags.join(', ') : '',
     lesson.sourceLabel || lesson.sourceUrl
       ? 'সরকারি source: ' + [lesson.sourceLabel, lesson.sourceUrl].filter(Boolean).join(' ')
@@ -7454,7 +7565,8 @@ function lawRouteParent(screen, opts) {
 
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, navHashKind, navInfoFromState, navHistoryAction, isIosLike, webUpdateLinkFor, parseOwnerHash, ownerHashFor, lawParentHash, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, ADMIN_PERMISSION_KEYS, ADMIN_PERMISSION_LABELS, defaultAdminPermissions, normalizeAdminPermissions, adminPermissionAllowed, adminPermissionsSummary, roleSetNeedsServerUpdate, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
+  module.exports = { skeletonDecision, skeletonHtml, REDUCED_MOTION_KEY, HAPTIC_KEY, MOTION_MAX_ENTRANCE_ITEMS, MOTION_ENTRANCE_MS, MOTION_STAGGER_MS, MOTION_RAPID_WINDOW_MS, MOTION_PROFILE_CLOSE_MS, reducedMotionDecision, entranceDelayMs, hapticAllowed, createSearchEntranceGate, emptyStateDecision, emptyStateAction, emptyStateHintKey, emptyActionLabelKey, errorMessageKey, errorRetryable, classifyError, emptyStateHtml, SheetConfig, WEB_VERSION, LANG_KEY, THEME_KEY, normalizeLang, normalizeTheme, resolveTheme, fmtDigits, versionLabel, passesSyncFloor, evaluateWebUpdate, normalizeSearchText, cleanupLetterText, WELCOME_TEXT_EN, TEXTS_EN, UI_TEXTS, uiText, emergencyCategoryLabel, EMERGENCY_CATEGORY_EN, GALLERY_CATEGORY_SUB_EN, APPLICATION_SUBTITLES_EN, LOGIN_MAX_FAILURES, LOGIN_LOCK_MS, loginLockRemainingMs, recordLoginFailure, recordLoginSuccess, loginWaitMessage, normalizeDigits, toBnDigits, digitsOnly, cacheBust, parseActive, splitPhones, parseCSV, rowsToObjects, hasHeaders, mapMembers, mapDrivers, mapOfficers, mapControl, WELCOME_FALLBACK_TEXT, resolveWelcomeText, parseNewsItems, parseNewsList, serializeNewsList, newsItemText, addNewsItem, updateNewsItem, deleteNewsItem, NEWS_VALUE_MAX, parseHomeLoopItems, validateHomeLoopItems, buildWelcomeItems, nextWelcomeIndex, fnvHash, shouldSkipSync, OFFLINE_SYNC, offlineFreshness, offlineIsStale, offlineShowBanner, offlineReconnectDecision, createReconnectDebouncer, createInFlightDedupe, offlineShouldClearOwnerData, SAVED_UI_KEY, SAVED_UI_VIEWS, savedUiSessionRestorable, sanitizeSavedUiState, savedUiHashFor, navTabForView, galleryCategoryHash, parseGalleryCategoryHash, drillBackIsSafe, navHashKind, navInfoFromState, navHistoryAction, isIosLike, webUpdateLinkFor, parseOwnerHash, ownerHashFor, lawParentHash, memberMatchesDialer, searchMembers, memberSearchIndex, searchDialerAll, DIALER_SEARCH_CAP, extractBrushCodes, standbyCompanyLabel, standbyEntryBody,
+    standbyPreviewEntryBody, standbyPreviewCopyText, formatStandbyText, generateStandbyList, normalizeStandbyList, autoStandbyTitle, formatStandbyListText, standbyWhatsAppLink, searchStandbyLists, canDeleteStandbyList, mergeStandbyLists, rankOrder, rankAccentPair, rankBadgeKind, insigniaSvg, policeAvatarHtml, filterMembersByRank, MIN_MEMBERS_FLOOR, MIN_OFFICERS_FLOOR, BN_NUMBER_WORDS, bnNumberWords, bnNum, DEFAULT_BORABOR, APPLICATIONS_FALLBACK, HAZIR_APP_ID, HAZIR_BORABOR, HAZIR_MEDIUM_LINE, APPLICATION_SUBTITLES, APPLICATION_SUBTITLES_EN, APPLICATION_TITLES_EN, APPLICATION_REQUIRED, APPLICATION_FIELDS, parseApplicationFields, parseApplicationRequired, enrichApplicationTemplate, templateFields, templateRequired, normalizeApplicationsCache, findApplicationRequiredMissing, BN_MONTH_NAMES, formatDateDMY, parseDateDMY, absenceDays, companyShortName, defaultApplicationFields, mapApplications, mergeApplicationTemplates, PLACEHOLDER_CATALOG, placeholdersInText, deriveApplicationFields, buildTemplateUpsertPayload, ownerFormList, TEMPLATE_KEYS, buildTemplateValues, substituteTemplate, splitParagraphs, buildLetterModel, companyDisplay, findMemberByBrush, applicationFileName, buildPdfFromJpeg, EMERGENCY_FALLBACK, EMERGENCY_CATEGORY_ORDER, mapEmergency, groupEmergency, searchEmergency, emergencyUnit, emergencyLabel, PHONEBOOK_SEARCH_CAP, PHONEBOOK_CSV_HEADERS, PHONEBOOK_LS_KEY, PHONEBOOK_CACHE_NAME, preparePhonebook, splitPhonebookPath, phonebookNodeKey, phonebookNodeEntries, resolvePhonebookTrail, searchPhonebook, phonebookPathEntries, splitPhonebookPhones, splitPhonebookEmails, mapPhonebookRows, parsePhonebookCsv, TEXTS_FALLBACK, mapTexts, resolveText, LOGINS_URL, LOGIN_ADMIN_NUMBERS, normalizeMobileInput, isValidBdMobile, brushKey, memberPhoneKeys, findLoginMember, isAdminNumber, sortLoginRows, ADMIN_LOGIN_PREVIEW, findMemberForLogin, COPY_INFO_UNIT, formatMemberCopyInfo, formatDriverCopyInfo, formatPhonebookCopyInfo, formatOfficerCopyInfo, formatEmergencyCopyInfo, OWNER_BRUSH, OWNER_PASSWORD_SHA256, SESSION_VERSION, isOwnerMember, hashEquals, sha256Hex, sha256HexSync, isOwnerClaimSession, isValidSession, isOwnerSession, ADMIN_PANELS, OWNER_EXTRA_PANELS, ADMIN_CONTROL_KEYS, ADMIN_PERMISSION_KEYS, ADMIN_PERMISSION_LABELS, defaultAdminPermissions, normalizeAdminPermissions, adminPermissionAllowed, adminPermissionsSummary, roleSetNeedsServerUpdate, parseRole, roleCan, panelAllowedForRole, controlKeyAllowedForRole, localRole, reconcileRole, actorFields, auditActionLabel, isHttpsUrl, httpsOrEmpty, SESSION_TOKEN_STORAGE_KEY, TOKEN_ACTIONS, sessionTokenUsable, parseSessionIssue, buildSessionIssueBody, withSessionToken, isSessionAuthRefusal, SESSION_MEMBER_TTL_MS, SESSION_PRIVILEGED_TTL_MS, SESSION_TOKEN_REFRESH_BEFORE_MS, sessionTtlMs, sessionEffectiveRole, sessionExpiryStatus, sessionUsable, sessionMustSignOut, sessionExpiresAtMs, sessionTokenNeedsRefresh, SESSION_RECONFIRM_OPS, sessionNeedsReconfirm, LOGOUT_CLEAR_KEYS, minimizeSession, APPLICANT_FIELDS, sanitizeApplicant, sanitizeAppEdits, parseBlockedBrushes, isBlockedBrush, toggleBlockedBrush, OWNER_ONLINE_WINDOW_MS, ownerStats, ownerDashboard, APPLICATION_RECORD_TITLE, isApplicationRecord, applicationRecords, applicationRecordBody, validateMemberForm, normalizeLocalMembers, mergeLocalMembers, mapNotifications, notificationsForMember, unreadNotificationCount, OWNER_WHATSAPP, ownerWhatsappLink,
     SEARCH_HISTORY_KEY, AI_INTENT_CACHE_KEY, AI_CHAT_KEY, RECENT_KEY, APPLICANT_KEY, APP_EDITS_KEY, aiConfig,
     romanizeBn, canonicalLatinToken, nameTokenScore, parseLocalSearchIntent,
     normalizeBloodValue, normalizeCompanyValue, companyMatches,
@@ -7492,7 +7604,9 @@ if (typeof module !== 'undefined' && module.exports) {
     lawLessonsForGroup, lawGroupCounts, lawSubtopicCounts, lawOneLine,
     lawDayNumber, lawTodayLesson, lawSeededShuffle, lawDailyChallenge,
     lawSectionQuestions, lawTrueFalseQuestions, lawRelatedLessons,
-    lawVerifiedBits, normalizeLawProgress, lawRecordView, lawStreak,
+    lawLessonBody, lawVerifiedBits, normalizeLawProgress,
+    mergeLawProgress, lawProgressSyncPayload, lawProgressFromSync,
+    lawRecordView, lawStreak,
     lawToggleBookmark, lawRecordScore, lawRecordCard, lawRevisionDue,
     lawRecordSearch, lawWeakTopics, lawSearchNeedsAi,
     lawSearchSuggestions, lawAiPrompt, lawRouteParent,
@@ -8442,8 +8556,1955 @@ if (typeof document !== 'undefined') {
       lead: 'মুক্তিযুদ্ধে শহীদ পুলিশ সদস্যদের স্মৃতিস্তম্ভ।',
       body: ['ক্যাম্পাসের ভেতরে রয়েছে মুক্তিযুদ্ধে শহীদ পুলিশ সদস্যদের স্মরণে নির্মিত স্মৃতিস্তম্ভ এবং সমৃদ্ধ বাংলাদেশ পুলিশ মুক্তিযুদ্ধ জাদুঘর।'],
       quote: ''
+    },
+    {
+          "id": "dmp_5",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_5.jpg",
+          "desc": "SWAT সদস্যের লক্ষ্যভেদ অনুশীলন",
+          "ratio": "1.333",
+          "headline": "SWAT প্রশিক্ষণ",
+          "overlay": "লক্ষ্যভেদ অনুশীলনে ডিএমপি SWAT",
+          "chips": [
+                "SWAT",
+                "প্রশিক্ষণ"
+          ],
+          "lead": "মাঠে লক্ষ্যবস্তুর দিকে অনুশীলন করছেন ডিএমপির SWAT দলের এক সদস্য।",
+          "body": [
+                "SWAT (স্পেশাল ওয়েপনস অ্যান্ড ট্যাকটিকস) ডিএমপির বিশেষায়িত দল। কঠিন ও ঝুঁকিপূর্ণ অভিযানের জন্য এই দলের সদস্যদের নিয়মিত প্রশিক্ষণ ও লক্ষ্যভেদ অনুশীলন করতে হয়।"
+          ],
+          "quote": "ছবি: Mashroof, Wikimedia Commons (CC BY-SA 3.0)"
+    },
+    {
+          "id": "dmp_6",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_6.jpg",
+          "desc": "মঙ্গল শোভাযাত্রায় SWAT সদস্যরা",
+          "ratio": "1.309",
+          "headline": "উৎসবে নিরাপত্তা",
+          "overlay": "মঙ্গল শোভাযাত্রায় SWAT-এর সারি",
+          "chips": [
+                "SWAT",
+                "নিরাপত্তা"
+          ],
+          "lead": "মঙ্গল শোভাযাত্রায় সারিবদ্ধভাবে দাঁড়িয়ে আছেন SWAT সদস্যরা।",
+          "body": [
+                "পহেলা বৈশাখের মঙ্গল শোভাযাত্রাসহ বড় জনসমাগমে নিরাপত্তা দিতে ডিএমপির বিশেষ দলও মোতায়েন থাকে।"
+          ],
+          "quote": "ছবি: Nahid Sultan, Wikimedia Commons (CC BY-SA 4.0)"
+    },
+    {
+          "id": "dmp_7",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_7.jpg",
+          "desc": "ডিএমপির টহল পিকআপ",
+          "ratio": "1.499",
+          "headline": "টহল যান",
+          "overlay": "সড়কে ডিএমপির পিকআপ",
+          "chips": [
+                "টহল যান"
+          ],
+          "lead": "ঢাকার সড়কে ডিএমপির একটি টহল পিকআপ ভ্যান।",
+          "body": [
+                "থানা ও টহল কাজে পিকআপ ভ্যান ডিএমপির বহুল ব্যবহৃত যান। ছবিটি ২০১৬ সালের দিকে তোলা।"
+          ],
+          "quote": "ছবি: Shadman Samee from Dhaka, Bangladesh, Wikimedia Commons (CC BY-SA 2.0)"
+    },
+    {
+          "id": "dmp_8",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_8.jpg",
+          "desc": "ডিএমপিকে PPE হস্তান্তর, ২০২০",
+          "ratio": "1.778",
+          "headline": "করোনাকালে সহায়তা",
+          "overlay": "ডিপ্লোম্যাটিক সিকিউরিটি ডিভিশনে PPE হস্তান্তর",
+          "chips": [
+                "২০২০",
+                "PPE"
+          ],
+          "lead": "২০২০ সালের আগস্টে ডিএমপির ডিপ্লোম্যাটিক সিকিউরিটি ডিভিশনকে PPE দেওয়া হচ্ছে।",
+          "body": [
+                "করোনা মহামারির সময় ২০২০ সালের ২৩ আগস্ট যুক্তরাষ্ট্র দূতাবাস ডিএমপির ডিপ্লোম্যাটিক সিকিউরিটি ডিভিশনকে মাস্ক, হ্যান্ড স্যানিটাইজার ও ফেস শিল্ডসহ সুরক্ষা সরঞ্জাম দেয়।"
+          ],
+          "quote": "ছবি: যুক্তরাষ্ট্র দূতাবাস, ঢাকা, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "dmp_9",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_9.jpg",
+          "desc": "ডিএমপিকে ২০টি নতুন যান হস্তান্তর, ২০২৫",
+          "ratio": "1.445",
+          "headline": "নতুন যানবহর",
+          "overlay": "২০২৫ সালে ডিএমপিকে ২০টি নতুন যান",
+          "chips": [
+                "২০২৫",
+                "যানবহর"
+          ],
+          "lead": "স্বরাষ্ট্র উপদেষ্টা ডিএমপির কাছে নতুন যানের চাবি হস্তান্তর করছেন।",
+          "body": [
+                "২০২৫ সালের ৮ অক্টোবর ডিএমপি সদর দপ্তরে রাজস্ব খাতে কেনা ২০টি নতুন যান ডিএমপির কাছে হস্তান্তর করেন স্বরাষ্ট্র উপদেষ্টা লেফটেন্যান্ট জেনারেল মো. জাহাঙ্গীর আলম চৌধুরী (অব.)।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "dmp_10",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_10.jpg",
+          "desc": "ঢাকেশ্বরী মন্দিরে দুর্গাপূজার নিরাপত্তা ব্রিফিং, ২০২৪",
+          "ratio": "1.637",
+          "headline": "পূজায় নিরাপত্তা",
+          "overlay": "ঢাকেশ্বরী মন্দিরে নিরাপত্তা ব্রিফিং",
+          "chips": [
+                "২০২৪",
+                "দুর্গাপূজা"
+          ],
+          "lead": "ঢাকেশ্বরী জাতীয় মন্দিরে দুর্গাপূজার নিরাপত্তা নিয়ে সংবাদ ব্রিফিং।",
+          "body": [
+                "২০২৪ সালের ৮ অক্টোবর শারদীয় দুর্গাপূজা উপলক্ষে ঢাকেশ্বরী জাতীয় মন্দিরে ডিএমপির নেওয়া নিরাপত্তা ব্যবস্থা নিয়ে ব্রিফিং করা হয়।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "dmp_11",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_11.jpg",
+          "desc": "তেজগাঁও থানা পরিদর্শন, ২০২৬",
+          "ratio": "1.572",
+          "headline": "থানা পরিদর্শন",
+          "overlay": "তেজগাঁও থানায় স্বরাষ্ট্রমন্ত্রী",
+          "chips": [
+                "২০২৬",
+                "তেজগাঁও থানা"
+          ],
+          "lead": "তেজগাঁও থানা পরিদর্শনে এসে পুলিশ সদস্যদের সঙ্গে কথা বলছেন স্বরাষ্ট্রমন্ত্রী।",
+          "body": [
+                "২০২৬ সালের ২২ আগস্ট স্বরাষ্ট্রমন্ত্রী সালাহউদ্দিন আহমেদ ডিএমপির তেজগাঁও থানা আকস্মিক পরিদর্শন করেন।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "dmp_12",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_12.jpg",
+          "desc": "হেলমেট-ঢালসহ ডিএমপি সদস্যদের সারি",
+          "ratio": "1.333",
+          "headline": "জনশৃঙ্খলা রক্ষা",
+          "overlay": "ঢাল-হেলমেটে প্রস্তুত সদস্যরা",
+          "chips": [
+                "জনশৃঙ্খলা"
+          ],
+          "lead": "হেলমেট ও ঢাল হাতে সারিবদ্ধ ডিএমপি পুলিশ সদস্যরা।",
+          "body": [
+                "জনশৃঙ্খলা রক্ষার ডিউটিতে হেলমেট, ঢালসহ সুরক্ষা সরঞ্জাম নিয়ে প্রস্তুত থাকেন ডিএমপি সদস্যরা।"
+          ],
+          "quote": "ছবি: FahimHP, Wikimedia Commons (CC BY-SA 4.0)"
+    },
+    {
+          "id": "dmp_13",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_13.jpg",
+          "desc": "ডিএমপি সদর দপ্তরে সংবাদ ব্রিফিং, ২০২৬",
+          "ratio": "1.641",
+          "headline": "সদর দপ্তরে ব্রিফিং",
+          "overlay": "সাংবাদিকদের ব্রিফ করছেন স্বরাষ্ট্রমন্ত্রী",
+          "chips": [
+                "২০২৬",
+                "সদর দপ্তর"
+          ],
+          "lead": "ডিএমপি সদর দপ্তরের সম্মেলন কক্ষে সংবাদ ব্রিফিং।",
+          "body": [
+                "২০২৬ সালের ৪ মার্চ ডিএমপি সদর দপ্তরে কর্মকর্তাদের সঙ্গে মতবিনিময় সভা শেষে সাংবাদিকদের ব্রিফ করেন স্বরাষ্ট্রমন্ত্রী সালাহউদ্দিন আহমেদ।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "dmp_14",
+          "category": "DMP",
+          "badge": "ঢাকা মেট্রোপলিটন পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_dmp_14.jpg",
+          "desc": "SWAT প্রশিক্ষকদের সনদ প্রদান অনুষ্ঠান",
+          "ratio": "1.818",
+          "headline": "প্রশিক্ষকদের সমাপনী",
+          "overlay": "SWAT প্রশিক্ষক কোর্সের সমাপনী অনুষ্ঠান",
+          "chips": [
+                "SWAT",
+                "প্রশিক্ষণ"
+          ],
+          "lead": "SWAT প্রশিক্ষকদের প্রশিক্ষণ কোর্সের সমাপনীতে দলগত ছবি।",
+          "body": [
+                "স্থানীয় SWAT প্রশিক্ষকদের জন্য আয়োজিত ‘ট্রেন-দ্য-ট্রেইনার’ কোর্সের সমাপনী অনুষ্ঠানে অংশ নেন প্রশিক্ষণার্থীরা।"
+          ],
+          "quote": "ছবি: যুক্তরাষ্ট্র দূতাবাস, ঢাকা, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "phq_5",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_5.jpg",
+          "desc": "পুলিশ হেডকোয়ার্টার্সে ডিআইজি হাবিবুর রহমান",
+          "ratio": "1.500",
+          "headline": "হেডকোয়ার্টার্সে ডিআইজি",
+          "overlay": "সাংবাদিকদের সঙ্গে কথা বলছেন ডিআইজি",
+          "chips": [
+                "PHQ",
+                "ঢাকা"
+          ],
+          "lead": "পুলিশ হেডকোয়ার্টার্সে ইউনিফর্মে ডিআইজি হাবিবুর রহমান।",
+          "body": [
+                "পুলিশ হেডকোয়ার্টার্স (PHQ) থেকে সারা দেশের পুলিশ ইউনিটের নীতি, প্রশাসন ও সমন্বয়ের কাজ পরিচালিত হয়। ছবিতে হেডকোয়ার্টার্সে সাংবাদিকদের সঙ্গে কথা বলছেন ডিআইজি হাবিবুর রহমান।"
+          ],
+          "quote": "ছবি: Ajairapara, Wikimedia Commons (CC BY-SA 4.0)"
+    },
+    {
+          "id": "phq_6",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_6.jpg",
+          "desc": "জাতীয় স্মৃতিসৌধে আইজিপির শ্রদ্ধা, ২০২৫",
+          "ratio": "1.495",
+          "headline": "বিজয় দিবসে শ্রদ্ধা",
+          "overlay": "সাভারে জাতীয় স্মৃতিসৌধে পুষ্পস্তবক",
+          "chips": [
+                "২০২৫",
+                "আইজিপি"
+          ],
+          "lead": "সাভারে জাতীয় স্মৃতিসৌধে পুষ্পস্তবক অর্পণ করছেন আইজিপি বাহারুল আলম।",
+          "body": [
+                "মহান বিজয় দিবসে ২০২৫ সালের ১৬ ডিসেম্বর সাভারে জাতীয় স্মৃতিসৌধে শহীদদের প্রতি শ্রদ্ধা জানান পুলিশ মহাপরিদর্শক বাহারুল আলম।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "phq_7",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_7.jpg",
+          "desc": "পুলিশ সপ্তাহ উপলক্ষে আইজিপির সংবাদ সম্মেলন, ২০২৫",
+          "ratio": "2.526",
+          "headline": "পুলিশ সপ্তাহের ব্রিফিং",
+          "overlay": "সংবাদ সম্মেলনে আইজিপি বাহারুল আলম",
+          "chips": [
+                "২০২৫",
+                "পুলিশ সপ্তাহ"
+          ],
+          "lead": "পুলিশ সপ্তাহ উপলক্ষে সংবাদ সম্মেলনে আইজিপি বাহারুল আলম।",
+          "body": [
+                "২০২৫ সালের ২৮ এপ্রিল ঢাকায় পুলিশ সপ্তাহ উপলক্ষে আয়োজিত সংবাদ সম্মেলনে বক্তব্য রাখেন পুলিশ মহাপরিদর্শক বাহারুল আলম।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "phq_8",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_8.jpg",
+          "desc": "কেন্দ্রীয় শহীদ মিনারে আইজিপির শ্রদ্ধা, ২০২১",
+          "ratio": "1.252",
+          "headline": "শহীদ দিবসে শ্রদ্ধা",
+          "overlay": "কেন্দ্রীয় শহীদ মিনারে পুষ্পস্তবক",
+          "chips": [
+                "২০২১",
+                "আইজিপি"
+          ],
+          "lead": "কেন্দ্রীয় শহীদ মিনারে শ্রদ্ধা জানাচ্ছেন তৎকালীন আইজিপি বেনজীর আহমেদ।",
+          "body": [
+                "মহান শহীদ দিবস ও আন্তর্জাতিক মাতৃভাষা দিবসে ২০২১ সালের ২১ ফেব্রুয়ারি ঢাকার কেন্দ্রীয় শহীদ মিনারে পুষ্পস্তবক অর্পণ করেন তৎকালীন পুলিশ মহাপরিদর্শক বেনজীর আহমেদ।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "phq_9",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_9.jpg",
+          "desc": "পুলিশ সপ্তাহ ২০২৬-এর কল্যাণ সভা",
+          "ratio": "1.527",
+          "headline": "কল্যাণ সভা ২০২৬",
+          "overlay": "প্রধানমন্ত্রীকে চিত্রকর্ম উপহার দিচ্ছেন আইজিপি",
+          "chips": [
+                "২০২৬",
+                "পুলিশ সপ্তাহ"
+          ],
+          "lead": "পুলিশ সপ্তাহের বিশেষ কল্যাণ সভায় প্রধানমন্ত্রীকে চিত্রকর্ম উপহার দিচ্ছেন আইজিপি।",
+          "body": [
+                "২০২৬ সালের ১০ মে পুলিশ সপ্তাহ উপলক্ষে আয়োজিত বিশেষ কল্যাণ সভায় প্রধানমন্ত্রী তারেক রহমানকে চিত্রকর্ম উপহার দেন পুলিশ মহাপরিদর্শক মো. আলী হোসেন ফকির।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "phq_10",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_10.jpg",
+          "desc": "পুলিশ সপ্তাহে প্রধানমন্ত্রীকে ফুলেল শুভেচ্ছা, ২০২৪",
+          "ratio": "1.257",
+          "headline": "ফুলেল শুভেচ্ছা",
+          "overlay": "প্রধানমন্ত্রীকে ফুল দিয়ে শুভেচ্ছা জানাচ্ছেন আইজিপি",
+          "chips": [
+                "২০২৪",
+                "পুলিশ সপ্তাহ"
+          ],
+          "lead": "পুলিশ সপ্তাহ উপলক্ষে প্রধানমন্ত্রীকে ফুলেল শুভেচ্ছা জানাচ্ছেন তৎকালীন আইজিপি।",
+          "body": [
+                "২০২৪ সালের ২৯ ফেব্রুয়ারি পুলিশ সপ্তাহ উপলক্ষে প্রধানমন্ত্রী শেখ হাসিনাকে ফুল দিয়ে শুভেচ্ছা জানান তৎকালীন পুলিশ মহাপরিদর্শক চৌধুরী আবদুল্লাহ আল-মামুন।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "phq_11",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_11.jpg",
+          "desc": "আইজিপিকে র‌্যাংক ব্যাজ পরানো, ২০১৮",
+          "ratio": "1.342",
+          "headline": "র‌্যাংক ব্যাজ পরানো",
+          "overlay": "গণভবনে আইজিপির র‌্যাংক ব্যাজ",
+          "chips": [
+                "২০১৮",
+                "আইজিপি"
+          ],
+          "lead": "গণভবনে নবনিযুক্ত আইজিপিকে র‌্যাংক ব্যাজ পরিয়ে দেওয়া হচ্ছে।",
+          "body": [
+                "২০১৮ সালের ৩১ জানুয়ারি ঢাকার গণভবনে নবনিযুক্ত পুলিশ মহাপরিদর্শক ড. মোহাম্মদ জাবেদ পাটোয়ারীকে র‌্যাংক ব্যাজ পরিয়ে দেন প্রধানমন্ত্রী শেখ হাসিনা।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "phq_12",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_12.jpg",
+          "desc": "পুলিশ সপ্তাহের কুচকাওয়াজ পরিদর্শন, ১৯৭৫",
+          "ratio": "1.707",
+          "headline": "ঐতিহাসিক কুচকাওয়াজ",
+          "overlay": "১৯৭৫ সালে পুলিশ সপ্তাহের প্যারেড",
+          "chips": [
+                "১৯৭৫",
+                "ইতিহাস"
+          ],
+          "lead": "১৯৭৫ সালে রাজারবাগে পুলিশ সপ্তাহের কুচকাওয়াজ পরিদর্শনের ঐতিহাসিক ছবি।",
+          "body": [
+                "১৯৭৫ সালের জুলাইয়ে রাজারবাগ পুলিশ লাইন্সে পুলিশ সপ্তাহ উদ্বোধনী কুচকাওয়াজ পরিদর্শন করেন বঙ্গবন্ধু শেখ মুজিবুর রহমান।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "phq_13",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_13.jpg",
+          "desc": "পুলিশ সদস্যদের পদক প্রদান, ২০১৬",
+          "ratio": "1.270",
+          "headline": "পদক প্রদান",
+          "overlay": "পুলিশ সপ্তাহে কৃতী সদস্যদের পদক",
+          "chips": [
+                "২০১৬",
+                "পদক"
+          ],
+          "lead": "পুলিশ সপ্তাহের বার্ষিক কুচকাওয়াজে পুলিশ সদস্যকে পদক পরিয়ে দেওয়া হচ্ছে।",
+          "body": [
+                "২০১৬ সালের ২৬ জানুয়ারি রাজারবাগ পুলিশ লাইন্সে পুলিশ সপ্তাহের বার্ষিক কুচকাওয়াজে কৃতী পুলিশ সদস্যদের পদক দেন প্রধানমন্ত্রী শেখ হাসিনা।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "phq_14",
+          "category": "PHQ",
+          "badge": "পুলিশ হেডকোয়ার্টার্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_phq_14.jpg",
+          "desc": "জাতিসংঘ পুলিশ প্রধানের সঙ্গে আইজিপির সাক্ষাৎ, ২০২২",
+          "ratio": "1.356",
+          "headline": "জাতিসংঘে সাক্ষাৎ",
+          "overlay": "নিউইয়র্কে জাতিসংঘ পুলিশ প্রধানের সঙ্গে বৈঠক",
+          "chips": [
+                "২০২২",
+                "জাতিসংঘ"
+          ],
+          "lead": "নিউইয়র্কে জাতিসংঘ সদর দপ্তরে পুলিশ প্রধানের সঙ্গে বৈঠকে তৎকালীন আইজিপি।",
+          "body": [
+                "২০২২ সালের ২ সেপ্টেম্বর নিউইয়র্কে জাতিসংঘ সদর দপ্তরে জাতিসংঘ পুলিশ প্রধান লুইস কারিলহোর সঙ্গে সাক্ষাৎ করেন তৎকালীন পুলিশ মহাপরিদর্শক ড. বেনজীর আহমেদ।",
+                "জাতিসংঘ শান্তিরক্ষা মিশনে বাংলাদেশ পুলিশের সদস্য পাঠানোর সমন্বয় পুলিশ হেডকোয়ার্টার্স থেকে করা হয়।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "srb_5",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_5.jpg",
+          "desc": "RAB ডগ স্কোয়াডের ভ্যান",
+          "ratio": "1.499",
+          "headline": "ডগ স্কোয়াডের যান",
+          "overlay": "RAB আমলের ডগ স্কোয়াড ভ্যান",
+          "chips": [
+                "RAB আমল",
+                "ডগ স্কোয়াড"
+          ],
+          "lead": "সড়কে RAB লেখা ডগ স্কোয়াডের সাদা ভ্যান।",
+          "body": [
+                "ছবিটি RAB (র‌্যাপিড অ্যাকশন ব্যাটালিয়ন) আমলের। প্রশিক্ষিত কুকুর ও তাদের হ্যান্ডলারদের বহনে ডগ স্কোয়াডের আলাদা যান ব্যবহার হতো। ২০২৬ সালে RAB বিলুপ্ত করে বাংলাদেশ পুলিশের অধীনে SRB গঠন করা হয়।"
+          ],
+          "quote": "ছবি: Shadman Samee from Dhaka, Bangladesh, Wikimedia Commons (CC BY-SA 2.0)"
+    },
+    {
+          "id": "srb_6",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_6.jpg",
+          "desc": "RAB সদর দপ্তরের পিকআপ",
+          "ratio": "1.382",
+          "headline": "সদর দপ্তরের যান",
+          "overlay": "RAB-HQ লেখা পিকআপ",
+          "chips": [
+                "RAB আমল",
+                "যান"
+          ],
+          "lead": "ঢাকার সড়কে RAB-HQ লেখা কালো পিকআপ।",
+          "body": [
+                "ছবিটি RAB আমলের, ২০১৬ সালের দিকে ঢাকা সেনানিবাস এলাকায় তোলা। ২০২৬ সালে RAB-এর সদস্য ও সম্পদ নতুন বাহিনী SRB-তে হস্তান্তরিত হয়।"
+          ],
+          "quote": "ছবি: Shadman Samee from Dhaka, Bangladesh, Wikimedia Commons (CC BY-SA 2.0)"
+    },
+    {
+          "id": "srb_7",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_7.jpg",
+          "desc": "RAB-১-এর টহল পিকআপ",
+          "ratio": "1.500",
+          "headline": "টহল পিকআপ",
+          "overlay": "RAB-১ লেখা পিকআপে সদস্যরা",
+          "chips": [
+                "RAB আমল",
+                "টহল"
+          ],
+          "lead": "সড়কে RAB-১ লেখা টহল পিকআপে সদস্যরা।",
+          "body": [
+                "ছবিটি RAB আমলের, ২০১৭ সালে বিমানবন্দর সড়কে তোলা। ব্যাটালিয়নভিত্তিক ইউনিটের মাধ্যমে সারা দেশে কাজ করত RAB; ২০২৬ সালে এর জায়গায় SRB গঠিত হয়।"
+          ],
+          "quote": "ছবি: Shadman Samee from Dhaka, Bangladesh, Wikimedia Commons (CC BY-SA 2.0)"
+    },
+    {
+          "id": "srb_8",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_8.jpg",
+          "desc": "RAB-এর বেল ৪০৭ হেলিকপ্টার",
+          "ratio": "1.333",
+          "headline": "হেলিকপ্টার",
+          "overlay": "আকাশে বেল ৪০৭ হেলিকপ্টার",
+          "chips": [
+                "RAB আমল",
+                "হেলিকপ্টার"
+          ],
+          "lead": "নীল আকাশে উড়ছে বাংলাদেশ পুলিশের বেল ৪০৭ হেলিকপ্টার।",
+          "body": [
+                "RAB আমলে ব্যবহৃত বেল ৪০৭জিএক্স হেলিকপ্টার। আকাশ থেকে নজরদারি ও দ্রুত সাড়া দেওয়ার কাজে হেলিকপ্টার ব্যবহার হতো।"
+          ],
+          "quote": "ছবি: Md Shaifuzzaman Ayon, Wikimedia Commons (CC BY-SA 4.0)"
+    },
+    {
+          "id": "srb_9",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_9.jpg",
+          "desc": "RAB-৩ সদর দপ্তর ভবন",
+          "ratio": "0.667",
+          "headline": "RAB-৩ সদর দপ্তর",
+          "overlay": "RAB আমলের ব্যাটালিয়ন সদর দপ্তর",
+          "chips": [
+                "RAB আমল",
+                "সদর দপ্তর"
+          ],
+          "lead": "RAB-৩-এর সদর দপ্তর ভবনের সামনের দৃশ্য।",
+          "body": [
+                "ছবিটি RAB আমলের RAB-৩ ব্যাটালিয়ন সদর দপ্তরের। ২০২৬ সালে RAB বিলুপ্ত হয়ে বাংলাদেশ পুলিশের অধীনে SRB গঠিত হয়।"
+          ],
+          "quote": "ছবি: Wasiul Bahar, Wikimedia Commons (CC BY-SA 4.0)"
+    },
+    {
+          "id": "srb_10",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_10.jpg",
+          "desc": "শহীদ মিনারে RAB-এর যান, ২০২৩",
+          "ratio": "0.667",
+          "headline": "একুশে ফেব্রুয়ারির ডিউটি",
+          "overlay": "শহীদ মিনার এলাকায় RAB-এর যান",
+          "chips": [
+                "RAB আমল",
+                "২০২৩"
+          ],
+          "lead": "২০২৩ সালের ২১ ফেব্রুয়ারি শহীদ মিনার এলাকায় RAB-এর যান।",
+          "body": [
+                "ছবিটি RAB আমলের। একুশে ফেব্রুয়ারিসহ জাতীয় দিবসে শহীদ মিনার এলাকায় নিরাপত্তা ডিউটিতে থাকত বিভিন্ন বাহিনী।"
+          ],
+          "quote": "ছবি: Wasiul Bahar, Wikimedia Commons (CC BY-SA 4.0)"
+    },
+    {
+          "id": "srb_11",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_11.jpg",
+          "desc": "যানের পাশে RAB সদস্যরা",
+          "ratio": "1.111",
+          "headline": "সদস্যদের প্রস্তুতি",
+          "overlay": "RAB-৩ যানের পাশে কালো পোশাকের সদস্যরা",
+          "chips": [
+                "RAB আমল"
+          ],
+          "lead": "RAB-৩ লেখা যানের পাশে দাঁড়িয়ে আছেন কালো পোশাকের সদস্যরা।",
+          "body": [
+                "ছবিটি RAB আমলের। কালো পোশাক ছিল RAB সদস্যদের পরিচিত পোশাক; ২০২৬ সালে বাহিনীটি SRB নামে পুনর্গঠিত হয়।"
+          ],
+          "quote": "ছবি: Nahid Sultan, Wikimedia Commons (CC BY-SA 4.0)"
+    },
+    {
+          "id": "srb_12",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_12.jpg",
+          "desc": "সারিবদ্ধ RAB সদস্যরা",
+          "ratio": "1.250",
+          "headline": "সদস্যদের সারি",
+          "overlay": "কালো পোশাকে সারিবদ্ধ সদস্যরা",
+          "chips": [
+                "RAB আমল"
+          ],
+          "lead": "খোলা জায়গায় সারিবদ্ধভাবে দাঁড়িয়ে আছেন RAB সদস্যরা।",
+          "body": [
+                "ছবিটি RAB আমলের। সংগঠিত অপরাধ, সন্ত্রাসবাদ ও মাদক পাচারের বিরুদ্ধে অভিযান ছিল RAB-এর প্রধান কাজ।"
+          ],
+          "quote": "ছবি: Nahid Sultan, Wikimedia Commons (CC BY-SA 4.0)"
+    },
+    {
+          "id": "srb_13",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_13.jpg",
+          "desc": "RAB সদর দপ্তরে প্রতিষ্ঠাবার্ষিকীর দলগত ছবি, ২০২৫",
+          "ratio": "2.126",
+          "headline": "প্রতিষ্ঠাবার্ষিকী ২০২৫",
+          "overlay": "RAB সদর দপ্তরে দলগত ছবি",
+          "chips": [
+                "RAB আমল",
+                "২০২৫"
+          ],
+          "lead": "RAB সদর দপ্তরে প্রতিষ্ঠাবার্ষিকীর অনুষ্ঠানে সদস্যদের দলগত ছবি।",
+          "body": [
+                "২০২৫ সালের ২১ মে ঢাকায় RAB সদর দপ্তরে প্রতিষ্ঠাবার্ষিকীর অনুষ্ঠানে সদস্যদের সঙ্গে ছবি তোলেন স্বরাষ্ট্র উপদেষ্টা লেফটেন্যান্ট জেনারেল (অব.) মো. জাহাঙ্গীর আলম চৌধুরী। এটি RAB আমলের ছবি; ২০২৬ সালে বাহিনীটি SRB নামে পুনর্গঠিত হয়।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "srb_14",
+          "category": "SRB",
+          "badge": "স্পেশাল রেসপন্স ব্যাটালিয়ন",
+          "tag": "ঢাকা",
+          "src": "images/gallery_srb_14.jpg",
+          "desc": "RAB-৯ সদর দপ্তর কমপ্লেক্স উদ্বোধন, ২০১৭",
+          "ratio": "2.520",
+          "headline": "RAB-৯ কমপ্লেক্স উদ্বোধন",
+          "overlay": "২০১৭ সালে RAB-৯ সদর দপ্তর উদ্বোধন",
+          "chips": [
+                "RAB আমল",
+                "২০১৭"
+          ],
+          "lead": "RAB-৯ ব্যাটালিয়নের সদর দপ্তর কমপ্লেক্স উদ্বোধন অনুষ্ঠান।",
+          "body": [
+                "২০১৭ সালের ২৬ এপ্রিল ঢাকায় RAB-৯ ব্যাটালিয়নের সদর দপ্তর কমপ্লেক্স উদ্বোধন করেন প্রধানমন্ত্রী শেখ হাসিনা। ছবিটি RAB আমলের।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "rajarbag_5",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_5.jpg",
+          "desc": "রাতে আলোকসজ্জায় রাজারবাগ পুলিশ লাইন্স",
+          "ratio": "1.328",
+          "headline": "রাতের রাজারবাগ",
+          "overlay": "আলোকসজ্জায় পুলিশ লাইন্সের ফটক",
+          "chips": [
+                "রাত",
+                "ফটক"
+          ],
+          "lead": "রাতে রঙিন আলোয় সাজানো রাজারবাগ পুলিশ লাইন্সের ফটক।",
+          "body": [
+                "ঢাকার প্রাণকেন্দ্রে অবস্থিত রাজারবাগ পুলিশ লাইন্স রিজার্ভ ফোর্স, বিশেষ ডিউটি ও পুলিশ সপ্তাহের কুচকাওয়াজের প্রধান কেন্দ্র।"
+          ],
+          "quote": "ছবি: Wasiul Bahar, Wikimedia Commons (CC BY-SA 4.0)"
+    },
+    {
+          "id": "rajarbag_6",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_6.jpg",
+          "desc": "শহীদ পুলিশ স্মৃতিস্তম্ভে শ্রদ্ধা, ২০২৪",
+          "ratio": "1.410",
+          "headline": "শহীদদের প্রতি শ্রদ্ধা",
+          "overlay": "স্মৃতিস্তম্ভে পুষ্পস্তবক অর্পণ",
+          "chips": [
+                "২০২৪",
+                "স্মৃতিস্তম্ভ"
+          ],
+          "lead": "রাজারবাগের স্মৃতিস্তম্ভে বড় পুষ্পস্তবক নিয়ে দাঁড়িয়ে আছেন পুলিশ সদস্যরা।",
+          "body": [
+                "২০২৪ সালের ১৯ আগস্ট রাজারবাগ পুলিশ লাইন্সের স্মৃতিস্তম্ভে মুক্তিযুদ্ধে শহীদ পুলিশ সদস্যদের প্রতি শ্রদ্ধা জানান স্বরাষ্ট্র উপদেষ্টা লেফটেন্যান্ট জেনারেল মো. জাহাঙ্গীর আলম চৌধুরী (অব.)।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "rajarbag_7",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_7.jpg",
+          "desc": "পুলিশ সপ্তাহ ২০২৬-এর বার্ষিক কুচকাওয়াজ",
+          "ratio": "1.502",
+          "headline": "কুচকাওয়াজ ২০২৬",
+          "overlay": "রাজারবাগ মাঠে বার্ষিক প্যারেড পরিদর্শন",
+          "chips": [
+                "২০২৬",
+                "পুলিশ সপ্তাহ"
+          ],
+          "lead": "রাজারবাগ পুলিশ লাইন্স মাঠে পুলিশ সপ্তাহ ২০২৬-এর বার্ষিক কুচকাওয়াজ।",
+          "body": [
+                "২০২৬ সালের ১০ মে রাজারবাগ পুলিশ লাইন্স মাঠে পুলিশ সপ্তাহের বার্ষিক কুচকাওয়াজ পরিদর্শন করেন প্রধানমন্ত্রী তারেক রহমান।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "rajarbag_8",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_8.jpg",
+          "desc": "বাংলাদেশ পুলিশ অডিটোরিয়ামে কল্যাণ সভা, ২০২৬",
+          "ratio": "1.488",
+          "headline": "পুলিশ অডিটোরিয়াম",
+          "overlay": "কল্যাণ সভায় সম্মাননা স্মারক প্রদান",
+          "chips": [
+                "২০২৬",
+                "অডিটোরিয়াম"
+          ],
+          "lead": "রাজারবাগে বাংলাদেশ পুলিশ অডিটোরিয়ামে বিশেষ কল্যাণ সভা।",
+          "body": [
+                "২০২৬ সালের ১০ মে রাজারবাগের বাংলাদেশ পুলিশ অডিটোরিয়ামে পুলিশ সপ্তাহের বিশেষ কল্যাণ সভায় প্রধানমন্ত্রী তারেক রহমানকে সম্মাননা স্মারক দেন আইজিপি মো. আলী হোসেন ফকির।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "rajarbag_9",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_9.jpg",
+          "desc": "পুলিশ সপ্তাহ ২০২৪-এর উদ্বোধনী কুচকাওয়াজ",
+          "ratio": "2.591",
+          "headline": "কুচকাওয়াজ ২০২৪",
+          "overlay": "পতাকাসহ কুচকাওয়াজের সারি",
+          "chips": [
+                "২০২৪",
+                "পুলিশ সপ্তাহ"
+          ],
+          "lead": "রাজারবাগে পুলিশ সপ্তাহ ২০২৪-এর উদ্বোধনী কুচকাওয়াজে পতাকাবাহী দল।",
+          "body": [
+                "২০২৪ সালের ২৭ ফেব্রুয়ারি রাজারবাগ পুলিশ লাইন্সে পুলিশ সপ্তাহ ২০২৪-এর উদ্বোধনী কুচকাওয়াজে সালাম গ্রহণ করেন প্রধানমন্ত্রী শেখ হাসিনা।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "rajarbag_10",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_10.jpg",
+          "desc": "পুলিশ সপ্তাহ ২০২০-এর কুচকাওয়াজ",
+          "ratio": "2.494",
+          "headline": "কুচকাওয়াজ ২০২০",
+          "overlay": "রাজারবাগ মাঠে প্যারেডের সারি",
+          "chips": [
+                "২০২০",
+                "পুলিশ সপ্তাহ"
+          ],
+          "lead": "রাজারবাগ মাঠে পুলিশ সপ্তাহ ২০২০-এর কুচকাওয়াজ।",
+          "body": [
+                "২০২০ সালের ৫ জানুয়ারি রাজারবাগ পুলিশ লাইন্সে পুলিশ সপ্তাহ ২০২০-এর কুচকাওয়াজে সালাম গ্রহণ করেন প্রধানমন্ত্রী শেখ হাসিনা।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "rajarbag_11",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_11.jpg",
+          "desc": "পুলিশ সপ্তাহ ২০২৩-এর কুচকাওয়াজ পরিদর্শন",
+          "ratio": "1.808",
+          "headline": "কুচকাওয়াজ ২০২৩",
+          "overlay": "খোলা যানে প্যারেড পরিদর্শন",
+          "chips": [
+                "২০২৩",
+                "পুলিশ সপ্তাহ"
+          ],
+          "lead": "রাজারবাগ মাঠে খোলা যানে পুলিশ সপ্তাহ ২০২৩-এর কুচকাওয়াজ পরিদর্শন।",
+          "body": [
+                "২০২৩ সালের ৩ জানুয়ারি রাজারবাগ পুলিশ লাইন্সে পুলিশ সপ্তাহ ২০২৩-এর উদ্বোধনী কুচকাওয়াজ পরিদর্শন করেন প্রধানমন্ত্রী শেখ হাসিনা।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "rajarbag_12",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_12.jpg",
+          "desc": "পুলিশ সপ্তাহ ২০১৯-এর বার্ষিক কুচকাওয়াজ",
+          "ratio": "1.333",
+          "headline": "কুচকাওয়াজ ২০১৯",
+          "overlay": "বার্ষিক প্যারেড পরিদর্শন",
+          "chips": [
+                "২০১৯",
+                "পুলিশ সপ্তাহ"
+          ],
+          "lead": "রাজারবাগ মাঠে পুলিশ সপ্তাহ ২০১৯-এর বার্ষিক কুচকাওয়াজ পরিদর্শন।",
+          "body": [
+                "২০১৯ সালের ৪ ফেব্রুয়ারি রাজারবাগ পুলিশ লাইন্স মাঠে পুলিশ সপ্তাহের বার্ষিক কুচকাওয়াজ পরিদর্শন করেন প্রধানমন্ত্রী শেখ হাসিনা।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "rajarbag_13",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_13.jpg",
+          "desc": "‘রাজারবাগ-৭১’ ভাস্কর্য উদ্বোধন, ২০১৭",
+          "ratio": "1.203",
+          "headline": "রাজারবাগ-৭১ ভাস্কর্য",
+          "overlay": "মুক্তিযুদ্ধের স্মরণে ভাস্কর্য",
+          "chips": [
+                "২০১৭",
+                "মুক্তিযুদ্ধ"
+          ],
+          "lead": "রাজারবাগ পুলিশ লাইন্সে ‘রাজারবাগ-৭১’ ভাস্কর্য উদ্বোধন অনুষ্ঠান।",
+          "body": [
+                "২০১৭ সালের ২৩ জানুয়ারি রাজারবাগ পুলিশ লাইন্সে বঙ্গবন্ধু ও ১৯৭১ সালের বীর শহীদদের স্মরণে নির্মিত ‘রাজারবাগ-৭১’ ভাস্কর্য উদ্বোধন করেন প্রধানমন্ত্রী শেখ হাসিনা।",
+                "১৯৭১ সালের ২৫ মার্চ কালরাতে রাজারবাগের বাঙালি পুলিশ সদস্যরাই দেশের প্রথম সশস্ত্র প্রতিরোধ গড়ে তুলেছিলেন।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "rajarbag_14",
+          "category": "RAJARBAG",
+          "badge": "রাজারবাগ পুলিশ লাইন্স",
+          "tag": "ঢাকা",
+          "src": "images/gallery_rajarbag_14.jpg",
+          "desc": "রাজারবাগ পুলিশ হাসপাতালে টিকাদান, ২০২১",
+          "ratio": "2.083",
+          "headline": "পুলিশ হাসপাতালে টিকাদান",
+          "overlay": "করোনা টিকার দ্বিতীয় ডোজ কর্মসূচি",
+          "chips": [
+                "২০২১",
+                "হাসপাতাল"
+          ],
+          "lead": "রাজারবাগ পুলিশ হাসপাতালে করোনা টিকা নিতে আসা মানুষের সারি।",
+          "body": [
+                "২০২১ সালের ৭ সেপ্টেম্বর রাজারবাগ পুলিশ হাসপাতালে করোনা টিকার দ্বিতীয় ডোজের গণটিকাদান কর্মসূচি চলে। রাজারবাগেই রয়েছে কেন্দ্রীয় পুলিশ হাসপাতাল।"
+          ],
+          "quote": "ছবি: প্রেস ইনফরমেশন ডিপার্টমেন্ট (PID), Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "apbn_5",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "উত্তরা, ঢাকা",
+          "src": "images/gallery_apbn_5.jpg",
+          "desc": "এপিবিএনের বাহু-প্রতীক",
+          "ratio": "1.000",
+          "headline": "এপিবিএনের প্রতীক",
+          "overlay": "অপরাজেয়",
+          "chips": [
+                "এপিবিএনের প্রতীক"
+          ],
+          "lead": "ক্রস করা রাইফেল ও “অপরাজেয়” লেখাসহ আর্মড পুলিশ ব্যাটালিয়নের বাহু-প্রতীক।",
+          "body": [
+                "“অপরাজেয়” আর্মড পুলিশ ব্যাটালিয়নের (এপিবিএন) মূলমন্ত্র। ১৯৭৫ সালে যাত্রা শুরু করা এই বিশেষায়িত সশস্ত্র ইউনিট অভ্যন্তরীণ নিরাপত্তা ও গুরুত্বপূর্ণ স্থাপনা রক্ষায় কাজ করে।"
+          ],
+          "quote": "ছবি: Wikimedia Commons (CC0)"
+    },
+    {
+          "id": "apbn_6",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "বিমানবন্দর, ঢাকা",
+          "src": "images/gallery_apbn_6.jpg",
+          "desc": "টার্মিনালে কেনাইন দলের তল্লাশি",
+          "ratio": "1.501",
+          "headline": "কেনাইন (ডগ স্কোয়াড)",
+          "overlay": "বিমানবন্দরে কুকুরসহ তল্লাশি",
+          "chips": [
+                "কেনাইন",
+                "বিমানবন্দর"
+          ],
+          "lead": "হযরত শাহজালাল আন্তর্জাতিক বিমানবন্দরের টার্মিনাল-২ আগমন এলাকায় প্রশিক্ষিত কুকুরসহ কেনাইন সদস্যরা।",
+          "body": [
+                "এয়ারপোর্ট (১৩) আর্মড পুলিশ ব্যাটালিয়ন ২০১৭ সাল থেকে কেনাইন ইউনিট (ডগ স্কোয়াড) পরিচালনা করছে। প্রশিক্ষিত কুকুর বিস্ফোরক, মাদক ও মুদ্রা শনাক্তে সহায়তা করে।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "apbn_7",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "বিমানবন্দর, ঢাকা",
+          "src": "images/gallery_apbn_7.jpg",
+          "desc": "কেনাইন কুকুরের প্রশিক্ষণ",
+          "ratio": "1.501",
+          "headline": "কেনাইন প্রশিক্ষণ",
+          "overlay": "প্রশিক্ষণ মাঠে ডগ স্কোয়াড",
+          "chips": [
+                "কেনাইন প্রশিক্ষণ"
+          ],
+          "lead": "প্রশিক্ষণ মাঠে হ্যান্ডলারের নির্দেশে লাফ দিচ্ছে কেনাইন ইউনিটের কালো কুকুর।",
+          "body": [
+                "কেনাইন কুকুরদের নিয়মিত প্রশিক্ষণ দেওয়া হয়, যাতে তারা বিমানবন্দরে তল্লাশি ও নিরাপত্তা কাজে দক্ষভাবে অংশ নিতে পারে।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "apbn_8",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "বিমানবন্দর, ঢাকা",
+          "src": "images/gallery_apbn_8.jpg",
+          "desc": "ফায়ারিং রেঞ্জে অস্ত্র প্রশিক্ষণ",
+          "ratio": "1.501",
+          "headline": "ফায়ারিং প্রশিক্ষণ",
+          "overlay": "লক্ষ্যভেদের অনুশীলন",
+          "chips": [
+                "ফায়ারিং প্রশিক্ষণ"
+          ],
+          "lead": "ফায়ারিং রেঞ্জে সারিবদ্ধভাবে অস্ত্র চালনার অনুশীলন করছেন এপিবিএন সদস্যরা।",
+          "body": [
+                "বিমানবন্দরের জরুরি পরিস্থিতি মোকাবিলায় বিশেষভাবে প্রশিক্ষিত ক্রাইসিস রেসপন্স টিমের (সিআরটি) সদস্যদের নিয়মিত অস্ত্র প্রশিক্ষণ দেওয়া হয়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "apbn_9",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "বিমানবন্দর, ঢাকা",
+          "src": "images/gallery_apbn_9.jpg",
+          "desc": "নারী সিআরটি সদস্যদের কৌশলগত অবস্থান",
+          "ratio": "1.499",
+          "headline": "নারী সিআরটি",
+          "overlay": "নারী সদস্যদের বিশেষ দল",
+          "chips": [
+                "নারী সিআরটি"
+          ],
+          "lead": "ঢাল ও অস্ত্রসহ কৌশলগত সারিতে দাঁড়িয়ে নারী সিআরটি সদস্যরা।",
+          "body": [
+                "এয়ারপোর্ট আর্মড পুলিশ ব্যাটালিয়নে নারী সদস্যদের নিয়ে গঠিত সিআরটি দল বিমানবন্দরের নিরাপত্তায় দায়িত্ব পালন করে।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "apbn_10",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "বিমানবন্দর, ঢাকা",
+          "src": "images/gallery_apbn_10.jpg",
+          "desc": "যানসহ সিআরটি দলের মোতায়েন",
+          "ratio": "1.544",
+          "headline": "সিআরটি মোতায়েন",
+          "overlay": "দ্রুত সাড়া দেওয়ার প্রস্তুতি",
+          "chips": [
+                "সিআরটি"
+          ],
+          "lead": "পুলিশ যানের চারপাশে অবস্থান নিয়ে সিআরটি সদস্যদের মোতায়েন অনুশীলন।",
+          "body": [
+                "২০১৪ সালে গঠিত ক্রাইসিস রেসপন্স টিম (সিআরটি) বিমানবন্দরে যেকোনো জরুরি পরিস্থিতি মোকাবিলায় বিশেষভাবে প্রশিক্ষিত।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "apbn_11",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "বিমানবন্দর, ঢাকা",
+          "src": "images/gallery_apbn_11.jpg",
+          "desc": "ঢালসহ সিআরটির কৌশলগত সারি",
+          "ratio": "1.498",
+          "headline": "কৌশলগত সারি",
+          "overlay": "ঢালের আড়ালে অগ্রসর",
+          "chips": [
+                "সিআরটি প্রশিক্ষণ"
+          ],
+          "lead": "ঢালের আড়ালে সারিবদ্ধভাবে অগ্রসর হচ্ছেন সিআরটি সদস্যরা।",
+          "body": [
+                "সিআরটি সদস্যরা দলগত কৌশল ও সমন্বিত অভিযানের নিয়মিত প্রশিক্ষণ নেন।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "apbn_12",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "বিমানবন্দর, ঢাকা",
+          "src": "images/gallery_apbn_12.jpg",
+          "desc": "টার্মিনাল-২ এর সামনে সশস্ত্র পাহারা",
+          "ratio": "1.498",
+          "headline": "টার্মিনাল পাহারা",
+          "overlay": "বিমানবন্দরের প্রবেশপথে পাহারা",
+          "chips": [
+                "টার্মিনাল পাহারা"
+          ],
+          "lead": "হযরত শাহজালাল আন্তর্জাতিক বিমানবন্দরের টার্মিনাল-২ এর সামনে সশস্ত্র অবস্থানে এয়ারপোর্ট আর্মড পুলিশ সদস্যরা।",
+          "body": [
+                "২০১০ সাল থেকে এয়ারপোর্ট আর্মড পুলিশ হযরত শাহজালাল আন্তর্জাতিক বিমানবন্দরের নিরাপত্তায় দায়িত্ব পালন করছে; ২০১৮ সাল থেকে এটি ১৩ আর্মড পুলিশ ব্যাটালিয়ন হিসেবে কাজ করছে।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "apbn_13",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "বিমানবন্দর, ঢাকা",
+          "src": "images/gallery_apbn_13.jpg",
+          "desc": "যাত্রীদের নিরাপত্তা তল্লাশি",
+          "ratio": "1.498",
+          "headline": "নিরাপত্তা তল্লাশি",
+          "overlay": "যাত্রী যাচাইয়ে সতর্কতা",
+          "chips": [
+                "নিরাপত্তা তল্লাশি"
+          ],
+          "lead": "বিমানবন্দর এলাকায় যাত্রীদের কাগজপত্র ও নিরাপত্তা যাচাই করছেন সদস্যরা।",
+          "body": [
+                "চোরাচালান ও মাদক পাচার প্রতিরোধে বিমানবন্দরে নিয়মিত তল্লাশি ও যাচাই কার্যক্রম চালায় এয়ারপোর্ট আর্মড পুলিশ।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "apbn_14",
+          "category": "APBn",
+          "badge": "আর্মড পুলিশ ব্যাটালিয়ন",
+          "tag": "বিমানবন্দর, ঢাকা",
+          "src": "images/gallery_apbn_14.jpg",
+          "desc": "মেটাল ডিটেক্টর দিয়ে এলাকা তল্লাশি",
+          "ratio": "1.499",
+          "headline": "এলাকা তল্লাশি",
+          "overlay": "মেটাল ডিটেক্টরে সুইপ",
+          "chips": [
+                "এলাকা তল্লাশি"
+          ],
+          "lead": "বিমানবন্দর এলাকার ঘাসে মেটাল ডিটেক্টর দিয়ে তল্লাশি চালাচ্ছেন সদস্যরা।",
+          "body": [
+                "গুরুত্বপূর্ণ এলাকায় বিস্ফোরক বা সন্দেহজনক বস্তু শনাক্তে মেটাল ডিটেক্টর দিয়ে নিয়মিত সুইপ করা হয়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "river_5",
+          "category": "River Police",
+          "badge": "নৌ পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_river_5.jpg",
+          "desc": "নদীতে নৌ পুলিশের টহল নৌকার বহর",
+          "ratio": "1.499",
+          "headline": "নৌপথে টহল",
+          "overlay": "নদীপথে নিরাপত্তা ডিউটি",
+          "chips": [
+                "নৌপথে টহল"
+          ],
+          "lead": "প্রশস্ত নদীতে সারিবদ্ধভাবে চলছে নৌ পুলিশের টহল নৌকার বহর।",
+          "body": [
+                "নৌ পুলিশ দেশের অভ্যন্তরীণ নদীপথে টহল দিয়ে যাত্রী, পণ্য ও নৌযানের নিরাপত্তা নিশ্চিত করে। সারা দেশে ১১টি অঞ্চলের অধীনে শতাধিক ফাঁড়ি থেকে এই কার্যক্রম চলে।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "river_6",
+          "category": "River Police",
+          "badge": "নৌ পুলিশ",
+          "tag": "সদরঘাট, ঢাকা",
+          "src": "images/gallery_river_6.jpg",
+          "desc": "ঈদে সদরঘাট লঞ্চঘাট পরিদর্শন",
+          "ratio": "1.501",
+          "headline": "ঈদে লঞ্চঘাট পরিদর্শন",
+          "overlay": "যাত্রীদের নিরাপদ ঈদযাত্রা",
+          "chips": [
+                "সদরঘাট",
+                "ঈদ"
+          ],
+          "lead": "ঈদ উপলক্ষ্যে সদরঘাট লঞ্চঘাট পরিদর্শন করছেন কর্মকর্তারা।",
+          "body": [
+                "ঈদের সময় নৌপথে যাত্রীচাপ বেড়ে যায়। নিরাপদ যাত্রা নিশ্চিত করতে লঞ্চঘাট ও টার্মিনালে বিশেষ দায়িত্ব পালন করে নৌ পুলিশ।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "river_7",
+          "category": "River Police",
+          "badge": "নৌ পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_river_7.jpg",
+          "desc": "বাংলাদেশ পুলিশ পদক গ্রহণ",
+          "ratio": "1.192",
+          "headline": "পুলিশ পদক",
+          "overlay": "কৃতিত্বের স্বীকৃতি",
+          "chips": [
+                "বাংলাদেশ পুলিশ পদক"
+          ],
+          "lead": "স্বরাষ্ট্রমন্ত্রীর কাছ থেকে বাংলাদেশ পুলিশ পদক (বিপিএম-সেবা) গ্রহণ করছেন নৌ পুলিশের অতিরিক্ত আইজিপি।",
+          "body": [
+                "কর্মক্ষেত্রে কৃতিত্বপূর্ণ অবদানের স্বীকৃতি হিসেবে পুলিশ সদস্যদের বাংলাদেশ পুলিশ পদক দেওয়া হয়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "river_8",
+          "category": "River Police",
+          "badge": "নৌ পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_river_8.jpg",
+          "desc": "নৌ পুলিশ সদর দপ্তরে সভা",
+          "ratio": "1.501",
+          "headline": "সদর দপ্তরের সভা",
+          "overlay": "কার্যক্রম পর্যালোচনা",
+          "chips": [
+                "সভা"
+          ],
+          "lead": "নৌ পুলিশ সদর দপ্তরের সম্মেলন কক্ষে কর্মকর্তাদের সভা।",
+          "body": [
+                "নৌ পুলিশের সদর দপ্তর ঢাকায়। এখান থেকে সারা দেশের অঞ্চল ও ফাঁড়িগুলোর কার্যক্রম সমন্বয় করা হয়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "river_9",
+          "category": "River Police",
+          "badge": "নৌ পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_river_9.jpg",
+          "desc": "মেধাবৃত্তির ক্রেস্ট প্রদান",
+          "ratio": "1.501",
+          "headline": "মেধাবৃত্তি প্রদান",
+          "overlay": "সদস্যদের সন্তানদের সম্মাননা",
+          "chips": [
+                "মেধাবৃত্তি"
+          ],
+          "lead": "নৌ পুলিশ সদস্যদের মেধাবী সন্তানদের বাংলাদেশ পুলিশের মেধাবৃত্তির ক্রেস্ট তুলে দিচ্ছেন অতিরিক্ত আইজিপি।",
+          "body": [
+                "পুলিশ সদস্যদের মেধাবী সন্তানদের উৎসাহ দিতে বাংলাদেশ পুলিশের পক্ষ থেকে মেধাবৃত্তি দেওয়া হয়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "river_10",
+          "category": "River Police",
+          "badge": "নৌ পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_river_10.jpg",
+          "desc": "বদলিজনিত বিদায় সংবর্ধনা",
+          "ratio": "1.499",
+          "headline": "বিদায় সংবর্ধনা",
+          "overlay": "সহকর্মীকে বিদায় জানানো",
+          "chips": [
+                "বিদায় সংবর্ধনা"
+          ],
+          "lead": "বদলি হওয়া সহকারী পুলিশ সুপারকে বিদায় সংবর্ধনা দিচ্ছেন নৌ পুলিশের কর্মকর্তারা।",
+          "body": [
+                "বদলিজনিত কারণে বিদায়ী কর্মকর্তাকে সংবর্ধনা দেওয়া পুলিশ বাহিনীর একটি পরিচিত রীতি।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "river_11",
+          "category": "River Police",
+          "badge": "নৌ পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_river_11.jpg",
+          "desc": "সদর দপ্তরে মতবিনিময় সভা",
+          "ratio": "2.093",
+          "headline": "মতবিনিময় সভা",
+          "overlay": "স্বরাষ্ট্র উপদেষ্টার সফর",
+          "chips": [
+                "মতবিনিময়"
+          ],
+          "lead": "নৌ পুলিশ সদর দপ্তরে কর্মকর্তাদের সঙ্গে মতবিনিময় করছেন স্বরাষ্ট্র উপদেষ্টা।",
+          "body": [
+                "২০২৫ সালের ৫ ফেব্রুয়ারি স্বরাষ্ট্র উপদেষ্টা লেফটেন্যান্ট জেনারেল (অব.) মো. জাহাঙ্গীর আলম চৌধুরী নৌ পুলিশ সদর দপ্তরে কর্মকর্তাদের সঙ্গে মতবিনিময় করেন।"
+          ],
+          "quote": "ছবি: Press Information Department, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "river_12",
+          "category": "River Police",
+          "badge": "নৌ পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_river_12.jpg",
+          "desc": "সাংবাদিকদের ব্রিফিং",
+          "ratio": "1.556",
+          "headline": "সংবাদ ব্রিফিং",
+          "overlay": "গণমাধ্যমকে তথ্য জানানো",
+          "chips": [
+                "সংবাদ ব্রিফিং"
+          ],
+          "lead": "নৌ পুলিশ সদর দপ্তরে সাংবাদিকদের ব্রিফ করছেন স্বরাষ্ট্র উপদেষ্টা, পাশে নৌ পুলিশ কর্মকর্তারা।",
+          "body": [
+                "নৌপথের নিরাপত্তা ও নৌ পুলিশের কার্যক্রম সম্পর্কে গণমাধ্যমকে জানাতে সংবাদ ব্রিফিং করা হয়।"
+          ],
+          "quote": "ছবি: Press Information Department, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "tourist_5",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "কক্সবাজার",
+          "src": "images/gallery_tourist_5.jpg",
+          "desc": "সৈকত পরিচ্ছন্নতা কর্মসূচি",
+          "ratio": "1.495",
+          "headline": "বীচ ক্লিন-আপ",
+          "overlay": "পরিচ্ছন্ন সৈকত, নিরাপদ পর্যটন",
+          "chips": [
+                "কক্সবাজার",
+                "পরিচ্ছন্নতা"
+          ],
+          "lead": "কক্সবাজার সৈকতে পরিচ্ছন্নতা কর্মসূচিতে অংশ নিচ্ছেন ট্যুরিস্ট পুলিশ সদস্য ও অংশগ্রহণকারীরা।",
+          "body": [
+                "সৈকত পরিচ্ছন্ন রাখতে বিভিন্ন সংগঠনের উদ্যোগে আয়োজিত কর্মসূচিতে ট্যুরিস্ট পুলিশ অংশ নেয় ও পর্যটকদের সচেতন করে।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "tourist_6",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "সেন্টমার্টিন",
+          "src": "images/gallery_tourist_6.jpg",
+          "desc": "জাহাজে যাত্রীদের ওঠানামায় সহায়তা",
+          "ratio": "1.329",
+          "headline": "সেন্টমার্টিনে দায়িত্ব",
+          "overlay": "দ্বীপে পর্যটকদের নিরাপত্তা",
+          "chips": [
+                "সেন্টমার্টিন"
+          ],
+          "lead": "সেন্টমার্টিনে জাহাজ থেকে যাত্রীদের ওঠানামার সময় দায়িত্ব পালন করছেন ট্যুরিস্ট পুলিশ সদস্য।",
+          "body": [
+                "প্রবালদ্বীপ সেন্টমার্টিনে পর্যটকদের নিরাপত্তা ও শৃঙ্খলায় ট্যুরিস্ট পুলিশ দায়িত্ব পালন করে।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "tourist_7",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "কক্সবাজার",
+          "src": "images/gallery_tourist_7.jpg",
+          "desc": "সৈকতে ট্যুরিস্ট পুলিশের ওয়াচ টাওয়ার",
+          "ratio": "1.135",
+          "headline": "ওয়াচ টাওয়ার",
+          "overlay": "উঁচু থেকে সৈকত পর্যবেক্ষণ",
+          "chips": [
+                "ওয়াচ টাওয়ার"
+          ],
+          "lead": "কক্সবাজার সৈকতে ট্যুরিস্ট পুলিশের ওয়াচ টাওয়ার থেকে চারপাশ পর্যবেক্ষণ করছেন সদস্য।",
+          "body": [
+                "ওয়াচ টাওয়ার থেকে সৈকতের বড় এলাকা পর্যবেক্ষণ করা যায়, ফলে বিপদে পড়া পর্যটককে দ্রুত শনাক্ত করা সহজ হয়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "tourist_8",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "কক্সবাজার",
+          "src": "images/gallery_tourist_8.jpg",
+          "desc": "লাইফগার্ড চেয়ার থেকে পর্যবেক্ষণ",
+          "ratio": "1.499",
+          "headline": "সৈকত পর্যবেক্ষণ",
+          "overlay": "সাঁতারুদের দিকে নজর",
+          "chips": [
+                "কক্সবাজার"
+          ],
+          "lead": "উঁচু চেয়ারে বসে লাইফগার্ডের সঙ্গে সৈকত পর্যবেক্ষণ করছেন ট্যুরিস্ট পুলিশ সদস্য।",
+          "body": [
+                "সৈকতে গোসল করতে নামা পর্যটকদের নিরাপত্তায় ট্যুরিস্ট পুলিশ ও লাইফগার্ড একসঙ্গে কাজ করে।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "tourist_9",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "কক্সবাজার",
+          "src": "images/gallery_tourist_9.jpg",
+          "desc": "পর্যটকদের দিকনির্দেশনা দিচ্ছেন সদস্যরা",
+          "ratio": "0.666",
+          "headline": "দিকনির্দেশনা",
+          "overlay": "পর্যটকদের পথ দেখানো",
+          "chips": [
+                "কক্সবাজার"
+          ],
+          "lead": "সৈকতে পর্যটকদের দিকনির্দেশনা দিচ্ছেন ট্যুরিস্ট পুলিশের দুই সদস্য।",
+          "body": [
+                "নিরাপত্তার পাশাপাশি পর্যটকদের তথ্য ও দিকনির্দেশনা দেওয়াও ট্যুরিস্ট পুলিশের কাজ।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "tourist_10",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "কক্সবাজার",
+          "src": "images/gallery_tourist_10.jpg",
+          "desc": "সৈকতের ডিউটি পোস্টে সদস্যরা",
+          "ratio": "1.333",
+          "headline": "ডিউটি পোস্ট",
+          "overlay": "সৈকতে স্থায়ী উপস্থিতি",
+          "chips": [
+                "ডিউটি পোস্ট"
+          ],
+          "lead": "কক্সবাজার সৈকতের ডিউটি পোস্টের সামনে ট্যুরিস্ট পুলিশের দুই সদস্য।",
+          "body": [
+                "পর্যটন এলাকায় স্থায়ী ডিউটি পোস্ট থেকে পর্যটকরা সহজে সহায়তা পেতে পারেন।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "tourist_11",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "কক্সবাজার",
+          "src": "images/gallery_tourist_11.jpg",
+          "desc": "পর্যটকদের সঙ্গে কথা বলছেন সদস্য",
+          "ratio": "1.333",
+          "headline": "পর্যটকদের সঙ্গে আলাপ",
+          "overlay": "বন্ধুসুলভ পুলিশিং",
+          "chips": [
+                "কক্সবাজার"
+          ],
+          "lead": "সৈকতে পর্যটকদের সঙ্গে কথা বলছেন ট্যুরিস্ট পুলিশ সদস্য।",
+          "body": [
+                "পর্যটকদের সমস্যা শুনে তাৎক্ষণিক সহায়তা দেওয়া ট্যুরিস্ট পুলিশের দৈনন্দিন কাজের অংশ।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "tourist_12",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "শ্রীমঙ্গল",
+          "src": "images/gallery_tourist_12.jpg",
+          "desc": "লাউয়াছড়া জাতীয় উদ্যানে ট্যুরিস্ট পুলিশ",
+          "ratio": "1.333",
+          "headline": "লাউয়াছড়ায় দায়িত্ব",
+          "overlay": "বনাঞ্চলে পর্যটক নিরাপত্তা",
+          "chips": [
+                "লাউয়াছড়া",
+                "শ্রীমঙ্গল"
+          ],
+          "lead": "শ্রীমঙ্গলের লাউয়াছড়া জাতীয় উদ্যানের প্রবেশপথে ট্যুরিস্ট পুলিশ সদস্যরা।",
+          "body": [
+                "চা-বাগান ও বনাঞ্চলের জন্য পরিচিত শ্রীমঙ্গলে পর্যটকদের নিরাপত্তায় ট্যুরিস্ট পুলিশের জোন রয়েছে।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "tourist_13",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "সিলেট",
+          "src": "images/gallery_tourist_13.jpg",
+          "desc": "সিলেটে মহান বিজয় দিবসের আয়োজন",
+          "ratio": "1.501",
+          "headline": "বিজয় দিবস, সিলেট",
+          "overlay": "জাতীয় দিবসে অংশগ্রহণ",
+          "chips": [
+                "সিলেট",
+                "বিজয় দিবস"
+          ],
+          "lead": "সিলেটে মহান বিজয় দিবসের আয়োজনে সারিবদ্ধ ট্যুরিস্ট পুলিশ সদস্যরা।",
+          "body": [
+                "জাতীয় দিবসগুলোতে ট্যুরিস্ট পুলিশের আঞ্চলিক ইউনিটগুলো শ্রদ্ধা নিবেদন ও বিভিন্ন আয়োজনে অংশ নেয়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "tourist_14",
+          "category": "Tourist Police",
+          "badge": "ট্যুরিস্ট পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_tourist_14.jpg",
+          "desc": "ট্যুরিস্ট পুলিশের পিকআপ যান",
+          "ratio": "1.501",
+          "headline": "টহল যান",
+          "overlay": "পর্যটন এলাকায় টহল",
+          "chips": [
+                "টহল যান"
+          ],
+          "lead": "ট্যুরিস্ট পুলিশের নীল রঙের পিকআপ টহল যান।",
+          "body": [
+                "পর্যটন এলাকায় দ্রুত চলাচল ও টহলের জন্য ট্যুরিস্ট পুলিশ পিকআপসহ বিভিন্ন যান ব্যবহার করে।"
+          ],
+          "quote": "ছবি: Shadman Samee, Wikimedia Commons (CC BY-SA 2.0)"
+    },
+    {
+          "id": "bpa_1",
+          "category": "BPA",
+          "badge": "বাংলাদেশ পুলিশ একাডেমি",
+          "tag": "সারদা, রাজশাহী",
+          "src": "images/gallery_bpa_1.jpg",
+          "desc": "মাঠে ঘোড়সওয়ারি প্রশিক্ষণ",
+          "ratio": "1.400",
+          "headline": "ঘোড়সওয়ারি প্রশিক্ষণ",
+          "overlay": "অশ্বারোহণে দক্ষতা",
+          "chips": [
+                "প্রশিক্ষণ"
+          ],
+          "lead": "একাডেমির মাঠে ঘোড়া ছুটিয়ে প্রশিক্ষণ নিচ্ছেন প্রশিক্ষণার্থীরা।",
+          "body": [
+                "বাংলাদেশ পুলিশ একাডেমিতে অশ্বারোহণ প্রশিক্ষণের ব্যবস্থা রয়েছে। মাঠে নিয়মিত ঘোড়সওয়ারির অনুশীলন হয়।"
+          ],
+          "quote": "ছবি: U.S. Embassy Dhaka, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "bpa_2",
+          "category": "BPA",
+          "badge": "বাংলাদেশ পুলিশ একাডেমি",
+          "tag": "সারদা, রাজশাহী",
+          "src": "images/gallery_bpa_2.jpg",
+          "desc": "শ্রেণিকক্ষে প্রশিক্ষণার্থীদের পাঠ",
+          "ratio": "1.855",
+          "headline": "শ্রেণিকক্ষে পাঠ",
+          "overlay": "তত্ত্বীয় প্রশিক্ষণ",
+          "chips": [
+                "শ্রেণিকক্ষ"
+          ],
+          "lead": "শ্রেণিকক্ষে সারিবদ্ধ বসে পাঠ নিচ্ছেন প্রশিক্ষণার্থীরা।",
+          "body": [
+                "মাঠের প্রশিক্ষণের পাশাপাশি একাডেমিতে আইন, তদন্ত ও প্রশাসন বিষয়ে শ্রেণিকক্ষে তত্ত্বীয় পাঠ দেওয়া হয়।"
+          ],
+          "quote": "ছবি: U.S. Embassy Dhaka, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "bpa_3",
+          "category": "BPA",
+          "badge": "বাংলাদেশ পুলিশ একাডেমি",
+          "tag": "সারদা, রাজশাহী",
+          "src": "images/gallery_bpa_3.jpg",
+          "desc": "একাডেমি প্রাঙ্গণে ছবির দেয়াল ও বাগান",
+          "ratio": "1.778",
+          "headline": "প্রাঙ্গণের বাগান",
+          "overlay": "সবুজে ঘেরা ক্যাম্পাস",
+          "chips": [
+                "ক্যাম্পাস"
+          ],
+          "lead": "একাডেমি প্রাঙ্গণে ফুলের বাগান ও পেছনে ছবি সাজানো লাল দেয়াল।",
+          "body": [
+                "পদ্মার পাড়ে সারদায় অবস্থিত একাডেমির প্রাঙ্গণ সবুজ ও সাজানো বাগানে ঘেরা।"
+          ],
+          "quote": "ছবি: U.S. Embassy Dhaka, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "bpa_4",
+          "category": "BPA",
+          "badge": "বাংলাদেশ পুলিশ একাডেমি",
+          "tag": "সারদা, রাজশাহী",
+          "src": "images/gallery_bpa_4.jpg",
+          "desc": "মোটরসাইকেল ও ঘোড়সওয়ার দলের মহড়া",
+          "ratio": "1.499",
+          "headline": "মোটরসাইকেল মহড়া",
+          "overlay": "ক্যাম্পাস সড়কে মহড়া",
+          "chips": [
+                "মহড়া"
+          ],
+          "lead": "একাডেমির সড়কে মোটরসাইকেল ও পেছনে ঘোড়সওয়ার দলের মহড়া।",
+          "body": [
+                "কুচকাওয়াজ ও বিশেষ অনুষ্ঠানে মোটরসাইকেল ও ঘোড়সওয়ার দল অংশ নেয়; এজন্য নিয়মিত মহড়া হয়।"
+          ],
+          "quote": "ছবি: U.S. Embassy Dhaka, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "bpa_5",
+          "category": "BPA",
+          "badge": "বাংলাদেশ পুলিশ একাডেমি",
+          "tag": "সারদা, রাজশাহী",
+          "src": "images/gallery_bpa_5.jpg",
+          "desc": "শ্রেণিকক্ষে নারী প্রশিক্ষণার্থীরা",
+          "ratio": "1.499",
+          "headline": "নারী প্রশিক্ষণার্থী",
+          "overlay": "শ্রেণিকক্ষে পাঠরত",
+          "chips": [
+                "নারী প্রশিক্ষণার্থী"
+          ],
+          "lead": "শ্রেণিকক্ষে পাঠ নিচ্ছেন নারী প্রশিক্ষণার্থীসহ সদস্যরা।",
+          "body": [
+                "বাংলাদেশ পুলিশ একাডেমিতে নারী ও পুরুষ উভয় প্রশিক্ষণার্থীই মৌলিক প্রশিক্ষণ গ্রহণ করেন।"
+          ],
+          "quote": "ছবি: U.S. Embassy Dhaka, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "bpa_6",
+          "category": "BPA",
+          "badge": "বাংলাদেশ পুলিশ একাডেমি",
+          "tag": "সারদা, রাজশাহী",
+          "src": "images/gallery_bpa_6.jpg",
+          "desc": "মাঠে সাদা পোশাকে প্রশিক্ষণার্থীদের সারি",
+          "ratio": "1.400",
+          "headline": "শারীরিক প্রশিক্ষণ",
+          "overlay": "মাঠে সারিবদ্ধ প্রশিক্ষণার্থী",
+          "chips": [
+                "শারীরিক প্রশিক্ষণ"
+          ],
+          "lead": "মাঠে সাদা পোশাকে সারিবদ্ধ দাঁড়িয়ে প্রশিক্ষণার্থীরা।",
+          "body": [
+                "শারীরিক সক্ষমতা বাড়াতে প্রশিক্ষণার্থীদের নিয়মিত পিটি ও মাঠের অনুশীলন করতে হয়।"
+          ],
+          "quote": "ছবি: U.S. Embassy Dhaka, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "bpa_7",
+          "category": "BPA",
+          "badge": "বাংলাদেশ পুলিশ একাডেমি",
+          "tag": "সারদা, রাজশাহী",
+          "src": "images/gallery_bpa_7.jpg",
+          "desc": "একাডেমি প্রাঙ্গণের প্যাভিলিয়ন",
+          "ratio": "1.399",
+          "headline": "প্রাঙ্গণের প্যাভিলিয়ন",
+          "overlay": "পদ্মার দিকে মুখ করা ছাউনি",
+          "chips": [
+                "ক্যাম্পাস"
+          ],
+          "lead": "একাডেমি প্রাঙ্গণে সবুজ ছাদের প্যাভিলিয়ন, সামনে অতিথি ও কর্মকর্তারা।",
+          "body": [
+                "১৯১২ সালে প্রতিষ্ঠিত বাংলাদেশ পুলিশ একাডেমি সারদায় পদ্মা নদীর পাড়ে অবস্থিত। ছবিটি ২০২২ সালে মার্কিন রাষ্ট্রদূতের একাডেমি সফরের সময় তোলা।"
+          ],
+          "quote": "ছবি: U.S. Embassy Dhaka, Wikimedia Commons (Public domain)"
+    },
+    {
+          "id": "cid_5",
+          "category": "CID",
+          "badge": "অপরাধ তদন্ত বিভাগ",
+          "tag": "মালিবাগ, ঢাকা",
+          "src": "images/gallery_cid_5.jpg",
+          "desc": "সিআইডির কাঁধের ব্যাজ (প্যাচ)",
+          "ratio": "1.000",
+          "headline": "সিআইডির ব্যাজ",
+          "overlay": "পরিচয়ের প্রতীক",
+          "chips": [
+                "সিআইডি",
+                "ব্যাজ"
+          ],
+          "lead": "সেলাই করা গোল ব্যাজে মাঝখানে শাপলা, চারপাশে লেখা Criminal Investigation Department ও Bangladesh Police।",
+          "body": [
+                "অপরাধ তদন্ত বিভাগ (সিআইডি) বাংলাদেশ পুলিশের বিশেষায়িত তদন্ত শাখা। গুরুতর ও জটিল অপরাধের তদন্তে বিজ্ঞানভিত্তিক পদ্ধতি ব্যবহার করাই এর মূল শক্তি।",
+                "সিআইডির ফরেনসিক বিভাগে হাতের লেখা, জাল নোট, আঙুলের ছাপ, ব্যালিস্টিক, রাসায়নিক পরীক্ষা ও ডিএনএ পরীক্ষার মতো আলাদা আলাদা শাখা রয়েছে। ঘটনাস্থল থেকে সংগৃহীত আলামত এসব ল্যাবে পরীক্ষা করে তদন্তে সহায়তা দেওয়া হয়।"
+          ],
+          "quote": "ছবি: Wikimedia Commons (CC0)"
+    },
+    {
+          "id": "cid_6",
+          "category": "CID",
+          "badge": "অপরাধ তদন্ত বিভাগ",
+          "tag": "মালিবাগ, ঢাকা",
+          "src": "images/gallery_cid_6.jpg",
+          "desc": "সিআইডির পতাকা",
+          "ratio": "1.783",
+          "headline": "সিআইডির পতাকা",
+          "overlay": "গাঢ় নীলে সোনালি পরিচয়",
+          "chips": [
+                "সিআইডি",
+                "পতাকা"
+          ],
+          "lead": "গাঢ় নীল পতাকার মাঝখানে সিআইডির প্রতীক, নিচে বড় করে লেখা CID।",
+          "body": [
+                "সিআইডির পতাকায় মাঝখানে শাপলা ফুলের প্রতীক, চারপাশে ইংরেজিতে বিভাগের নাম ও Bangladesh Police লেখা। নিচে হলুদ রঙে বড় অক্ষরে CID লেখা আছে।",
+                "ঢাকার মালিবাগে সিআইডির প্রধান কার্যালয়। বিভাগটির প্রধান অতিরিক্ত আইজিপি পদমর্যাদার কর্মকর্তা; ১৯৯১ সালে এই পদ অতিরিক্ত আইজিপি পর্যায়ে উন্নীত করা হয়।"
+          ],
+          "quote": "ছবি: Wikimedia Commons (CC0)"
+    },
+    {
+          "id": "cid_7",
+          "category": "CID",
+          "badge": "অপরাধ তদন্ত বিভাগ",
+          "tag": "মালিবাগ, ঢাকা",
+          "src": "images/gallery_cid_7.jpg",
+          "desc": "সিআইডির পুরনো পতাকা",
+          "ratio": "1.667",
+          "headline": "পুরনো পতাকা",
+          "overlay": "ইতিহাসের ছোঁয়া",
+          "chips": [
+                "সিআইডি",
+                "ইতিহাস"
+          ],
+          "lead": "নীল পতাকায় সাদা রঙে পুরনো প্রতীক, নিচে বাংলায় লেখা সি আই ডি।",
+          "body": [
+                "এটি সিআইডির পুরনো পতাকার নকশা। মাঝখানে পুরনো প্রতীক, চারপাশে বাংলায় বিভাগের নাম এবং নিচে আলাদা আলাদা ঘরে সি, আই, ডি লেখা।",
+                "বাংলায় সিআইডির কার্যক্রম শুরু হয় ১৯০৬ সালের ১ এপ্রিল, তখন প্রধান কার্যালয় ছিল কলকাতায়। ১৯৪৭ সালে পূর্ব পাকিস্তানের সিআইডি ঢাকায় গঠিত হয়।"
+          ],
+          "quote": "ছবি: Wikimedia Commons (পাবলিক ডোমেইন)"
+    },
+    {
+          "id": "cid_8",
+          "category": "CID",
+          "badge": "অপরাধ তদন্ত বিভাগ",
+          "tag": "মালিবাগ, ঢাকা",
+          "src": "images/gallery_cid_8.jpg",
+          "desc": "সিআইডির মোবাইল ফরেনসিক ইউনিটের ছবিসহ ব্যানার",
+          "ratio": "3.339",
+          "headline": "মোবাইল ফরেনসিক ইউনিট",
+          "overlay": "ঘটনাস্থলেই পরীক্ষা-নিরীক্ষা",
+          "chips": [
+                "সিআইডি",
+                "ফরেনসিক"
+          ],
+          "lead": "ব্যানারের বামে সিআইডির মোবাইল ইউনিটের গাড়ি, পাশে লেখা Criminal Investigation Department।",
+          "body": [
+                "অফিসিয়াল ব্যানারে সিআইডির একটি মোবাইল ইউনিটের গাড়ি দেখা যাচ্ছে। এমন ইউনিট ঘটনাস্থলে গিয়ে আলামত সংগ্রহ ও প্রাথমিক পরীক্ষায় সহায়তা করে।",
+                "সিআইডির অধীনে ডিটেকটিভ ট্রেনিং স্কুল ১৯৬৩ সালে প্রতিষ্ঠিত হয়। পরে ২০১২ সালের ১৬ জানুয়ারি ফরেনসিক ট্রেনিং ইনস্টিটিউট চালু হয়, যেখানে তদন্তকারীদের বিজ্ঞানভিত্তিক তদন্তের প্রশিক্ষণ দেওয়া হয়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "sb_5",
+          "category": "SB",
+          "badge": "স্পেশাল ব্রাঞ্চ",
+          "tag": "মালিবাগ, ঢাকা",
+          "src": "images/gallery_sb_5.jpg",
+          "desc": "স্পেশাল ব্রাঞ্চের কাঁধের ব্যাজ (প্যাচ)",
+          "ratio": "1.000",
+          "headline": "স্পেশাল ব্রাঞ্চের ব্যাজ",
+          "overlay": "সবুজ-লাল পরিচয়",
+          "chips": [
+                "স্পেশাল ব্রাঞ্চ",
+                "ব্যাজ"
+          ],
+          "lead": "সেলাই করা গোল ব্যাজে সাদা পায়রা, চারপাশে লেখা Bangladesh Police ও Special Branch।",
+          "body": [
+                "স্পেশাল ব্রাঞ্চ (এসবি) বাংলাদেশ পুলিশের গোয়েন্দা শাখা। এর প্রধান কার্যালয় ঢাকার মালিবাগে।",
+                "ইমিগ্রেশন পুলিশের কাজ এসবির অধীনে পরিচালিত হয় — বিমানবন্দর ও স্থলবন্দরে যাত্রীদের কাগজপত্র যাচাই, ভিসা অন অ্যারাইভালসহ নানা সেবা দেওয়া হয়। পাসপোর্ট যাচাই ও নিরাপত্তা ছাড়পত্রের কাজেও এসবি ভূমিকা রাখে।",
+                "জনগণের সেবা সহজ করতে এসবির 'Hello SB' অ্যাপ চালু হয় ২০২২ সালের ১৬ নভেম্বর। পাসপোর্ট যাচাই, ইমিগ্রেশন, দ্বৈত নাগরিকত্ব ও ভিসা সংক্রান্ত তথ্য এই অ্যাপে পাওয়া যায়।"
+          ],
+          "quote": "ছবি: Wikimedia Commons (CC0)"
+    },
+    {
+          "id": "atu_5",
+          "category": "ATU",
+          "badge": "অ্যান্টি টেররিজম ইউনিট",
+          "tag": "বারিধারা, ঢাকা",
+          "src": "images/gallery_atu_5.jpg",
+          "desc": "এটিইউর সাংগঠনিক কাঠামোর চিত্র",
+          "ratio": "1.500",
+          "headline": "সাংগঠনিক কাঠামো",
+          "overlay": "এটিইউ থেকে এসআরইউ",
+          "chips": [
+                "এটিইউ",
+                "এসআরইউ"
+          ],
+          "lead": "চিত্রে এটিইউর প্রধান থেকে শুরু করে প্রশাসন ও অপারেশন শাখার কাঠামো দেখানো হয়েছে।",
+          "body": [
+                "অ্যান্টি টেররিজম ইউনিট (এটিইউ) ২০১৭ সালের সেপ্টেম্বরে গঠনের অনুমোদন পায়। জঙ্গিবাদ দমন, উগ্রবাদ প্রতিরোধ, সন্ত্রাসী অপরাধের তদন্ত এবং বোমা-বিস্ফোরক নিষ্ক্রিয় করা এর প্রধান কাজ।",
+                "২০২৬ সালের ডিসেম্বরে গেজেটের মাধ্যমে এটিইউর নাম বদলে স্পেশাল রেসপন্স ইউনিট (এসআরইউ) করা হয়েছে। স্বরাষ্ট্র মন্ত্রণালয়ের জননিরাপত্তা বিভাগ ৬ ডিসেম্বর প্রজ্ঞাপন জারি করে, ১৪ ডিসেম্বর তা গেজেটে প্রকাশিত হয় এবং ১৭ সেপ্টেম্বর থেকে কার্যকর ধরা হয়েছে।",
+                "ইউনিটটির প্রধান অতিরিক্ত আইজিপি পদমর্যাদার কর্মকর্তা। সাধারণ মানুষ তথ্য দিতে 'Inform SRU' অ্যাপ ব্যবহার করতে পারেন; তথ্যদাতার পরিচয় গোপন রাখার কথা অ্যাপে বলা আছে।"
+          ],
+          "quote": "ছবি: Wikimedia Commons (CC0)"
+    },
+    {
+          "id": "pbi_4",
+          "category": "PBI",
+          "badge": "পুলিশ ব্যুরো অব ইনভেস্টিগেশন",
+          "tag": "ধানমন্ডি, ঢাকা",
+          "src": "images/gallery_pbi_4.jpg",
+          "desc": "পিবিআইয়ের কাঁধের ব্যাজ (প্যাচ)",
+          "ratio": "1.000",
+          "headline": "পিবিআইয়ের ব্যাজ",
+          "overlay": "তদন্তে উৎকর্ষের অঙ্গীকার",
+          "chips": [
+                "পিবিআই",
+                "ব্যাজ"
+          ],
+          "lead": "কালো ঢাল আকৃতির ব্যাজে লেখা Police Bureau of Investigation ও বড় করে PBI।",
+          "body": [
+                "পুলিশ ব্যুরো অব ইনভেস্টিগেশন (পিবিআই) বাংলাদেশ পুলিশের বিশেষায়িত তদন্ত সংস্থা। এর সদর দপ্তর ঢাকার ধানমন্ডিতে।",
+                "পিবিআইয়ের মূলমন্ত্র হলো অপরাধ তদন্তে উৎকর্ষের মাধ্যমে ন্যায়বিচারের অঙ্গীকার। প্রযুক্তিনির্ভর ও বিজ্ঞানভিত্তিক তদন্তে জোর দেওয়া হয় এখানে।"
+          ],
+          "quote": "ছবি: Wikimedia Commons (CC0)"
+    },
+    {
+          "id": "pbi_5",
+          "category": "PBI",
+          "badge": "পুলিশ ব্যুরো অব ইনভেস্টিগেশন",
+          "tag": "ধানমন্ডি, ঢাকা",
+          "src": "images/gallery_pbi_5.jpg",
+          "desc": "পিবিআইয়ের অফিসিয়াল ব্যানার",
+          "ratio": "3.339",
+          "headline": "পিবিআই ব্যানার",
+          "overlay": "প্রযুক্তিনির্ভর তদন্ত",
+          "chips": [
+                "পিবিআই"
+          ],
+          "lead": "ব্যানারের বামে পিবিআইয়ের গাড়ি, পাশে লেখা Police Bureau of Investigation।",
+          "body": [
+                "অফিসিয়াল ব্যানারে পিবিআইয়ের গাড়ি ও সংস্থার নাম দেখা যাচ্ছে।",
+                "পিবিআই গুরুত্বপূর্ণ ও জটিল মামলার তদন্ত করে এবং ভুক্তভোগীদের মামলার অগ্রগতি জানানোর ওপর জোর দেয়। তদন্তকারীদের দক্ষতা বাড়াতে ফরেনসিক বিজ্ঞান বিষয়ে প্রশিক্ষণের আয়োজনও করা হয়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "highway_5",
+          "category": "Highway Police",
+          "badge": "হাইওয়ে পুলিশ",
+          "tag": "উত্তরা, ঢাকা",
+          "src": "images/gallery_highway_5.jpg",
+          "desc": "হাইওয়ে পুলিশের কাঁধের ব্যাজ (প্যাচ)",
+          "ratio": "1.000",
+          "headline": "হাইওয়ে পুলিশের ব্যাজ",
+          "overlay": "সবুজ মাঠে মহাসড়ক",
+          "chips": [
+                "হাইওয়ে পুলিশ",
+                "ব্যাজ"
+          ],
+          "lead": "ঢাল আকৃতির ব্যাজে মহাসড়ক ও গাড়ির ছবি, ওপরে বাংলায় লেখা হাইওয়ে পুলিশ।",
+          "body": [
+                "হাইওয়ে পুলিশ ২০০৫ সালের ১১ জুন যাত্রা শুরু করে। এর সদর দপ্তর ঢাকার উত্তরা সেক্টর-৪, শাহজালাল অ্যাভিনিউতে।",
+                "মহাসড়কে শৃঙ্খলা ও নিরাপত্তা নিশ্চিত করাই এই ইউনিটের কাজ — টহল, দুর্ঘটনার তদন্ত, মহাসড়কে অপরাধ প্রতিরোধ ও যান চলাচল স্বাভাবিক রাখা।"
+          ],
+          "quote": "ছবি: Wikimedia Commons (CC0)"
+    },
+    {
+          "id": "highway_6",
+          "category": "Highway Police",
+          "badge": "হাইওয়ে পুলিশ",
+          "tag": "উত্তরা, ঢাকা",
+          "src": "images/gallery_highway_6.jpg",
+          "desc": "হাইওয়ে পুলিশের অফিসিয়াল ব্যানার",
+          "ratio": "2.905",
+          "headline": "সদর দপ্তর ও মহাসড়ক",
+          "overlay": "টহলে সারাক্ষণ",
+          "chips": [
+                "হাইওয়ে পুলিশ"
+          ],
+          "lead": "ব্যানারের বামে হাইওয়ে পুলিশের ভবন ও গাড়ি, ডানে মহাসড়কে চলন্ত ট্রাক।",
+          "body": [
+                "অফিসিয়াল ব্যানারে একদিকে হাইওয়ে পুলিশের ভবন, অন্যদিকে মহাসড়কের দৃশ্য দেখা যাচ্ছে।",
+                "সারা দেশে প্রায় ১১,৮০৬ কিলোমিটার মহাসড়ক হাইওয়ে পুলিশের আওতায় রয়েছে। মহাসড়কে জরুরি সাহায্যের জন্য 'Hello HP' অ্যাপে লাইভ লোকেশন পাঠিয়ে কাছের ইউনিটের সহায়তা চাওয়া যায়।"
+          ],
+          "quote": "ছবি: সংশ্লিষ্ট ইউনিটের অফিসিয়াল পেজ"
+    },
+    {
+          "id": "highway_7",
+          "category": "Highway Police",
+          "badge": "হাইওয়ে পুলিশ",
+          "tag": "উত্তরা, ঢাকা",
+          "src": "images/gallery_highway_7.jpg",
+          "desc": "কুমিল্লা অংশে ঢাকা–চট্টগ্রাম মহাসড়ক",
+          "ratio": "1.333",
+          "headline": "ঢাকা–চট্টগ্রাম মহাসড়ক",
+          "overlay": "টহলের প্রধান সড়ক",
+          "chips": [
+                "মহাসড়ক",
+                "কুমিল্লা"
+          ],
+          "lead": "কুমিল্লা অংশে চার লেনের ঢাকা–চট্টগ্রাম মহাসড়ক, দুই পাশে চলছে যানবাহন।",
+          "body": [
+                "ঢাকা–চট্টগ্রাম মহাসড়ক দেশের প্রধান সড়কপথ, যা রাজধানীকে বন্দরনগরী চট্টগ্রামের সঙ্গে যুক্ত করেছে। এই সড়কে হাইওয়ে পুলিশ নিয়মিত টহল দেয়।",
+                "২০২৬ সালের আগস্টে এই মহাসড়কে কৃত্রিম বুদ্ধিমত্তা (এআই) ভিত্তিক স্বয়ংক্রিয় জরিমানা ব্যবস্থা চালু হয়, যাতে গতিসীমা লঙ্ঘনসহ ট্রাফিক আইন ভঙ্গ শনাক্ত করা সহজ হয়।"
+          ],
+          "quote": "ছবি: Masum-al-hasan / Wikimedia Commons"
+    },
+    {
+          "id": "highway_8",
+          "category": "Highway Police",
+          "badge": "হাইওয়ে পুলিশ",
+          "tag": "উত্তরা, ঢাকা",
+          "src": "images/gallery_highway_8.jpg",
+          "desc": "সবুজে ঘেরা ঢাকা–চট্টগ্রাম সড়ক",
+          "ratio": "1.501",
+          "headline": "সবুজ মহাসড়ক",
+          "overlay": "নিরাপদ যাত্রা সবার কাম্য",
+          "chips": [
+                "মহাসড়ক"
+          ],
+          "lead": "দুই পাশে সবুজ গাছপালার মাঝ দিয়ে এগিয়ে গেছে ঢাকা–চট্টগ্রাম সড়ক।",
+          "body": [
+                "মহাসড়কে দুর্ঘটনা কমাতে হাইওয়ে পুলিশ যানবাহন তল্লাশি, গতিনিয়ন্ত্রণ ও সচেতনতামূলক কার্যক্রম পরিচালনা করে।",
+                "২০২৪ সালে হাইওয়ে পুলিশ সদস্যদের জন্য ৩০০টি বডি-ওর্ন ক্যামেরা চালু করা হয়, যাতে দায়িত্ব পালনের স্বচ্ছতা বাড়ে।"
+          ],
+          "quote": "ছবি: Naimul Huq / Wikimedia Commons"
+    },
+    {
+          "id": "highway_9",
+          "category": "Highway Police",
+          "badge": "হাইওয়ে পুলিশ",
+          "tag": "উত্তরা, ঢাকা",
+          "src": "images/gallery_highway_9.jpg",
+          "desc": "চকরিয়ার দিকে জাতীয় মহাসড়ক এন১",
+          "ratio": "1.781",
+          "headline": "এন১ মহাসড়ক",
+          "overlay": "দক্ষিণের পথে টহল",
+          "chips": [
+                "মহাসড়ক",
+                "চকরিয়া"
+          ],
+          "lead": "কক্সবাজারের চকরিয়ার দিকে বাঁক নেওয়া জাতীয় মহাসড়ক এন১, পাশে সবুজ প্রকৃতি।",
+          "body": [
+                "জাতীয় মহাসড়ক এন১ ঢাকা থেকে চট্টগ্রাম হয়ে কক্সবাজার পর্যন্ত গেছে। দীর্ঘ এই পথের বিভিন্ন অংশে হাইওয়ে পুলিশের থানা ও ফাঁড়ি রয়েছে।",
+                "মহাসড়কে কোনো দুর্ঘটনা বা অপরাধ ঘটলে হাইওয়ে পুলিশ ঘটনাস্থলে পৌঁছে ব্যবস্থা নেয় এবং আহতদের হাসপাতালে পাঠাতে সহায়তা করে।"
+          ],
+          "quote": "ছবি: TawsifSalam / Wikimedia Commons"
+    },
+    {
+          "id": "railway_5",
+          "category": "Railway Police",
+          "badge": "রেলওয়ে পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_railway_5.jpg",
+          "desc": "রেলওয়ে পুলিশের কাঁধের ব্যাজ (প্যাচ)",
+          "ratio": "1.000",
+          "headline": "রেলওয়ে পুলিশের ব্যাজ",
+          "overlay": "রেললাইনের পাহারায়",
+          "chips": [
+                "রেলওয়ে পুলিশ",
+                "ব্যাজ"
+          ],
+          "lead": "ঢাল আকৃতির ব্যাজে ট্রেন ও স্টেশনের ছবি, ওপরে বাংলায় লেখা রেলওয়ে পুলিশ।",
+          "body": [
+                "রেলওয়ে পুলিশ বাংলাদেশ রেলওয়ের সম্পত্তি ও যাত্রীদের নিরাপত্তা নিশ্চিত করে। রেলওয়ে এলাকায় সংঘটিত অপরাধের তদন্তও এই ইউনিট করে।",
+                "এর সদর দপ্তর ঢাকার গুলশান-২ এলাকায়। সারা দেশে ছয়টি রেলওয়ে জেলায় মোট ২৪টি রেলওয়ে থানা রয়েছে।"
+          ],
+          "quote": "ছবি: Wikimedia Commons (CC0)"
+    },
+    {
+          "id": "railway_6",
+          "category": "Railway Police",
+          "badge": "রেলওয়ে পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_railway_6.jpg",
+          "desc": "কমলাপুর রেলস্টেশনের প্ল্যাটফর্ম",
+          "ratio": "1.501",
+          "headline": "কমলাপুর স্টেশন",
+          "overlay": "যাত্রীদের ভিড়ে নিরাপত্তা",
+          "chips": [
+                "কমলাপুর",
+                "স্টেশন"
+          ],
+          "lead": "কমলাপুর রেলস্টেশনের খিলানওয়ালা প্ল্যাটফর্ম, দুই পাশে দাঁড়িয়ে আছে ট্রেন।",
+          "body": [
+                "ঢাকার কমলাপুর দেশের প্রধান রেলস্টেশন। এখানে ঢাকা রেলওয়ে থানা যাত্রীদের নিরাপত্তা ও আইনশৃঙ্খলা রক্ষায় কাজ করে।",
+                "২০২৫ সালের সেপ্টেম্বর থেকে সব রেলওয়ে থানায় অনলাইনে জিডি করার সেবা চালু হয়েছে; 'Online GD' অ্যাপে ঘরে বসেই জিডি করা যায়।"
+          ],
+          "quote": "ছবি: Ehsanul Siddiq Aranya / Wikimedia Commons"
+    },
+    {
+          "id": "railway_7",
+          "category": "Railway Police",
+          "badge": "রেলওয়ে পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_railway_7.jpg",
+          "desc": "কমলাপুর স্টেশনে যমুনা এক্সপ্রেস",
+          "ratio": "1.333",
+          "headline": "যমুনা এক্সপ্রেস",
+          "overlay": "ট্রেনের নিরাপত্তায়",
+          "chips": [
+                "কমলাপুর",
+                "ট্রেন"
+          ],
+          "lead": "কমলাপুর স্টেশনের প্ল্যাটফর্মে দাঁড়িয়ে যমুনা এক্সপ্রেস ট্রেনের ইঞ্জিন।",
+          "body": [
+                "প্রতিদিন হাজারো যাত্রী কমলাপুর থেকে দেশের নানা প্রান্তে যাতায়াত করেন। যাত্রীদের মালামাল ও জানমালের নিরাপত্তায় রেলওয়ে পুলিশ স্টেশন ও ট্রেনে দায়িত্ব পালন করে।",
+                "ঢাকা, চট্টগ্রাম, সৈয়দপুর, পাকশী, খুলনা ও সিলেট — এই ছয় রেলওয়ে জেলায় রেলওয়ে পুলিশের কার্যক্রম বিস্তৃত।"
+          ],
+          "quote": "ছবি: Tash avenger / Wikimedia Commons"
+    },
+    {
+          "id": "railway_8",
+          "category": "Railway Police",
+          "badge": "রেলওয়ে পুলিশ",
+          "tag": "ঢাকা",
+          "src": "images/gallery_railway_8.jpg",
+          "desc": "কমলাপুর স্টেশনের ৭ নম্বর প্ল্যাটফর্ম",
+          "ratio": "1.501",
+          "headline": "৭ নম্বর প্ল্যাটফর্ম",
+          "overlay": "রেলপথের প্রহরী",
+          "chips": [
+                "কমলাপুর",
+                "প্ল্যাটফর্ম"
+          ],
+          "lead": "কমলাপুর স্টেশনের ৭ নম্বর প্ল্যাটফর্ম ও পাশের রেললাইন।",
+          "body": [
+                "স্টেশনের প্ল্যাটফর্ম, রেললাইন ও রেলওয়ের স্থাপনা পাহারা দেওয়া রেলওয়ে পুলিশের নিয়মিত দায়িত্ব।",
+                "রেলওয়ে সম্পত্তিতে চুরি, ছিনতাই বা অন্য কোনো অপরাধ ঘটলে রেলওয়ে থানায় মামলা ও তদন্ত হয়। জরুরি প্রয়োজনে যাত্রীরা স্টেশনে দায়িত্বরত পুলিশের সহায়তা নিতে পারেন।"
+          ],
+          "quote": "ছবি: Ehsanul Siddiq Aranya / Wikimedia Commons"
+    },
+    {
+          "id": "pom_east_1",
+          "category": "POM EAST",
+          "badge": "পিওএম-পূর্ব বিভাগ",
+          "tag": "ডেমরা, ঢাকা",
+          "src": "images/gallery_pom_east_1.jpg",
+          "desc": "ডেমরা পুলিশ লাইন্স উদ্বোধন, ২০১৭",
+          "ratio": "1.499",
+          "headline": "ডেমরা পুলিশ লাইন্সের যাত্রা শুরু",
+          "overlay": "২০১৭ সালের উদ্বোধনী দিন",
+          "chips": [
+                "পিওএম-পূর্ব",
+                "ডেমরা"
+          ],
+          "lead": "উদ্বোধনী ফলকের সামনে দোয়ায় অংশ নিয়েছেন ডিএমপি কমিশনার ও পুলিশ সদস্যরা।",
+          "body": [
+                "২০১৭ সালের ২৭ জুলাই বিকেলে ডেমরার রাজাখালী কায়েতপাড়ায় পুলিশ লাইন্স ডেমরার উদ্বোধন করেন তৎকালীন ডিএমপি কমিশনার মো. আসাদুজ্জামান মিয়া।",
+                "প্রায় ১০ একর জমির ওপর গড়ে ওঠা এই লাইন্স ঢাকার চারপাশের চারটি আঞ্চলিক পুলিশ লাইন্সের একটি। এখানেই অবস্থান করে পিওএম-পূর্ব বিভাগ। উদ্বোধনের দিন সবুজায়ন কর্মসূচিরও সূচনা হয়।"
+          ],
+          "quote": "ছবি: ডিএমপি নিউজ"
+    },
+    {
+          "id": "pom_east_2",
+          "category": "POM EAST",
+          "badge": "পিওএম-পূর্ব বিভাগ",
+          "tag": "ডেমরা, ঢাকা",
+          "src": "images/gallery_pom_east_2.jpg",
+          "desc": "খোলা মাঠে সদস্যদের পরিদর্শন",
+          "ratio": "1.502",
+          "headline": "মাঠ পরিদর্শন",
+          "overlay": "শৃঙ্খলাই শক্তি",
+          "chips": [
+                "পিওএম-পূর্ব"
+          ],
+          "lead": "গাছের ছায়ায় সারিবদ্ধ সদস্যদের সামনে পরিদর্শনে কর্মকর্তারা।",
+          "body": [
+                "পিওএম-পূর্ব বিভাগের সদস্যরা ডেমরা পুলিশ লাইন্সে অবস্থান করে ঢাকা মহানগরীর বিভিন্ন দায়িত্বে নিয়োজিত থাকেন।",
+                "নিয়মিত প্যারেড, পরিদর্শন ও প্রশিক্ষণের মাধ্যমে সদস্যদের শৃঙ্খলা ও প্রস্তুতি বজায় রাখা হয়।"
+          ],
+          "quote": "ছবি: পিওএম-পূর্ব বিভাগ"
+    },
+    {
+          "id": "pom_east_3",
+          "category": "POM EAST",
+          "badge": "পিওএম-পূর্ব বিভাগ",
+          "tag": "ডেমরা, ঢাকা",
+          "src": "images/gallery_pom_east_3.jpg",
+          "desc": "পুলিশ লাইন্স স্কুল ডেমরার ফলক উন্মোচন",
+          "ratio": "1.502",
+          "headline": "পুলিশ লাইন্স স্কুল ডেমরা",
+          "overlay": "শিক্ষার আলো লাইন্সে",
+          "chips": [
+                "পিওএম-পূর্ব",
+                "স্কুল"
+          ],
+          "lead": "লাল পর্দা সরিয়ে পুলিশ লাইন্স স্কুল ডেমরার ফলক উন্মোচন করছেন কর্মকর্তারা।",
+          "body": [
+                "ডেমরা পুলিশ লাইন্সে পুলিশ সদস্যদের সন্তানদের পড়াশোনার জন্য পুলিশ লাইন্স স্কুল রয়েছে।",
+                "ফলক উন্মোচনের মুহূর্তে উপস্থিত ছিলেন বিভাগের কর্মকর্তা ও সদস্যরা।"
+          ],
+          "quote": "ছবি: পিওএম-পূর্ব বিভাগ"
+    },
+    {
+          "id": "pom_east_4",
+          "category": "POM EAST",
+          "badge": "পিওএম-পূর্ব বিভাগ",
+          "tag": "ডেমরা, ঢাকা",
+          "src": "images/gallery_pom_east_4.jpg",
+          "desc": "লাইন্সের বাগান ও গেজেবো",
+          "ratio": "0.750",
+          "headline": "সবুজ বাগান",
+          "overlay": "প্রকৃতির ছোঁয়া",
+          "chips": [
+                "পিওএম-পূর্ব",
+                "বাগান"
+          ],
+          "lead": "নীল আকাশের নিচে সবুজ লন ও ছাউনি দেওয়া বসার জায়গা (গেজেবো)।",
+          "body": [
+                "ডেমরা পুলিশ লাইন্সের ভেতরে সাজানো বাগান ও খোলা সবুজ জায়গা সদস্যদের বিশ্রাম ও অবসরের পরিবেশ দেয়।",
+                "উদ্বোধনের দিন থেকেই লাইন্সে সবুজায়নের ওপর জোর দেওয়া হয়েছে।"
+          ],
+          "quote": "ছবি: পিওএম-পূর্ব বিভাগ"
+    },
+    {
+          "id": "pom_east_5",
+          "category": "POM EAST",
+          "badge": "পিওএম-পূর্ব বিভাগ",
+          "tag": "ডেমরা, ঢাকা",
+          "src": "images/gallery_pom_east_5.jpg",
+          "desc": "পতাকা চত্বর ও খোলা মাঠ",
+          "ratio": "0.562",
+          "headline": "পতাকা চত্বর",
+          "overlay": "আকাশের নিচে মাঠ",
+          "chips": [
+                "পিওএম-পূর্ব"
+          ],
+          "lead": "খোলা মাঠের পাশে পতাকা চত্বর, ওপরে নীল আকাশে সাদা মেঘ।",
+          "body": [
+                "লাইন্সের খোলা মাঠে প্যারেড ও বিভিন্ন আনুষ্ঠানিক কার্যক্রম হয়। পতাকা চত্বর এই মাঠের পরিচিত দৃশ্য।",
+                "সকাল-বিকেল সদস্যদের শরীরচর্চা ও খেলাধুলার জন্যও মাঠটি ব্যবহৃত হয়।"
+          ],
+          "quote": "ছবি: পিওএম-পূর্ব বিভাগ"
+    },
+    {
+          "id": "pom_east_6",
+          "category": "POM EAST",
+          "badge": "পিওএম-পূর্ব বিভাগ",
+          "tag": "ডেমরা, ঢাকা",
+          "src": "images/gallery_pom_east_6.jpg",
+          "desc": "রাতে পূর্বাঞ্চল আঞ্চলিক পুলিশ লাইন্সের গেট",
+          "ratio": "1.923",
+          "headline": "রাতের গেট",
+          "overlay": "আলোয় ঝলমলে প্রবেশদ্বার",
+          "chips": [
+                "পিওএম-পূর্ব",
+                "ডেমরা"
+          ],
+          "lead": "রাতের আলোয় পূর্বাঞ্চল আঞ্চলিক পুলিশ লাইন্সের প্রধান গেট, ওপরে ডিএমপির নাম।",
+          "body": [
+                "ডেমরায় অবস্থিত পূর্বাঞ্চল আঞ্চলিক পুলিশ লাইন্সের প্রধান প্রবেশদ্বার রাতে আলোয় ঝলমল করে।",
+                "এই লাইন্স থেকেই পিওএম-পূর্ব বিভাগের সদস্যরা প্রতিদিনের দায়িত্বে বের হন এবং দায়িত্ব শেষে ফিরে আসেন।"
+          ],
+          "quote": "ছবি: পিওএম-পূর্ব বিভাগ"
     }
-
   ];
   const callSvg = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24 11.4 11.4 0 0 0 3.57.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z"/></svg>';
   const copySvg = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11z"/></svg>';
@@ -8906,8 +10967,7 @@ if (typeof document !== 'undefined') {
     const sess = state.session;
     if (!sess) return;
     const body = asOwner
-      ? { action: 'profile_photo_remove', brush: digitsOnly(targetBrush),
-          k: OWNER_ADMIN_KEY, n: sess.number }
+      ? { action: 'profile_photo_remove', brush: digitsOnly(targetBrush) }
       : { action: 'profile_photo_remove',
           brush: digitsOnly(sess.brush),
           mobile: profilePhotoMobile() };
@@ -9459,20 +11519,31 @@ if (typeof document !== 'undefined') {
       }
     } catch (e) {}
     if (!brush) body.device = statsDeviceId();
+    /* Hard timeout: a hung network must never leave the UI loading
+       forever (owner: AI কাজ করছে না). 25s, then a plain Bengali
+       timeout message with the local results still on screen. */
+    const ctrl = typeof AbortController !== 'undefined'
+      ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
     try {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain' },
         body: JSON.stringify(body),
-        cache: 'no-store'
+        cache: 'no-store',
+        signal: ctrl ? ctrl.signal : undefined
       });
       const data = await res.json();
       return data && typeof data === 'object' ? data : { ok: false, error: 'unavailable' };
-    } catch (e) { return { ok: false, error: 'unavailable' }; }
+    } catch (e) {
+      return { ok: false,
+        error: e && e.name === 'AbortError' ? 'timeout' : 'unavailable' };
+    } finally { if (timer) clearTimeout(timer); }
   }
   function aiErrorText(data) {
     if (data && data.error === 'quota') return L('ai_quota');
     if (data && data.error === 'offline') return L('ai_offline');
+    if (data && data.error === 'timeout') return L('ai_timeout');
     if (data && data.error === 'bad_query') return L('ai_qa_bad');
     if (data && data.message_bn && state.lang === 'bn') return String(data.message_bn);
     return L('ai_search_failed');
@@ -9761,6 +11832,7 @@ if (typeof document !== 'undefined') {
     } else {
       const text = data && data.error === 'quota' ? L('ai_quota')
         : data && data.error === 'offline' ? L('ai_offline')
+        : data && data.error === 'timeout' ? L('ai_timeout')
         : data && data.error === 'bad_query' ? L('ai_qa_bad')
         : (data && data.message_bn && state.lang === 'bn')
           ? String(data.message_bn) : L('ai_qa_failed');
@@ -9813,7 +11885,8 @@ if (typeof document !== 'undefined') {
       `<p class="ai-standby-source">${esc(L(sourceKey))}</p>` +
       (preview.note ? `<p class="ai-standby-source">${esc(preview.note)}</p>` : '') +
       rows +
-      `<button type="button" id="ai-standby-confirm" class="gradient-btn grad-indigo ai-standby-confirm" ${ready && !preview.pending ? '' : 'disabled'}>${esc(L('ai_standby_confirm'))}</button></div>`;
+      `<button type="button" id="ai-standby-copy" class="copy-all-btn ai-standby-copy">${copySvg}${esc(L('copy_list', { h: standbyHeaderText(), n: D(preview.entries.length) }))}</button>` +
+      `<button type="button" id="ai-standby-confirm" class="gradient-btn grad-indigo ai-standby-confirm" ${preview.entries.length && !preview.pending ? '' : 'disabled'}>${esc(L('ai_standby_confirm'))}</button></div>`;
     box.querySelectorAll('[data-ai-sb-remove]').forEach((el) => {
       el.addEventListener('click', () => {
         if (preview.pending) return;
@@ -9834,6 +11907,11 @@ if (typeof document !== 'undefined') {
         }
       });
     });
+    const copyBtn = $('ai-standby-copy');
+    if (copyBtn) copyBtn.addEventListener('click', () => {
+      copyText(standbyPreviewCopyText(standbyHeaderText(), preview.entries),
+        L('list_copied'));
+    });
     const confirm = $('ai-standby-confirm');
     if (confirm) confirm.addEventListener('click', confirmAiStandby);
   }
@@ -9842,17 +11920,26 @@ if (typeof document !== 'undefined') {
     if (!preview || preview.pending) return;
     const brushes = [];
     for (const e of preview.entries) {
-      if (e.matched && e.member) {
-        const b = brushKey(e.member.brush);
-        if (b && !brushes.includes(b)) brushes.push(b);
-      }
+      const b = e.matched && e.member
+        ? brushKey(e.member.brush) : digitsOnly(e.brush || '');
+      if (b && !brushes.includes(b)) brushes.push(b);
     }
-    if (!brushes.length) return;
+    if (!preview.entries.length) return;
     /* Fill the existing builder: Save-for-all selection + the brush
-       input, so Save/WhatsApp share work exactly as before. */
+       input, so Save/WhatsApp share work exactly as before.
+       Unmatched entries stay in the result marked নম্বর নেই —
+       never dropped, copy always copies the whole list. */
     state.standbySaved.selected = brushes;
     $('standby-input').value = brushes.join(', ');
-    state.standbyResults = generateStandbyList(brushes, state.data.members);
+    state.standbyResults = preview.entries.map((e, i) => {
+      const bodyText = standbyPreviewEntryBody(e);
+      return { orderOneBased: i + 1,
+        brushDigits: e.matched && e.member
+          ? brushKey(e.member.brush) : digitsOnly(e.brush || ''),
+        member: e.matched ? e.member : null,
+        formattedLineWithoutNumber: bodyText,
+        fullCopyLine: (i + 1) + '. ' + bodyText };
+    });
     state.ai.standby.preview = null;
     renderAiStandbyPreview();
     renderStandby();
@@ -9877,19 +11964,22 @@ if (typeof document !== 'undefined') {
     const analysis = analyzeStandbyInput(text, state.data.members);
     if (!analysis.needsAi) {
       if (!analysis.entries.length) { toast(L('ai_standby_none')); return; }
-      if (analysis.allMatched) {
-        state.ai.standby.preview = null;
-        renderAiStandbyPreview();
-        state.standbySaved.selected = analysis.codes.slice();
-        state.standbyResults = generateStandbyList(analysis.codes, state.data.members);
-        renderStandby();
-        return;
-      }
-      state.ai.standby.preview = { source: 'local', note: '', text,
-        entries: analysis.matched };
+      /* Direct result with the copy button ALWAYS present: a wrong
+         brush stays in the list marked নম্বর নেই instead of forcing
+         a preview without copy (owner order 2026-12-30). */
+      state.ai.standby.preview = null;
       renderAiStandbyPreview();
-      const localBox = $('ai-standby-preview');
-      if (localBox && localBox.scrollIntoView) localBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      state.standbySaved.selected = analysis.codes.slice();
+      state.standbyResults = analysis.matched.map((e, i) => {
+        const bodyText = standbyPreviewEntryBody(e);
+        return { orderOneBased: i + 1,
+          brushDigits: e.matched && e.member
+            ? brushKey(e.member.brush) : digitsOnly(e.brush || ''),
+          member: e.matched ? e.member : null,
+          formattedLineWithoutNumber: bodyText,
+          fullCopyLine: (i + 1) + '. ' + bodyText };
+      });
+      renderStandby();
       return;
     }
     const btn = $('standby-generate');
@@ -10775,28 +12865,13 @@ if (typeof document !== 'undefined') {
       let done = false;
       if (url) {
         try {
-          if (isOwnerSession(state.session) &&
-              sessionTokenUsable(sessionTokenRec, state.session.brush)) {
-            const data = await backendPost(url, {
-              action: 'standby_delete', k: OWNER_ADMIN_KEY,
-              n: normalizeMobileInput(state.session.number), id: list.id,
-              by_brush: brushKey(state.session.brush)
-            });
-            done = Boolean(data && data.ok);
-            if (!done && !isSessionAuthRefusal(data)) {
-              toast(L('standby_delete_failed')); return;
-            }
-          }
-          if (!done) {
-          const params = { a: 'standby_delete', id: list.id, by_brush: brushKey(state.session.brush) };
-          if (isOwnerSession(state.session)) {
-            params.k = OWNER_ADMIN_KEY;
-            params.n = state.session.number;
-          }
-          const res = await fetch(url + '?' + new URLSearchParams(params).toString(), { cache: 'no-store' });
-          const data = await res.json();
+          /* Token POST only: owner token deletes anyone's list,
+             the creator brush deletes their own (server checks). */
+          const data = await backendPost(url, {
+            action: 'standby_delete', id: list.id,
+            by_brush: brushKey(state.session.brush)
+          });
           done = Boolean(data && data.ok);
-          }
         } catch (e) { done = false; }
       }
       if (!done) { toast(L('standby_delete_failed')); return; }
@@ -11249,11 +13324,13 @@ if (typeof document !== 'undefined') {
      the still-usable old token. An expired session never mints.
      Silent failure (offline / server not redeployed) keeps
      legacy. */
-  async function ensureSessionToken() {
+  async function ensureSessionToken(ownerPassword) {
     const sess = state.session;
     if (!sess) return;
     const role = isOwnerSession(sess) ? 'OWNER' : state.role;
-    if (role !== 'OWNER' && role !== 'ADMIN') return;
+    /* MEMBER tokens exist for law-progress sync only (server v11);
+       the server never accepts them for privileged actions. */
+    if (role !== 'OWNER' && role !== 'ADMIN' && role !== 'MEMBER') return;
     if (sessionMustSignOut(sess, role, Date.now())) {
       expireSession();
       return;
@@ -11264,14 +13341,23 @@ if (typeof document !== 'undefined') {
         !sessionTokenNeedsRefresh(sessionTokenRec, sess.brush)) {
       return;
     }
+    /* Owner without a usable token can only mint from the login
+       password (never stored); a restored owner session with no
+       token must log in again for panel actions. Rotation with a
+       usable token needs no password. Admin proof is the mobile
+       matching the member record (server re-checks roles tab). */
+    if (role === 'OWNER' && !usable && !ownerPassword) return;
     const attemptKey = brushKey(sess.brush) + ':' + role + ':' +
-      (usable ? Number(sessionTokenRec.expiresAtMs) : 0);
+      (usable ? Number(sessionTokenRec.expiresAtMs) : 0) + ':' +
+      (ownerPassword ? 'pw' : 'rot');
     if (sessionTokenAttemptedFor === attemptKey) return;
     const url = ownerBackendUrl();
     if (!url) return;
     sessionTokenAttemptedFor = attemptKey;
     try {
-      const proof = role === 'OWNER' ? OWNER_ADMIN_KEY : sess.number;
+      const proof = role === 'OWNER'
+        ? (usable ? '' : String(ownerPassword || ''))
+        : sess.number;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -11284,33 +13370,29 @@ if (typeof document !== 'undefined') {
           brushKey(state.session.brush) === brushKey(sess.brush)) {
         storeSessionToken(rec);
       }
-    } catch (e) { /* legacy identity keeps working */ }
+    } catch (e) { /* panel actions fail plainly; member use fine */ }
   }
-  /* POST a backend body, swapping legacy identity for the
-     session token when usable. An explicit auth refusal means
-     the action did not run, so one legacy retry is safe; a
-     network failure never retries (outcome unknown). */
+  /* POST a backend body with the session token (legacy identity
+     stripped by withSessionToken). No legacy retry: server v11
+     accepts tokens only, so an auth refusal clears the token and
+     the caller shows its plain failure message. */
   async function backendPost(url, body) {
     const sess = state.session;
     const tokenBody = withSessionToken(
       body, sessionTokenRec, sess && sess.brush);
-    const send = async (payload) => {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(payload),
-        cache: 'no-store'
-      });
-      const data = await res.json();
-      return data && typeof data === 'object'
-        ? data : { ok: false, error: 'bad_response' };
-    };
-    const data = await send(tokenBody);
-    if (tokenBody !== body && isSessionAuthRefusal(data)) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(tokenBody),
+      cache: 'no-store'
+    });
+    const data = await res.json();
+    const out = data && typeof data === 'object'
+      ? data : { ok: false, error: 'bad_response' };
+    if (tokenBody.session_token && isSessionAuthRefusal(out)) {
       clearSessionToken();
-      return send(body);
     }
-    return data;
+    return out;
   }
   function saveSession(sess) {
     state.session = sess;
@@ -11695,6 +13777,10 @@ if (typeof document !== 'undefined') {
          rejection below shows the same generic mismatch message. */
       const passwordHashHex = await sha256Hex($('login-brush').value);
       const member = findLoginMember(state.data.members, $('login-mobile').value, $('login-brush').value, passwordHashHex);
+      /* Owner only: the typed password mints the server token
+         once (HTTPS) and is then discarded — never stored. */
+      let ownerPassword = member && isAdminNumber($('login-mobile').value)
+        ? $('login-brush').value : '';
       if (!member) { showLoginError(false); noteLoginFailure(); return; }
       if (isBlockedBrush(state.control.blocked_brushes, member.brush)) {
         showLoginError('blocked'); noteLoginFailure(); return;
@@ -11712,6 +13798,11 @@ if (typeof document !== 'undefined') {
       saveSession(sess);
       $('login-error').hidden = true;
       $('login-brush').value = '';
+      if (ownerPassword) {
+        const pw = ownerPassword;
+        ownerPassword = '';
+        ensureSessionToken(pw);
+      }
       applyLoginGate();
       renderNotifications();
       syncNotifications();
@@ -11813,7 +13904,7 @@ if (typeof document !== 'undefined') {
     const meta = $('admin-logins-meta');
     const list = $('admin-logins-list');
     if (!meta || !list || !isOwnerSession(state.session)) return;
-    if (!loginsBackendReady()) {
+    if (!ownerBackendUrl()) {
       meta.textContent = L('admin_not_connected');
       list.innerHTML = '';
       return;
@@ -11824,9 +13915,10 @@ if (typeof document !== 'undefined') {
       list.innerHTML = skeletonHtml('admin', 3, L('admin_loading'));
     }
     try {
-      const url = LOGINS_URL + '?a=list&n=' + encodeURIComponent(normalizeMobileInput(state.session.number)) + '&k=' + OWNER_ADMIN_KEY;
-      const res = await fetch(url, { cache: 'no-store' });
-      const data = await res.json();
+      /* Server v11 login_list (owner token only) replaces the old
+         key-based list on the separate logins backend. */
+      const data = await backendPost(ownerBackendUrl(),
+        { action: 'login_list' });
       if (!data || !data.ok || !Array.isArray(data.rows)) throw new Error('bad list');
       const rows = sortLoginRows(data.rows);
       state.ownerLoginRows = rows;
@@ -11850,7 +13942,7 @@ if (typeof document !== 'undefined') {
      carries data-owner-only and is shown/hidden here from the one
      isOwnerSession check. Each owner action below re-checks the same
      function before touching the backend, and the Apps Script
-     re-checks admin key + owner mobile server-side. Future
+     re-checks the session token server-side. Future
      controllers only add the attribute + an action with the re-check. */
   let roleAttemptedBrush = null;
   /* Stage 11: ask the server for this session's role (whoami).
@@ -11896,13 +13988,11 @@ if (typeof document !== 'undefined') {
       renderOwnerControl();
     } catch (e) { /* offline: keep cached role */ }
   }
-  /* POST to the backend with owner (k/n) or admin (actor) identity. */
+  /* POST to the backend; privilege is the session token only. */
   async function rbacRequest(action, payload, asOwner) {
     const url = ownerBackendUrl();
     if (!url) return { ok: false, error: 'not_connected' };
-    const auth = asOwner
-      ? { k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) }
-      : actorFields(state.session);
+    const auth = asOwner ? {} : actorFields(state.session);
     try {
       return await backendPost(url,
         Object.assign({ action }, auth, payload || {}));
@@ -12055,22 +14145,10 @@ if (typeof document !== 'undefined') {
     if (!isOwnerSession(state.session)) return { ok: false, error: 'not_owner' };
     const url = ownerBackendUrl();
     if (!url) return { ok: false, error: 'not_connected' };
-    /* Stage 12: token POST (key never in a URL); explicit auth
-       refusal falls through to the legacy GET below. */
-    if (sessionTokenUsable(sessionTokenRec, state.session.brush)) {
-      try {
-        const data = await backendPost(url, Object.assign(
-          { action, k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) },
-          params || {}));
-        if (!isSessionAuthRefusal(data)) return data;
-      } catch (e) { return { ok: false, error: 'network' }; }
-    }
-    const q = new URLSearchParams(Object.assign(
-      { a: action, k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) }, params || {}));
+    /* Token POST only (server v11); no key, nothing in a URL. */
     try {
-      const res = await fetch(url + '?' + q.toString(), { cache: 'no-store' });
-      const data = await res.json();
-      return data && typeof data === 'object' ? data : { ok: false, error: 'bad_response' };
+      return await backendPost(url,
+        Object.assign({ action }, params || {}));
     } catch (e) { return { ok: false, error: 'network' }; }
   }
   function ownerSaveToast(data) {
@@ -12090,28 +14168,12 @@ if (typeof document !== 'undefined') {
     if (!String(title || '').trim() || !String(body || '').trim()) {
       return { ok: false, error: 'missing_fields' };
     }
-    if (sessionTokenUsable(sessionTokenRec, state.session.brush)) {
-      try {
-        const data = await backendPost(url, {
-          action: 'send', k: OWNER_ADMIN_KEY,
-          n: normalizeMobileInput(state.session.number),
-          sender: state.session.name || 'Owner', to,
-          name: name || '', title, body
-        });
-        if (!isSessionAuthRefusal(data)) return data;
-      } catch (e) { return { ok: false, error: 'network' }; }
-    }
-    const q = '?a=send&n=' + encodeURIComponent(normalizeMobileInput(state.session.number)) +
-      '&k=' + OWNER_ADMIN_KEY +
-      '&sender=' + encodeURIComponent(state.session.name || 'Owner') +
-      '&to=' + encodeURIComponent(to) +
-      '&name=' + encodeURIComponent(name || '') +
-      '&title=' + encodeURIComponent(title) +
-      '&body=' + encodeURIComponent(body);
     try {
-      const res = await fetch(url + q, { cache: 'no-store' });
-      const data = await res.json();
-      return data && typeof data === 'object' ? data : { ok: false, error: 'bad_response' };
+      return await backendPost(url, {
+        action: 'send',
+        sender: state.session.name || 'Owner', to,
+        name: name || '', title, body
+      });
     } catch (e) { return { ok: false, error: 'network' }; }
   }
   function renderOwnerControl() {
@@ -12471,8 +14533,7 @@ if (typeof document !== 'undefined') {
     if (!url) return { ok: false, error: 'not_connected' };
     try {
       return await backendPost(url, Object.assign(
-        { action, k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) },
-        payload || {}));
+        { action }, payload || {}));
     } catch (e) { return { ok: false, error: 'network' }; }
   }
   async function loadOwnerForms() {
@@ -13546,8 +15607,7 @@ if (typeof document !== 'undefined') {
   }
   function feedbackAuthFields() {
     return state.role === 'ADMIN'
-      ? actorFields(state.session)
-      : { k: OWNER_ADMIN_KEY, n: normalizeMobileInput(state.session.number) };
+      ? actorFields(state.session) : {};
   }
   let ownerFeedbackReports = null; /* null = not loaded / v8 pending */
   let ownerFeedbackError = '';    /* stage 5 failure class */
@@ -14202,6 +16262,7 @@ if (typeof document !== 'undefined') {
     }
     const text = data && data.error === 'quota' ? L('ai_quota')
       : data && data.error === 'offline' ? L('ai_offline')
+      : data && data.error === 'timeout' ? L('ai_timeout')
       : data && data.error === 'bad_query' ? L('ai_abedon_need_reason')
       : (data && data.message_bn && state.lang === 'bn')
         ? String(data.message_bn) : L('ai_abedon_failed');
@@ -15193,7 +17254,7 @@ if (typeof document !== 'undefined') {
       ensurePhonebookData();
     }
     if (view === 'abedon') renderAbedonList();
-    if (view === 'law') { renderLaw(); syncLawData(); }
+    if (view === 'law') { renderLaw(); syncLawData(); lawProgressSyncPull(); }
     if (view === 'abedon-form') ensureAbedonForm();
     if (view === 'phonebook') {
       if (prev !== 'phonebook') {
@@ -15352,9 +17413,11 @@ if (typeof document !== 'undefined') {
   }
   function lawSaveHistory() {
     try { localStorage.setItem(LAW_HISTORY_KEY, JSON.stringify(state.law.history)); } catch (e) {}
+    if (typeof scheduleLawProgressPush === 'function') scheduleLawProgressPush();
   }
   function lawSaveUnknown() {
     try { localStorage.setItem(LAW_UNKNOWN_KEY, JSON.stringify(state.law.unknown)); } catch (e) {}
+    if (typeof scheduleLawProgressPush === 'function') scheduleLawProgressPush();
   }
   function lawCountLabel(cat) {
     const data = lawData();
@@ -15401,6 +17464,96 @@ if (typeof document !== 'undefined') {
     try {
       localStorage.setItem(LAW_PROGRESS_KEY, JSON.stringify(state.law.progress));
     } catch (e) {}
+    scheduleLawProgressPush();
+  }
+  /* ---- Law progress sync (server v11 law_progress_get/set) ----
+     Local-first: progress always works offline on this phone.
+     When logged in with a usable session token, opening Law pulls
+     the server copy and merges (more progress wins, nothing
+     dropped), and every local change pushes debounced. Any
+     failure (offline, server v11 not live yet, bad token) is
+     silent — local progress simply keeps working. */
+  let lawSyncPulledFor = '';
+  let lawSyncPushTimer = null;
+  let lawSyncPushing = false;
+  function lawSyncReady() {
+    return Boolean(state.session && ownerBackendUrl() &&
+      sessionTokenUsable(sessionTokenRec, state.session.brush) &&
+      (typeof navigator === 'undefined' || navigator.onLine !== false));
+  }
+  async function lawProgressSyncPull() {
+    if (!state.session) return;
+    const brush = brushKey(state.session.brush);
+    if (!brush || lawSyncPulledFor === brush) return;
+    await ensureSessionToken();
+    if (!lawSyncReady()) return;
+    lawSyncPulledFor = brush;
+    try {
+      const data = await backendPost(ownerBackendUrl(),
+        { action: 'law_progress_get', brush });
+      if (!data || data.ok !== true) return;
+      const remote = lawProgressFromSync(data.progress);
+      if (remote && remote.android) {
+        state.law.syncAndroid = remote.android;
+        try {
+          localStorage.setItem('dmp_law_sync_android_v1',
+            JSON.stringify(remote.android));
+        } catch (e) {}
+      }
+      if (remote) {
+        state.law.progress = mergeLawProgress(lawProgress(), remote.progress);
+        /* wrong/unknown: latest writer wins (a cleared wrong answer
+           must not come back from an old server copy). */
+        const localAt = state.law.progressUpdatedAt || '';
+        if (remote.updatedAt && remote.updatedAt > localAt) {
+          state.law.history = { wrong: remote.wrong };
+          state.law.unknown = remote.unknown;
+          lawSaveHistory(); lawSaveUnknown();
+        }
+        try {
+          localStorage.setItem(LAW_PROGRESS_KEY,
+            JSON.stringify(state.law.progress));
+        } catch (e) {}
+        if (state.view === 'law') renderLaw();
+      }
+      scheduleLawProgressPush();
+    } catch (e) { /* local progress keeps working */ }
+  }
+  function scheduleLawProgressPush() {
+    if (!state.session || lawSyncPushTimer) return;
+    lawSyncPushTimer = setTimeout(() => {
+      lawSyncPushTimer = null;
+      lawProgressSyncPush();
+    }, 4000);
+  }
+  async function lawProgressSyncPush() {
+    if (lawSyncPushing || !state.session) return;
+    await ensureSessionToken();
+    if (!lawSyncReady()) return;
+    lawSyncPushing = true;
+    try {
+      const nowIso = new Date().toISOString();
+      let androidBlock = state.law.syncAndroid || null;
+      if (!androidBlock) {
+        try {
+          androidBlock = JSON.parse(
+            localStorage.getItem('dmp_law_sync_android_v1') || 'null');
+        } catch (e) {}
+      }
+      const payload = lawProgressSyncPayload(lawProgress(),
+        state.law.history, state.law.unknown, nowIso, androidBlock);
+      if (JSON.stringify(payload).length > 19000) {
+        payload.progress.searches = [];
+        payload.progress.scores = payload.progress.scores.slice(-10);
+      }
+      const data = await backendPost(ownerBackendUrl(), {
+        action: 'law_progress_set',
+        brush: brushKey(state.session.brush), progress: payload });
+      if (data && data.ok === true) {
+        state.law.progressUpdatedAt = nowIso;
+      }
+    } catch (e) { /* retry on next change / next Law open */ }
+    lawSyncPushing = false;
   }
   function lawNumLabel(n) { return fmtDigits(n, state.lang); }
   function lawGroupTitle(g) { return lawT(g.titleBn, g.titleEn); }
@@ -15591,7 +17744,7 @@ if (typeof document !== 'undefined') {
   function lawLessonCardHtml(lesson) {
     const group = lawGroupById(lawGroupForLesson(lesson));
     const accent = group ? group.accent : '#5D6BFF';
-    const one = lawOneLine(lesson);
+    const one = lawOneLine(lesson, state.lang);
     return '<button type="button" class="law-row law-lesson-row" data-law-lesson="' +
       esc(lesson.id) + '"><span class="law-row-accent" style="background:' +
       accent + '"></span><span class="law-row-main"><span class="law-row-title">' +
@@ -15653,7 +17806,8 @@ if (typeof document !== 'undefined') {
     const group = lawGroupById(lawGroupForLesson(lesson));
     const progress = lawProgress();
     const bookmarked = progress.bookmarks.includes(lesson.id);
-    const bits = lawVerifiedBits(lesson);
+    const bits = lawVerifiedBits(lesson, state.lang);
+    const body = lawLessonBody(lesson, state.lang);
     const section = (label, text, cls) => text
       ? '<div class="law-detail-card ' + (cls || '') + '"><h4>' +
         esc(label) + '</h4>' + String(text).split('\n').filter(Boolean)
@@ -15689,11 +17843,11 @@ if (typeof document !== 'undefined') {
       '<button type="button" class="law-action primary" data-law-goto="ai/' +
       esc(encodeURIComponent(lesson.id)) + '">Ask AI</button></div>' +
       section(lawT('সহজ বাংলা ব্যাখ্যা', 'Simple explanation'),
-        lesson.simpleBn, 'accent-cyan') +
-      section(L('law_main'), lesson.mainBn, 'accent-indigo') +
+        body.simple, 'accent-cyan') +
+      section(L('law_main'), body.main, 'accent-indigo') +
       section(lawT('বাস্তব উদাহরণ', 'Real example'),
-        lesson.exampleBn, 'accent-emerald') +
-      section(L('law_remember'), lesson.rememberBn, 'accent-amber') +
+        body.example, 'accent-emerald') +
+      section(L('law_remember'), body.remember, 'accent-amber') +
       '<div class="law-detail-card accent-red"><h4>' +
       esc(lawT('শাস্তি • পুলিশের করণীয় • পরীক্ষার তথ্য',
         'Penalty • police action • exam info')) + '</h4>' +
@@ -16304,6 +18458,7 @@ if (typeof document !== 'undefined') {
     } else {
       const text = data && data.error === 'quota' ? L('ai_quota')
         : data && data.error === 'offline' ? L('ai_offline')
+        : data && data.error === 'timeout' ? L('ai_timeout')
         : data && data.error === 'bad_query' ? L('ai_qa_bad')
         : (data && data.message_bn && state.lang === 'bn')
           ? String(data.message_bn) : L('ai_qa_failed');
@@ -16471,7 +18626,7 @@ if (typeof document !== 'undefined') {
     if (!lesson) return;
     const text = lawTitle(lesson) +
       (lesson.reference ? '\n' + lesson.reference : '') +
-      (lawOneLine(lesson) ? '\n' + lawOneLine(lesson) : '') +
+      (lawOneLine(lesson, state.lang) ? '\n' + lawOneLine(lesson, state.lang) : '') +
       (lesson.sourceUrl ? '\n' + lesson.sourceUrl : '');
     if (navigator.share) {
       try { await navigator.share({ title: lawTitle(lesson), text }); return; }
@@ -16497,12 +18652,43 @@ if (typeof document !== 'undefined') {
       toast(lawT('শোনা বন্ধ করা হয়েছে', 'Stopped'));
       return;
     }
-    const text = [lawTitle(lesson), lesson.simpleBn, lesson.mainBn]
-      .filter(Boolean).join('। ');
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = state.lang === 'en' ? 'en-US' : 'bn-BD';
-    utter.rate = 0.95;
-    window.speechSynthesis.speak(utter);
+    const body = lawLessonBody(lesson, state.lang);
+    const text = [lawTitle(lesson), body.simple, body.main,
+      body.remember].filter(Boolean).join(state.lang === 'en' ? '. ' : '। ');
+    /* Chunked utterances: one very long utterance is silently
+       dropped by some Android WebViews/TTS engines. */
+    const chunks = [];
+    let rest = text;
+    while (rest.length > 220) {
+      let cut = rest.lastIndexOf(state.lang === 'en' ? '. ' : '।', 220);
+      if (cut < 60) cut = rest.lastIndexOf(' ', 220);
+      if (cut < 60) cut = 220;
+      chunks.push(rest.slice(0, cut + 1).trim());
+      rest = rest.slice(cut + 1).trim();
+    }
+    if (rest) chunks.push(rest);
+    const langTag = state.lang === 'en' ? 'en-US' : 'bn-BD';
+    let voice = null;
+    try {
+      const voices = window.speechSynthesis.getVoices() || [];
+      voice = voices.find((v) => v.lang === langTag) ||
+        voices.find((v) => String(v.lang || '').toLowerCase()
+          .startsWith(langTag.slice(0, 2))) || null;
+    } catch (e) {}
+    chunks.forEach((chunk, i) => {
+      const utter = new SpeechSynthesisUtterance(chunk);
+      utter.lang = langTag;
+      if (voice) utter.voice = voice;
+      utter.rate = 0.95;
+      if (i === 0) {
+        utter.onerror = (ev) => {
+          if (ev && (ev.error === 'canceled' || ev.error === 'interrupted')) return;
+          toast(lawT('শোনা যায়নি — ফোনে বাংলা/English voice আছে কিনা দেখুন',
+            'Could not play — check the phone voice'));
+        };
+      }
+      window.speechSynthesis.speak(utter);
+    });
   }
 
   /* Routed-hash tracking for drill back safety (stage 9). */
